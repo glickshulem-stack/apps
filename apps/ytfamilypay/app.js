@@ -1,36 +1,58 @@
 // YT Family Pay — tracks whose turn it is to pay back the YouTube Music family plan.
-const VERSION = '0.1.0';
+const VERSION = '0.2.0';
 const KEY = 'ytfamilypay';
 const METHODS = ['Zelle', 'Cash', 'Venmo', 'Cash App', 'PayPal', 'Other'];
-const CARDS = { turn: 'Whose turn now', members: 'Members', history: 'Month history' };
+const CARDS = { turn: 'This month', upnext: 'Up next', recent: 'Recent payments' };
+const COLORS = ['#ff0033', '#7c4dff', '#00b8d4', '#ff6d00', '#00c853', '#f50057', '#2979ff', '#ffab00'];
 
 let S = load();
+let tab = 'home';
 
 function load() {
-  try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.members) return s; } catch (e) {}
+  try {
+    const s = JSON.parse(localStorage.getItem(KEY));
+    if (s && s.members) {
+      // 0.1 → 0.2: new home sections
+      if (!s.cards || s.cards.some(c => !CARDS[c.id])) s.cards = Object.keys(CARDS).map(id => ({ id, on: true }));
+      return s;
+    }
+  } catch (e) {}
   return null;
 }
 function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }
 
-// ---------- months ----------
+// ---------- dates ----------
 const pad = n => String(n).padStart(2, '0');
 function monthKey(d = new Date()) { return d.getFullYear() + '-' + pad(d.getMonth() + 1); }
-function addMonths(k, n) { const [y, m] = k.split('-').map(Number); const d = new Date(y, m - 1 + n, 1); return monthKey(d); }
+function addMonths(k, n) { const [y, m] = k.split('-').map(Number); return monthKey(new Date(y, m - 1 + n, 1)); }
 function diffMonths(a, b) { const [y1, m1] = a.split('-').map(Number); const [y2, m2] = b.split('-').map(Number); return (y2 - y1) * 12 + (m2 - m1); }
-function monthName(k) { const [y, m] = k.split('-').map(Number); return new Date(y, m - 1, 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' }); }
+function monthName(k, short) { const [y, m] = k.split('-').map(Number); return new Date(y, m - 1, 1).toLocaleDateString('en-US', short ? { month: 'short', year: 'numeric' } : { month: 'long', year: 'numeric' }); }
 function today() { const d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
-function niceDate(s) { if (!s) return ''; const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }); }
+function niceDate(s) { if (!s) return ''; const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }); }
 const money = n => '$' + Number(n).toFixed(2);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
+// Billing: the app stores the day of the month YouTube charges the card.
+function nextCharge() {
+  if (!S.chargeDay) return null;
+  const now = new Date(); now.setHours(0, 0, 0, 0);
+  for (let i = 0; i < 3; i++) {
+    const y = now.getFullYear(), m = now.getMonth() + i;
+    const last = new Date(y, m + 1, 0).getDate();
+    const d = new Date(y, m, Math.min(S.chargeDay, last));
+    if (d >= now) return { date: d, days: Math.round((d - now) / 864e5) };
+  }
+}
+
 // ---------- turns ----------
 function member(id) { return S.members.find(m => m.id === id); }
+function color(m) { return COLORS[S.members.indexOf(m) % COLORS.length]; }
+function avatar(m) { return `<div class="av" style="--c:${color(m)}">${esc((m.name || '?').trim()[0] || '?').toUpperCase()}</div>`; }
 function whoFor(k) {
   const rec = S.payments[k];
   if (rec && rec.memberId && member(rec.memberId)) return member(rec.memberId);
   const n = S.members.length;
-  const i = ((S.startIndex + diffMonths(S.startMonth, k)) % n + n) % n;
-  return S.members[i];
+  return S.members[((S.startIndex + diffMonths(S.startMonth, k)) % n + n) % n];
 }
 function statusFor(k) {
   const m = whoFor(k), rec = S.payments[k] || {};
@@ -39,66 +61,87 @@ function statusFor(k) {
   if (diffMonths(monthKey(), k) > 0) return 'up';
   return 'owed';
 }
-const PILL = { paid: 'Paid', owed: 'Owes', self: 'You pay', up: 'Upcoming' };
-function pill(st) { return `<span class="pill ${st}">${PILL[st]}</span>`; }
+const PILL = { paid: 'Paid', owed: 'Owes', self: 'Your month', up: 'Upcoming' };
+const pill = st => `<span class="dot ${st}">${PILL[st]}</span>`;
 function firstMonth() {
   const keys = Object.keys(S.payments).filter(k => S.payments[k].memberId || S.payments[k].paid);
   return [S.startMonth, ...keys].sort()[0];
 }
-function chargeText() { return S.chargeDay ? `Charged on day ${S.chargeDay} each month` : 'Charge day not set yet (Settings)'; }
+function owedMonths(m) {
+  const out = [];
+  for (let x = firstMonth(); x <= monthKey(); x = addMonths(x, 1)) if (statusFor(x) === 'owed' && (!m || whoFor(x).id === m.id)) out.push(x);
+  return out;
+}
 
 // ---------- render ----------
 const $ = id => document.getElementById(id);
 function render() {
   $('ver').textContent = 'v' + VERSION;
-  if (!S) return renderSetup();
-  const html = S.cards.filter(c => c.on).map(c => ({ turn: cardTurn, members: cardMembers, history: cardHistory })[c.id]()).join('');
-  $('app').innerHTML = html || '<div class="card muted">All cards are turned off. Turn some on in Settings → Home layout.</div>';
+  if (!S) { $('nav').style.display = 'none'; return renderSetup(); }
+  $('nav').style.display = '';
+  $('nav').innerHTML = [['home', '⌂', 'Home'], ['members', '👥', 'Members'], ['history', '☰', 'History']]
+    .map(([id, i, t]) => `<button class="${tab === id ? 'on' : ''}" onclick="go('${id}')"><span class="i">${i}</span>${t}</button>`).join('');
+  const html = tab === 'home' ? viewHome() : tab === 'members' ? viewMembers() : viewHistory();
+  $('app').innerHTML = `<div class="view">${html}</div>`;
+}
+function go(t) { tab = t; render(); window.scrollTo(0, 0); }
+
+function viewHome() {
+  const parts = S.cards.filter(c => c.on).map(c => ({ turn: heroCard, upnext: upNext, recent: recentList })[c.id]());
+  const late = owedMonths().filter(k => k !== monthKey());
+  const alert = late.length ? `<div class="alert" onclick="go('history')">⚠ ${late.length} earlier month${late.length > 1 ? 's' : ''} still unpaid (${money(late.length * S.price)}) — tap to see</div>` : '';
+  return alert + (parts.join('') || '<p class="muted">All home sections are off. Turn them on in ⚙ Settings.</p>');
 }
 
-function cardTurn() {
+function heroCard() {
   const k = monthKey(), m = whoFor(k), st = statusFor(k), rec = S.payments[k] || {};
-  let owed = 0;
-  for (let x = firstMonth(); x < k; x = addMonths(x, 1)) if (statusFor(x) === 'owed') owed++;
-  let action = '';
-  if (st === 'owed') action = `<button class="main" onclick="openPay('${k}')">Mark ${esc(m.name)} as paid</button>`;
-  if (st === 'paid') action = `<p class="muted">Paid ${esc(rec.method || '')} on ${niceDate(rec.date)} · <a href="#" onclick="unpay('${k}');return false">undo</a></p>`;
-  if (st === 'self') action = `<p class="muted">Your month — nobody owes you this time.</p>`;
-  const nxt = whoFor(addMonths(k, 1));
-  return `<div class="card"><h2>${monthName(k)}</h2>
-    <div class="big">${esc(m.name)}${m.isMe ? ' (you)' : ''}</div>
-    <div style="display:flex;gap:8px;align-items:center">${pill(st)}<span class="muted">${money(S.price)}</span></div>
-    ${action}
-    <p class="muted" style="margin:12px 0 0">Next month: <b>${esc(nxt.name)}</b> · ${chargeText()}</p>
-    ${owed ? `<p class="muted" style="color:var(--warn)">${owed} earlier month${owed > 1 ? 's' : ''} still unpaid — see Month history.</p>` : ''}</div>`;
+  let action;
+  if (st === 'owed') action = `<button class="playbtn" onclick="openPay('${k}')">✓&nbsp; Mark as paid</button>`;
+  else if (st === 'paid') action = `<div class="done"><span class="tick">✓</span>Paid by ${esc(rec.method)} · ${niceDate(rec.date)}<a href="#" onclick="unpay('${k}');return false">Undo</a></div>`;
+  else action = `<div class="done"><span class="tick" style="background:#fff">♪</span>Your month — nobody owes you</div>`;
+  const nc = nextCharge();
+  const charge = nc
+    ? `<div class="charge"><div class="cal"><small>${nc.date.toLocaleDateString('en-US', { month: 'short' })}</small><b>${nc.date.getDate()}</b></div>
+        <div class="t"><b>Next charge ${nc.days === 0 ? 'today' : nc.days === 1 ? 'tomorrow' : 'in ' + nc.days + ' days'}</b>${money(S.price)} on your card</div></div>`
+    : `<div class="charge"><div class="cal"><small>?</small><b>–</b></div><div class="t"><b>Billing date not set</b>Set it to see when YouTube charges you</div>
+        <button class="chipbtn" onclick="openBilling()">Set</button></div>`;
+  return `<div class="hero" style="--hue:${color(m)}"><div class="lbl">${monthName(k)} · Whose turn</div>
+    <div class="top">${avatar(m)}<div><div class="name">${esc(m.name)}${m.isMe ? ' (you)' : ''}</div><div class="amt">${money(S.price)} ${m.isMe ? 'paid by you' : st === 'paid' ? 'paid to you' : 'owed to you'}</div></div></div>
+    ${action}${charge}</div>`;
 }
 
-function cardMembers() {
+function upNext() {
+  const tiles = [1, 2, 3, 4].map(i => { const k = addMonths(monthKey(), i), m = whoFor(k); return `<div class="tile">${avatar(m)}<div class="t1">${esc(m.name)}</div><div class="t2">${monthName(k, true)}</div></div>`; }).join('');
+  return `<h2 class="sec">Up next</h2><div class="shelf">${tiles}</div>`;
+}
+
+function recentList() {
+  const keys = Object.keys(S.payments).filter(k => S.payments[k].paid).sort().reverse().slice(0, 4);
+  const rows = keys.map(k => { const m = whoFor(k), r = S.payments[k]; return `<div class="item" onclick="openMonth('${k}')">${avatar(m)}<div class="grow"><div class="t1">${esc(m.name)}</div><div class="t2">${monthName(k)} · ${esc(r.method)} · ${niceDate(r.date)}</div></div>${pill('paid')}</div>`; }).join('');
+  return `<h2 class="sec">Recent payments</h2>${rows ? `<div class="list">${rows}</div>` : '<p class="muted">No payments marked yet.</p>'}`;
+}
+
+function viewMembers() {
   const k = monthKey();
   const rows = S.members.map(m => {
     let nextK = k; for (let i = 0; i < 60 && whoFor(nextK).id !== m.id; i++) nextK = addMonths(nextK, 1);
-    const owes = [];
-    for (let x = firstMonth(); x <= k; x = addMonths(x, 1)) if (whoFor(x).id === m.id && statusFor(x) === 'owed') owes.push(x);
-    const paidKeys = Object.keys(S.payments).filter(x => S.payments[x].paid && whoFor(x).id === m.id).sort();
-    const last = paidKeys.length ? `Last paid ${monthName(paidKeys.at(-1))}` : (m.isMe ? 'Plan owner' : 'No payment recorded');
-    return `<div class="row"><div class="grow"><b>${esc(m.name)}${m.isMe ? ' (you)' : ''}</b><div class="muted">${esc(last)} · next turn ${monthName(nextK)}</div>
-      ${m.email ? `<div class="muted">${esc(m.email)}</div>` : ''}</div>
-      ${owes.length ? `<span class="pill owed">Owes ${money(owes.length * S.price)}</span>` : `<span class="pill paid">All good</span>`}</div>`;
+    const owes = owedMonths(m);
+    const when = nextK === k ? 'This month' : 'Next turn ' + monthName(nextK, true);
+    const right = m.isMe ? pill('self') : owes.length ? `<span class="dot owed">Owes ${money(owes.length * S.price)}</span>` : `<span class="dot paid">All good</span>`;
+    return `<div class="item">${avatar(m)}<div class="grow"><div class="t1">${esc(m.name)}${m.isMe ? ' (you)' : ''}</div><div class="t2">${when}${m.email ? ' · ' + esc(m.email) : ''}</div></div>${right}</div>`;
   }).join('');
-  return `<div class="card"><h2>Members</h2>${rows}</div>`;
+  return `<h2 class="sec" style="margin-top:4px">Family members</h2><p class="muted" style="margin-top:-6px">${S.members.length} people · ${money(S.price)}/month · each pays every ${S.members.length} months</p><div class="list">${rows}</div>`;
 }
 
-function cardHistory() {
-  const now = monthKey(), start = firstMonth();
-  const end = addMonths(now, S.members.length - 1);
-  const rows = [];
-  for (let k = end; k >= start; k = addMonths(k, -1)) {
+function viewHistory() {
+  const now = monthKey(), rows = [];
+  for (let k = addMonths(now, S.members.length - 1); k >= firstMonth(); k = addMonths(k, -1)) {
     const m = whoFor(k), st = statusFor(k), rec = S.payments[k] || {};
-    const sub = st === 'paid' ? `${esc(rec.method || '')} · ${niceDate(rec.date)}` : (k === now ? 'This month' : '');
-    rows.push(`<div class="row" onclick="openMonth('${k}')" style="cursor:pointer"><div class="grow"><b>${monthName(k)}</b><div class="muted">${esc(m.name)}${sub ? ' · ' + sub : ''}</div></div>${pill(st)}</div>`);
+    const sub = st === 'paid' ? `${esc(rec.method)} · ${niceDate(rec.date)}` : k === now ? 'This month' : monthName(k);
+    rows.push(`<div class="item" onclick="openMonth('${k}')">${avatar(m)}<div class="grow"><div class="t1">${monthName(k)}</div><div class="t2">${esc(m.name)}${st === 'paid' || k === now ? ' · ' + sub : ''}</div></div>${pill(st)}</div>`);
   }
-  return `<div class="card"><h2>Month history</h2>${rows.join('')}
-    <button class="sec" style="margin-top:10px" onclick="addPast()">+ Add an earlier month</button></div>`;
+  return `<h2 class="sec" style="margin-top:4px">Month history</h2><div class="list">${rows.join('')}</div>
+    <button class="ghost" onclick="addPast()">+ Add an earlier month</button>`;
 }
 
 // ---------- sheets ----------
@@ -114,56 +157,62 @@ function openPay(k) {
     <div class="chips" id="methods">${METHODS.map(x => `<button class="chip ${x === payMethod ? 'on' : ''}" onclick="pickMethod(this,'${x}')">${x}</button>`).join('')}</div>
     <label>Date paid</label><input type="date" id="pdate" value="${rec.date || today()}">
     <label>Amount</label><input type="number" step="0.01" id="pamt" value="${rec.amount ?? S.price}">
-    <button class="main" onclick="savePay('${k}')">Save as paid</button>`);
+    <button class="playbtn red" onclick="savePay('${k}')">Save as paid</button>`);
 }
 function pickMethod(el, x) { payMethod = x; document.querySelectorAll('#methods .chip').forEach(c => c.classList.toggle('on', c === el)); }
 function savePay(k) {
   S.payments[k] = Object.assign(S.payments[k] || {}, { paid: true, method: payMethod, date: $('pdate').value || today(), amount: Number($('pamt').value) || S.price });
   save(); closeSheet(); render();
 }
-function unpay(k) { if (!S.payments[k]) return; delete S.payments[k].paid; delete S.payments[k].method; delete S.payments[k].date; delete S.payments[k].amount; save(); closeSheet(); render(); }
+function unpay(k) { const r = S.payments[k]; if (!r) return; ['paid', 'method', 'date', 'amount'].forEach(f => delete r[f]); save(); closeSheet(); render(); }
 
 function openMonth(k) {
   const m = whoFor(k), st = statusFor(k);
   sheet(`<h3>${monthName(k)}</h3>
     <label>Whose turn was this month?</label>
-    <select id="mwho">${S.members.map(x => `<option value="${x.id}" ${x.id === m.id ? 'selected' : ''}>${esc(x.name)}${x.isMe ? ' (you)' : ''}</option>`).join('')}</select>
-    <button class="sec" onclick="setWho('${k}')">Save who</button>
-    ${m.isMe ? '' : st === 'paid'
-      ? `<button class="main" style="background:var(--chip);color:var(--text)" onclick="unpay('${k}')">Mark as NOT paid</button>`
-      : `<button class="main" onclick="openPay('${k}')">Mark as paid</button>`}`);
+    <select id="mwho" onchange="setWho('${k}')">${S.members.map(x => `<option value="${x.id}" ${x.id === m.id ? 'selected' : ''}>${esc(x.name)}${x.isMe ? ' (you)' : ''}</option>`).join('')}</select>
+    ${m.isMe ? '<p class="muted">Your own month — nothing to collect.</p>' : st === 'paid'
+      ? `<button class="playbtn" onclick="unpay('${k}')">Mark as NOT paid</button>`
+      : `<button class="playbtn red" onclick="openPay('${k}')">✓&nbsp; Mark as paid</button>`}`);
 }
-function setWho(k) { S.payments[k] = Object.assign(S.payments[k] || {}, { memberId: $('mwho').value }); save(); closeSheet(); render(); }
+function setWho(k) { S.payments[k] = Object.assign(S.payments[k] || {}, { memberId: $('mwho').value }); save(); render(); openMonth(k); }
 function addPast() {
   const k = addMonths(firstMonth(), -1);
   S.payments[k] = Object.assign(S.payments[k] || {}, { memberId: whoFor(k).id });
   save(); render(); openMonth(k);
 }
 
-// ---------- setup ----------
-function friendBox(f, i) {
-  return `<div class="friend"><label>Friend ${i + 1} name</label><input id="fn${i}" value="${esc(f.name)}" placeholder="Name">
-    <label>Email (the one on the family plan)</label><input id="fe${i}" type="email" value="${esc(f.email)}" placeholder="name@gmail.com">
-    <label>Phone (for reminders later)</label><input id="fp${i}" type="tel" value="${esc(f.phone)}" placeholder="Optional"></div>`;
+function billingInput(id) {
+  const v = S && S.chargeDay ? (() => { const d = new Date(); d.setDate(1); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(Math.min(S.chargeDay, 28)); })() : '';
+  return `<label>When did YouTube last charge your card? (check your card statement)</label><input type="date" id="${id}" value="${v}">`;
 }
+function readBilling(id) { const v = $(id).value; return v ? Number(v.split('-')[2]) : null; }
+function openBilling() {
+  sheet(`<h3>Billing date</h3>${billingInput('bdate')}
+    <p class="muted" style="margin-top:-4px">YouTube charges the same day every month, so one past charge is enough.</p>
+    <button class="playbtn red" onclick="S.chargeDay=readBilling('bdate');save();closeSheet();render()">Save</button>`);
+}
+
+// ---------- setup ----------
 function renderSetup() {
-  const blank = { name: '', email: '', phone: '' };
-  $('app').innerHTML = `<div class="card"><h2>Welcome</h2><p>Set up your YouTube Music family plan. You can change all of this later in Settings.</p>
-    <div class="two"><div><label>Monthly price</label><input id="sprice" type="number" step="0.01" value="18.99"></div>
-    <div><label>Charge day (1–31, optional)</label><input id="sday" type="number" min="1" max="31" placeholder="Don't know"></div></div>
-    <label>Your name</label><input id="sme" value="Shulem"><label>Your email</label><input id="smail" type="email" placeholder="Optional"></div>
-    <div class="card"><h2>Your 4 friends</h2>${[0, 1, 2, 3].map(i => friendBox(blank, i)).join('')}</div>
-    <div class="card"><h2>Where are we now?</h2><p class="muted">Pick whose turn it is for ${monthName(monthKey())}. You can fill in past months after.</p>
-    <select id="sturn"><option value="0">Me (Shulem)</option>${[1, 2, 3, 4].map(i => `<option value="${i}">Friend ${i}</option>`).join('')}</select>
-    <button class="main" onclick="finishSetup()">Start</button></div>`;
+  const f = i => `<div class="box"><label>Friend ${i + 1} name</label><input id="fn${i}" placeholder="Name">
+    <label>Email (the one on the family plan)</label><input id="fe${i}" type="email" placeholder="name@gmail.com">
+    <label>Phone (for reminders later)</label><input id="fp${i}" type="tel" placeholder="Optional"></div>`;
+  $('app').innerHTML = `<div class="view"><div class="hero"><div class="lbl">Welcome</div><div class="name" style="margin-top:10px">Set up your family plan</div>
+    <div class="amt">You can change all of this later in Settings.</div></div>
+    <label>Monthly price</label><input id="sprice" type="number" step="0.01" value="18.99">
+    ${billingInput('sbill')}<p class="muted" style="margin-top:-6px">Don't know? Leave it empty and set it later.</p>
+    <label>Your name</label><input id="sme" value="Shulem"><label>Your email</label><input id="smail" type="email" placeholder="Optional">
+    <h2 class="sec">Your 4 friends</h2>${[0, 1, 2, 3].map(f).join('')}
+    <h2 class="sec">Whose turn is ${monthName(monthKey())}?</h2>
+    <select id="sturn"><option value="0">Me</option>${[1, 2, 3, 4].map(i => `<option value="${i}">Friend ${i}</option>`).join('')}</select>
+    <button class="playbtn red" onclick="finishSetup()">Start</button></div>`;
 }
 function finishSetup() {
   const me = { id: 'me', name: $('sme').value.trim() || 'Me', email: $('smail').value.trim(), phone: '', isMe: true };
   const friends = [0, 1, 2, 3].map(i => ({ id: 'f' + Date.now().toString(36) + i, name: $('fn' + i).value.trim() || 'Friend ' + (i + 1), email: $('fe' + i).value.trim(), phone: $('fp' + i).value.trim() }));
-  const day = parseInt($('sday').value);
-  S = { price: Number($('sprice').value) || 18.99, chargeDay: day >= 1 && day <= 31 ? day : null, members: [me, ...friends],
-    startMonth: monthKey(), startIndex: Number($('sturn').value), payments: {},
-    cards: Object.keys(CARDS).map(id => ({ id, on: true })) };
+  S = { price: Number($('sprice').value) || 18.99, chargeDay: readBilling('sbill'), members: [me, ...friends],
+    startMonth: monthKey(), startIndex: Number($('sturn').value), payments: {}, cards: Object.keys(CARDS).map(id => ({ id, on: true })) };
   save(); render();
 }
 
@@ -172,27 +221,26 @@ function openSettings() {
   if (!S) return;
   const layout = S.cards.map((c, i) => `<div class="layoutrow"><button class="switch ${c.on ? 'on' : ''}" onclick="toggleCard(${i})"></button>
     <span style="flex:1">${CARDS[c.id]}</span><button class="iconbtn" onclick="moveCard(${i},-1)">↑</button><button class="iconbtn" onclick="moveCard(${i},1)">↓</button></div>`).join('');
-  const people = S.members.map((m, i) => `<div class="friend"><label>${m.isMe ? 'You' : 'Member'} name</label><input id="mn${i}" value="${esc(m.name)}">
+  const people = S.members.map((m, i) => `<div class="box"><label>${m.isMe ? 'You' : 'Member ' + i}</label><input id="mn${i}" value="${esc(m.name)}">
     <label>Email</label><input id="me${i}" type="email" value="${esc(m.email)}"><label>Phone</label><input id="mp${i}" type="tel" value="${esc(m.phone)}"></div>`).join('');
   sheet(`<h3>Settings</h3>
-    <label>Home layout (switch cards on/off, move up/down)</label>${layout}
-    <div class="two" style="margin-top:14px"><div><label>Monthly price</label><input id="xprice" type="number" step="0.01" value="${S.price}"></div>
-    <div><label>Charge day</label><input id="xday" type="number" min="1" max="31" value="${S.chargeDay ?? ''}" placeholder="Not set"></div></div>
+    <div class="box"><label>Home screen sections (on/off, move up/down)</label>${layout}</div>
+    <label>Monthly price</label><input id="xprice" type="number" step="0.01" value="${S.price}">
+    ${billingInput('xbill')}
     <label>Whose turn is ${monthName(monthKey())}?</label>
     <select id="xturn">${S.members.map(m => `<option value="${m.id}" ${whoFor(monthKey()).id === m.id ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select>
     <label>Members (order = payment order)</label>${people}
-    <button class="main" onclick="saveSettings()">Save</button>
-    <button class="sec" style="margin-top:16px;width:100%" onclick="resetAll()">Start over (erase everything)</button>`);
+    <button class="playbtn red" onclick="saveSettings()">Save</button>
+    <button class="ghost" style="width:100%;margin-top:16px" onclick="resetAll()">Start over (erase everything)</button>`);
 }
 function toggleCard(i) { S.cards[i].on = !S.cards[i].on; save(); render(); openSettings(); }
 function moveCard(i, d) { const j = i + d; if (j < 0 || j >= S.cards.length) return; [S.cards[i], S.cards[j]] = [S.cards[j], S.cards[i]]; save(); render(); openSettings(); }
 function saveSettings() {
   S.members.forEach((m, i) => { m.name = $('mn' + i).value.trim() || m.name; m.email = $('me' + i).value.trim(); m.phone = $('mp' + i).value.trim(); });
   S.price = Number($('xprice').value) || S.price;
-  const d = parseInt($('xday').value); S.chargeDay = d >= 1 && d <= 31 ? d : null;
+  S.chargeDay = readBilling('xbill');
   const turnId = $('xturn').value;
   if (whoFor(monthKey()).id !== turnId) {
-    // Re-anchor the rotation: this month = chosen person, past months keep who they were.
     for (let k = firstMonth(); k < monthKey(); k = addMonths(k, 1)) S.payments[k] = Object.assign(S.payments[k] || {}, { memberId: whoFor(k).id });
     S.startMonth = monthKey(); S.startIndex = S.members.findIndex(m => m.id === turnId);
     if (S.payments[S.startMonth]) delete S.payments[S.startMonth].memberId;
