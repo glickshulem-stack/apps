@@ -1,5 +1,5 @@
 // YT Family Pay — tracks whose turn it is to pay back the YouTube Music family plan.
-const VERSION = '0.2.0';
+const VERSION = '0.2.1';
 const KEY = 'ytfamilypay';
 const METHODS = ['Zelle', 'Cash', 'Venmo', 'Cash App', 'PayPal', 'Other'];
 const CARDS = { turn: 'This month', upnext: 'Up next', recent: 'Recent payments' };
@@ -45,8 +45,8 @@ function nextCharge() {
 }
 
 // ---------- turns ----------
-function member(id) { return S.members.find(m => m.id === id); }
-function color(m) { return COLORS[S.members.indexOf(m) % COLORS.length]; }
+function member(id) { return S.members.find(m => m.id === id) || (S.gone || []).find(m => m.id === id); }
+function color(m) { const i = S.members.indexOf(m); return i < 0 ? '#555' : COLORS[i % COLORS.length]; }
 function avatar(m) { return `<div class="av" style="--c:${color(m)}">${esc((m.name || '?').trim()[0] || '?').toUpperCase()}</div>`; }
 function whoFor(k) {
   const rec = S.payments[k];
@@ -194,23 +194,38 @@ function openBilling() {
 }
 
 // ---------- setup ----------
+function friendBox(i) {
+  return `<div class="box"><label>Friend ${i + 1} name</label><input class="fn" placeholder="Name">
+    <label>Email (the one on the family plan)</label><input class="fe" type="email" placeholder="name@gmail.com">
+    <label>Phone (for reminders later)</label><input class="fp" type="tel" placeholder="Optional"></div>`;
+}
 function renderSetup() {
-  const f = i => `<div class="box"><label>Friend ${i + 1} name</label><input id="fn${i}" placeholder="Name">
-    <label>Email (the one on the family plan)</label><input id="fe${i}" type="email" placeholder="name@gmail.com">
-    <label>Phone (for reminders later)</label><input id="fp${i}" type="tel" placeholder="Optional"></div>`;
   $('app').innerHTML = `<div class="view"><div class="hero"><div class="lbl">Welcome</div><div class="name" style="margin-top:10px">Set up your family plan</div>
     <div class="amt">You can change all of this later in Settings.</div></div>
     <label>Monthly price</label><input id="sprice" type="number" step="0.01" value="18.99">
     ${billingInput('sbill')}<p class="muted" style="margin-top:-6px">Don't know? Leave it empty and set it later.</p>
     <label>Your name</label><input id="sme" value="Shulem"><label>Your email</label><input id="smail" type="email" placeholder="Optional">
-    <h2 class="sec">Your 4 friends</h2>${[0, 1, 2, 3].map(f).join('')}
-    <h2 class="sec">Whose turn is ${monthName(monthKey())}?</h2>
-    <select id="sturn"><option value="0">Me</option>${[1, 2, 3, 4].map(i => `<option value="${i}">Friend ${i}</option>`).join('')}</select>
+    <h2 class="sec" id="fcount"></h2><div id="friends">${[0, 1, 2, 3, 4].map(friendBox).join('')}</div>
+    <div style="display:flex;gap:10px"><button class="ghost" onclick="setupFriends(1)">+ Add friend</button><button class="ghost" onclick="setupFriends(-1)">− Remove last</button></div>
+    <h2 class="sec">Whose turn is ${monthName(monthKey())}?</h2><select id="sturn"></select>
+    <p class="muted" style="margin-top:-4px" id="cycle"></p>
     <button class="playbtn red" onclick="finishSetup()">Start</button></div>`;
+  setupFriends(0);
+}
+function setupFriends(d) {
+  const box = $('friends'), n = box.children.length;
+  if (d > 0) box.insertAdjacentHTML('beforeend', friendBox(n));
+  if (d < 0 && n > 1) box.lastElementChild.remove();
+  const c = box.children.length, keep = $('sturn').value;
+  $('fcount').textContent = `Your ${c} friend${c > 1 ? 's' : ''}`;
+  $('sturn').innerHTML = '<option value="0">Me</option>' + Array.from({ length: c }, (_, i) => `<option value="${i + 1}">Friend ${i + 1}</option>`).join('');
+  if (keep && Number(keep) <= c) $('sturn').value = keep;
+  $('cycle').textContent = `${c + 1} people in total, so everyone pays once every ${c + 1} months.`;
 }
 function finishSetup() {
   const me = { id: 'me', name: $('sme').value.trim() || 'Me', email: $('smail').value.trim(), phone: '', isMe: true };
-  const friends = [0, 1, 2, 3].map(i => ({ id: 'f' + Date.now().toString(36) + i, name: $('fn' + i).value.trim() || 'Friend ' + (i + 1), email: $('fe' + i).value.trim(), phone: $('fp' + i).value.trim() }));
+  const friends = [...document.querySelectorAll('#friends .box')].map((b, i) => ({ id: 'f' + Date.now().toString(36) + i,
+    name: b.querySelector('.fn').value.trim() || 'Friend ' + (i + 1), email: b.querySelector('.fe').value.trim(), phone: b.querySelector('.fp').value.trim() }));
   S = { price: Number($('sprice').value) || 18.99, chargeDay: readBilling('sbill'), members: [me, ...friends],
     startMonth: monthKey(), startIndex: Number($('sturn').value), payments: {}, cards: Object.keys(CARDS).map(id => ({ id, on: true })) };
   save(); render();
@@ -221,30 +236,56 @@ function openSettings() {
   if (!S) return;
   const layout = S.cards.map((c, i) => `<div class="layoutrow"><button class="switch ${c.on ? 'on' : ''}" onclick="toggleCard(${i})"></button>
     <span style="flex:1">${CARDS[c.id]}</span><button class="iconbtn" onclick="moveCard(${i},-1)">↑</button><button class="iconbtn" onclick="moveCard(${i},1)">↓</button></div>`).join('');
-  const people = S.members.map((m, i) => `<div class="box"><label>${m.isMe ? 'You' : 'Member ' + i}</label><input id="mn${i}" value="${esc(m.name)}">
+  const people = S.members.map((m, i) => `<div class="box"><div style="display:flex;align-items:center"><label style="flex:1">${m.isMe ? 'You' : 'Member ' + i}</label>
+    ${m.isMe ? '' : `<button class="iconbtn" style="font-size:15px;color:var(--muted)" onclick="removeMember(${i})">✕ Remove</button>`}</div>
+    <input id="mn${i}" value="${esc(m.name)}" placeholder="Name">
     <label>Email</label><input id="me${i}" type="email" value="${esc(m.email)}"><label>Phone</label><input id="mp${i}" type="tel" value="${esc(m.phone)}"></div>`).join('');
   sheet(`<h3>Settings</h3>
     <div class="box"><label>Home screen sections (on/off, move up/down)</label>${layout}</div>
     <label>Monthly price</label><input id="xprice" type="number" step="0.01" value="${S.price}">
     ${billingInput('xbill')}
     <label>Whose turn is ${monthName(monthKey())}?</label>
-    <select id="xturn">${S.members.map(m => `<option value="${m.id}" ${whoFor(monthKey()).id === m.id ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select>
-    <label>Members (order = payment order)</label>${people}
+    <select id="xturn">${(S.members.includes(whoFor(monthKey())) ? S.members : [whoFor(monthKey()), ...S.members]).map(m => `<option value="${m.id}" ${whoFor(monthKey()).id === m.id ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select>
+    <label>Members (${S.members.length} people · each pays every ${S.members.length} months · order = payment order)</label>${people}
+    <button class="ghost" style="width:100%;margin-bottom:14px" onclick="addMember()">+ Add member</button>
     <button class="playbtn red" onclick="saveSettings()">Save</button>
     <button class="ghost" style="width:100%;margin-top:16px" onclick="resetAll()">Start over (erase everything)</button>`);
 }
 function toggleCard(i) { S.cards[i].on = !S.cards[i].on; save(); render(); openSettings(); }
 function moveCard(i, d) { const j = i + d; if (j < 0 || j >= S.cards.length) return; [S.cards[i], S.cards[j]] = [S.cards[j], S.cards[i]]; save(); render(); openSettings(); }
-function saveSettings() {
-  S.members.forEach((m, i) => { m.name = $('mn' + i).value.trim() || m.name; m.email = $('me' + i).value.trim(); m.phone = $('mp' + i).value.trim(); });
+// Past months keep who they were; this month = turnId; the rotation continues from there.
+function rebase(turnId) {
+  for (let k = firstMonth(); k < monthKey(); k = addMonths(k, 1)) S.payments[k] = Object.assign(S.payments[k] || {}, { memberId: whoFor(k).id });
+  S.startMonth = monthKey(); S.startIndex = Math.max(0, S.members.findIndex(m => m.id === turnId));
+  if (S.payments[S.startMonth]) delete S.payments[S.startMonth].memberId;
+}
+function readFields() {
+  S.members.forEach((m, i) => { if (!$('mn' + i)) return; m.name = $('mn' + i).value.trim() || m.name; m.email = $('me' + i).value.trim(); m.phone = $('mp' + i).value.trim(); });
   S.price = Number($('xprice').value) || S.price;
   S.chargeDay = readBilling('xbill');
+}
+function addMember() {
+  readFields(); const cur = whoFor(monthKey()).id; rebase(cur);
+  S.members.push({ id: 'f' + Date.now().toString(36), name: 'Friend ' + S.members.length, email: '', phone: '' });
+  rebase(cur); save(); render(); openSettings();
+}
+function removeMember(i) {
+  const m = S.members[i];
+  if (!confirm(`Remove ${m.name}? Past months they paid stay in the history.`)) return;
+  readFields(); let cur = whoFor(monthKey()).id; rebase(cur);
+  S.gone = (S.gone || []).concat(S.members.splice(i, 1));
+  if (cur === m.id) {
+    // Their month stays theirs; the rotation picks up next month with the person after them.
+    const nxt = S.members[i % S.members.length].id, now = monthKey();
+    S.payments[now] = Object.assign(S.payments[now] || {}, { memberId: m.id });
+    S.startMonth = addMonths(now, 1); S.startIndex = S.members.findIndex(x => x.id === nxt);
+  } else rebase(cur);
+  save(); render(); openSettings();
+}
+function saveSettings() {
+  readFields();
   const turnId = $('xturn').value;
-  if (whoFor(monthKey()).id !== turnId) {
-    for (let k = firstMonth(); k < monthKey(); k = addMonths(k, 1)) S.payments[k] = Object.assign(S.payments[k] || {}, { memberId: whoFor(k).id });
-    S.startMonth = monthKey(); S.startIndex = S.members.findIndex(m => m.id === turnId);
-    if (S.payments[S.startMonth]) delete S.payments[S.startMonth].memberId;
-  }
+  if (whoFor(monthKey()).id !== turnId) rebase(turnId);
   save(); closeSheet(); render();
 }
 function resetAll() { if (!confirm('Erase all members and payments?')) return; S = null; try { localStorage.removeItem(KEY); } catch (e) {} closeSheet(); render(); }
