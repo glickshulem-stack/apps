@@ -2,6 +2,7 @@ package com.glickshulem.ytfamilypay;
 
 import android.app.Activity;
 import android.os.Bundle;
+import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
@@ -33,6 +34,7 @@ public class MainActivity extends Activity {
                 return false;
             }
         });
+        web.setWebChromeClient(new WebChromeClient()); // lets confirm()/alert() and date pickers work
         web.loadUrl(LocalFiles.START);
         setContentView(web);
     }

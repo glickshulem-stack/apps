@@ -11,4 +11,4 @@
 - 0.4 "Message friend" button, choose text / WhatsApp / email each time
 - 0.5 Price changes and members joining/leaving
 
-**Bugs:** none known.
+**Bugs:** 0.2.1 Remove/Start/Save did nothing on the phone (WebView blocked confirm dialogs). 0.2.2 adds in-app yes/no boxes, dialog support and an on-screen error box — waiting on Su to confirm.

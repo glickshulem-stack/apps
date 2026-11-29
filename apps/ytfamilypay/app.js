@@ -1,5 +1,5 @@
 // YT Family Pay — tracks whose turn it is to pay back the YouTube Music family plan.
-const VERSION = '0.2.1';
+const VERSION = '0.2.2';
 const KEY = 'ytfamilypay';
 const METHODS = ['Zelle', 'Cash', 'Venmo', 'Cash App', 'PayPal', 'Other'];
 const CARDS = { turn: 'This month', upnext: 'Up next', recent: 'Recent payments' };
@@ -193,6 +193,17 @@ function openBilling() {
     <button class="playbtn red" onclick="S.chargeDay=readBilling('bdate');save();closeSheet();render()">Save</button>`);
 }
 
+// In-app yes/no box (instead of the browser's confirm, which some phones block).
+let askYes = null;
+function ask(title, text, yes, fn) {
+  askYes = fn;
+  sheet(`<h3>${title}</h3><p class="muted">${text}</p><button class="playbtn red" onclick="const f=askYes;closeSheet();f()">${yes}</button>
+    <button class="ghost" style="width:100%" onclick="closeSheet();if(S)openSettings()">Cancel</button>`);
+}
+// Show any error on screen so it can be reported.
+window.onerror = (msg, src, line) => { const d = document.createElement('div'); d.style.cssText = 'position:fixed;left:12px;right:12px;top:70px;z-index:99;background:#b00020;color:#fff;padding:12px;border-radius:12px;font-size:13px';
+  d.textContent = 'Error: ' + msg + ' (line ' + line + ') — tap to close'; d.onclick = () => d.remove(); document.body.appendChild(d); };
+
 // ---------- setup ----------
 function friendBox(i) {
   return `<div class="box"><label>Friend ${i + 1} name</label><input class="fn" placeholder="Name">
@@ -271,8 +282,11 @@ function addMember() {
 }
 function removeMember(i) {
   const m = S.members[i];
-  if (!confirm(`Remove ${m.name}? Past months they paid stay in the history.`)) return;
-  readFields(); let cur = whoFor(monthKey()).id; rebase(cur);
+  readFields(); save();
+  ask(`Remove ${esc(m.name)}?`, 'Past months they paid stay in the history.', 'Remove', () => doRemove(i));
+}
+function doRemove(i) {
+  const m = S.members[i]; let cur = whoFor(monthKey()).id; rebase(cur);
   S.gone = (S.gone || []).concat(S.members.splice(i, 1));
   if (cur === m.id) {
     // Their month stays theirs; the rotation picks up next month with the person after them.
@@ -288,7 +302,8 @@ function saveSettings() {
   if (whoFor(monthKey()).id !== turnId) rebase(turnId);
   save(); closeSheet(); render();
 }
-function resetAll() { if (!confirm('Erase all members and payments?')) return; S = null; try { localStorage.removeItem(KEY); } catch (e) {} closeSheet(); render(); }
+function resetAll() { ask('Start over?', 'This erases all members and payments.', 'Erase everything', doReset); }
+function doReset() { S = null; try { localStorage.removeItem(KEY); } catch (e) {} closeSheet(); render(); }
 
 $('gear').onclick = openSettings;
 render();
