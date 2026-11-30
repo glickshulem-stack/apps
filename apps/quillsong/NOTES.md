@@ -7,7 +7,7 @@ A book reader with lifelike page turns and two pages side by side on the tablet.
 - New versions are added through App Vault Studio (+ Add app).
 
 ## Current version
-1.9.3 (in Studio for testing): books stand on a warm wood plank under each row (Su's pick; colors and background unchanged; darker wood in night theme). 1.9.2: EPUB series are read from the book's own tags (EPUB 3 belongs-to-collection + group-position, and calibre:series + series_index) and grouped in the Series tab in number order. Books already on the shelf are checked once; a series set by hand is never changed. 1.9.1: years read as words (every 4-digit number 1000-2099).
+1.9.4 (in Studio for testing): a collection EPUB (several books in one file) is found from its table of contents (top level, level under one wrapper, or entries named Book/Volume/Part N) and offered to split; split books share the file (Book.first/last = spine range) and become a numbered series. Manual: hold book > Split > tick where each book starts. 1.9.3: books stand on a warm wood plank under each row (Su's pick; colors and background unchanged; darker wood in night theme). 1.9.2: EPUB series are read from the book's own tags (EPUB 3 belongs-to-collection + group-position, and calibre:series + series_index) and grouped in the Series tab in number order. Books already on the shelf are checked once; a series set by hand is never changed. 1.9.1: years read as words (every 4-digit number 1000-2099).
 
 ## Su's decisions
 - Voice: Kokoro "Hannah", full quality. Su did not want any of the Piper voices.
@@ -20,5 +20,5 @@ A book reader with lifelike page turns and two pages side by side on the tablet.
 - The tablet can get warm while reading aloud for a long time.
 
 ## To-do
-- Su tests 1.9.1-1.9.3: wooden shelves; years read as words; the American Revolution books grouped as a series.
+- Su tests 1.9.1-1.9.4: splitting the 3-in-1 EPUB; wooden shelves; years read as words; the American Revolution books grouped as a series.
 - Su tests the Gentle voice power setting.
