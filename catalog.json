@@ -25,7 +25,12 @@
         "shots/quillsong/1.jpg",
         "shots/quillsong/2.jpg",
         "shots/quillsong/3.jpg"
-      ]
+      ],
+      "beta": {
+        "version": "1.9.2",
+        "note": "EPUB books in a series are grouped together, in number order",
+        "date": "2026-11-30"
+      }
     },
     {
       "id": "chess",
