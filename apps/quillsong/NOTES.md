@@ -7,7 +7,7 @@ A book reader with lifelike page turns and two pages side by side on the tablet.
 - New versions are added through App Vault Studio (+ Add app).
 
 ## Current version
-1.9.1 (in Studio for testing): reads years the way people say them (1776 = seventeen seventy-six, 1960s = nineteen sixties). Every 4-digit number from 1000 to 2099 is read as a year (Su's choice).
+1.9.2 (in Studio for testing): EPUB series are read from the book's own tags (EPUB 3 belongs-to-collection + group-position, and calibre:series + series_index) and grouped in the Series tab in number order. Books already on the shelf are checked once; a series set by hand is never changed. 1.9.1: years read as words (every 4-digit number 1000-2099).
 
 ## Su's decisions
 - Voice: Kokoro "Hannah", full quality. Su did not want any of the Piper voices.
@@ -20,5 +20,5 @@ A book reader with lifelike page turns and two pages side by side on the tablet.
 - The tablet can get warm while reading aloud for a long time.
 
 ## To-do
-- Su tests 1.9.1: years read as words.
+- Su tests 1.9.1/1.9.2: years read as words; the American Revolution books grouped as a series.
 - Su tests the Gentle voice power setting.
