@@ -34,7 +34,7 @@
       "name": "Quillsong",
       "icon": "✒",
       "package": "com.su.quillsong",
-      "version": "1.9.1",
+      "version": "1.9.2",
       "iconUrl": "apps/quillsong/icon.svg",
       "tagline": "Books that turn like paper and read aloud",
       "category": "Books",
@@ -45,7 +45,7 @@
         "shots/quillsong/2.jpg",
         "shots/quillsong/3.jpg"
       ],
-      "note": "Reads years the way people say them: 1776 = seventeen seventy-six"
+      "note": "EPUB books in a series are grouped together, in number order"
     },
     {
       "id": "hubstudio",
