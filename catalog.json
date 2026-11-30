@@ -15,7 +15,7 @@
       "name": "Quillsong",
       "icon": "✒",
       "package": "com.su.quillsong",
-      "version": "1.9.0",
+      "version": "1.9.1",
       "iconUrl": "apps/quillsong/icon.svg",
       "tagline": "Books that turn like paper and read aloud",
       "category": "Books",
@@ -46,6 +46,12 @@
     }
   ],
   "news": [
+    {
+      "id": "quillsong",
+      "version": "1.9.1",
+      "date": "2026-11-30",
+      "text": "Reads years the way people say them: 1776 = seventeen seventy-six"
+    },
     {
       "id": "hub",
       "version": "0.14.0",
