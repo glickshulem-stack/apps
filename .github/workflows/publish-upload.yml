@@ -30,7 +30,7 @@ jobs:
           git config user.name "App Vault Studio"; git config user.email "studio@users.noreply.github.com"
           for try in 1 2 3 4 5; do
             git fetch -q origin main && git checkout -q -f -B studio-update FETCH_HEAD
-            jq --slurpfile m "$RUNNER_TEMP/meta.json" '.apps |= (if any(.id == $m[0].id) then map(if .id == $m[0].id then . + $m[0] else . end) else . + $m else . end)' studio.json > studio.tmp
+            jq --slurpfile m "$RUNNER_TEMP/meta.json" '.apps |= (if any(.[]; .id == $m[0].id) then map(if .id == $m[0].id then . + $m[0] else . end) else . + $m end)' studio.json > studio.tmp
             mv studio.tmp studio.json
             git add studio.json
             git diff --cached --quiet && break
