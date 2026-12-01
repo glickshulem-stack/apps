@@ -2,7 +2,7 @@
 // Shiurim come from the public podcast feed (the same one YouTube Music uses).
 // In the APK, audio plays in the app's own player service (keeps going with the screen off);
 // the window.Shiur bridge is in android/shiur/.../Bridge.java.
-const VERSION = '0.8.0';
+const VERSION = '0.8.1';
 const FEED = 'https://anchor.fm/s/10b182c00/podcast/rss';
 const SPEEDS = [1, 1.25, 1.5, 2];
 const SPEED_LIST = [0.75, 1, 1.25, 1.5, 1.75, 2];   // tablet: speed button opens this list
@@ -97,7 +97,7 @@ window.onFeed = xml => {
   render();
 };
 window.onFeedError = () => {
-  if (!eps.length) { $('rows').innerHTML = '<div class="empty">קוקט אויף די אינטערנעט, און דריקט ⚙ ‹ קוקן יעצט.</div>'; $('p-label').textContent = 'קיין אינטערנעט'; $('p-title').textContent = 'מ׳האט נישט געקענט ברענגען די שיעורים'; $('p-meta').textContent = 'קוקט אויף די אינטערנעט, און דריקט ⚙ ‹ קוקן יעצט.'; }
+  if (!eps.length) { $('rows').innerHTML = '<div class="empty">קוקט אויף די אינטערנעט, און דריקט ⚙ ‹ קוק יעצט.</div>'; $('p-label').textContent = 'קיין אינטערנעט'; $('p-title').textContent = 'מ׳האט נישט געקענט ברענגען די שיעורים'; $('p-meta').textContent = 'קוקט אויף די אינטערנעט, און דריקט ⚙ ‹ קוק יעצט.'; }
   else toast('מ׳האט נישט געקענט קוקן פאר נייע שיעורים. מ׳ווייזט די אפגעהיטענע ליסטע.');
 };
 function checkFeed(force) { if (force || Date.now() - lastCheck > 3600000 || !eps.length) S.loadFeed(); }
@@ -391,10 +391,12 @@ function renderLib() {
   const now = new Date(), wd = now.getDay(), dayNo = wd === 6 ? 'שבת קודש' : 'יום ' + HE_DAY[wd + 1];
   const nDone = w.eps.filter(isDone).length, first = w === weeks[0];
   let heb = ''; try { heb = heDate(now, true); } catch (e) {}
+  $('today-card').innerHTML = `<div class="lt-day serif">${YI_DAYS[wd]}</div>
+    <div class="lt-week"><span class="serif">פרשת ${weekName(weeks[0])}</span> · ${dayNo}</div>
+    <div class="lt-date">${heb ? `<span dir="rtl">${heb}</span> · ` : ''}${now.getDate()} ${YI_MONTHS[now.getMonth()]} ${now.getFullYear()}</div>`;
   const html = `<div class="lib-title">
-      <div class="lt-day serif">${YI_DAYS[wd]}</div>
-      <div class="lt-week"><span class="serif">פרשת ${weekName(w)}</span> · ${first ? dayNo : weekLabel(w)}</div>
-      <div class="lt-date">${heb ? `<span dir="rtl">${heb}</span> · ` : ''}${now.getDate()} ${YI_MONTHS[now.getMonth()]} ${now.getFullYear()} · ${nDone} פון ${w.eps.length} פארטיג</div>
+      <div class="lt-day serif">פרשת ${weekName(w)}</div>
+      <div class="lt-date">${weekLabel(w)} · ${weekRange(w)} · ${nDone} פון ${w.eps.length} פארטיג</div>
     </div>` + w.eps.map(libRow).join('');
   $('rows').innerHTML = html;
 }
@@ -504,7 +506,6 @@ $('start-rows').onclick = ev => {
   });
 };
 $('start-none').onclick = () => { store.set('shiur-started', true); $('start').hidden = true; render(); };
-$('set-start').onclick = () => { $('settings').hidden = true; openStart(); };
 
 // ---- Settings ----
 $('gear').onclick = $('gear2').onclick = () => { loadReminder(); $('settings').hidden = false; };
@@ -516,7 +517,7 @@ function loadReminder() {
   $('rem-time').value = String(r.h).padStart(2, '0') + ':' + String(r.m).padStart(2, '0');
   $('rem-time-row').style.opacity = r.on ? 1 : .5;
   $('last-check').textContent = lastCheck ? 'לעצט געקוקט ' + day(lastCheck) + ' ' + hhmm(new Date(lastCheck)) : 'ווערט געקוקט אליין יעדן טאג';
-  $('about').textContent = 'חק לרבי יואל ' + VERSION + ' · די שיעורים קומען פונעם חק לישראל פאדקאסט.';
+  $('about').textContent = 'חק לרבי יואל · v' + VERSION;
 }
 function saveReminder(on) {
   const [h, m] = $('rem-time').value.split(':').map(Number);
@@ -528,7 +529,7 @@ $('rem-on').onclick = () => {
   saveReminder(on);
   if (on) toast('א דערמאנונג יעדן טאג ' + hhmm(new Date(2000, 0, 1, ...$('rem-time').value.split(':').map(Number))));
 };
-$('rem-time').onchange = () => { if ($('rem-on').classList.contains('on')) { saveReminder(true); toast('Reminder time saved'); } };
+$('rem-time').onchange = () => { if ($('rem-on').classList.contains('on')) { saveReminder(true); toast('די צייט איז אפגעהיט'); } };
 $('refresh').onclick = () => { toast('מ׳קוקט פאר נייע שיעורים…'); checkFeed(true); };
 
 // Android Back button: close an open box first (returns true if it did).

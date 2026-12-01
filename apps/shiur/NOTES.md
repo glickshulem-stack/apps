@@ -31,6 +31,7 @@
 - 0.7.7: tapping another day while a video is open switches the video (and card) to that day; audio if it has no video.
 - 0.7.8: progress bar + times shown under the video too (Su); "audio only" button keeps playing from the same spot.
 - 0.8.0: tablet "Library" (>=860px): no header; weeks panel (ring 2/6, gold name, Hebrew date range, ⚙ + version at the bottom); middle = title card (today's day big) + chosen week's days newest first (letter box, gold progress line, playing row glows); left = player card (logo or video, ▾ speed button with list 0.75-2x, 🎬/🎧) + big gold logo. Tablet opens video or audio like last time ('shiur-mode'). Phone unchanged.
+- 0.8.1: today card top-left above player; middle title = chosen week only; settings: ⚙ title only, modern Yiddish wording, 'וואו איך האלט' removed, phone-player choice hidden on tablet.
 
 Before:  0.3.0 = parsha names in Hebrew letters (day in English), Today's shiur + 'Up next' (oldest not finished) pinned on top, phone player choice in Settings (Small bar [default, ✕ closes] / Tap to open / On top), background fills the screen.
 
