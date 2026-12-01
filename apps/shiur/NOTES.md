@@ -27,6 +27,7 @@
 - 0.7.3: speed set in YouTube's own ⚙ is remembered (onPlaybackRateChange -> app speed + audio); YouTube's own reset to 1x right after start/screen-on is ignored (vidQuiet 4 s).
 - 0.7.4: Su: still 1x. Quiet window also after every buffering/playing state + 700 ms watchdog that re-applies speed when YouTube drops it.
 - 0.7.5: Su: still 1x after screen-on. YouTube resets speed when it restarts; 1x is refused for 30 s after screen-on and speed is re-applied several times.
+- 0.7.6: Su: still 1x. Likely YouTube plays 1x while REPORTING the chosen speed, so setPlaybackRate(same) is a no-op. vidNudge() sets 1x then back; watchdog measures real pace for 60 s after screen-on and nudges if ~1x.
 
 Before:  0.3.0 = parsha names in Hebrew letters (day in English), Today's shiur + 'Up next' (oldest not finished) pinned on top, phone player choice in Settings (Small bar [default, ✕ closes] / Tap to open / On top), background fills the screen.
 
