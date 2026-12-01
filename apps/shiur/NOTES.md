@@ -1,0 +1,23 @@
+# Chok L'Reb Yoel — NOTES
+
+**Purpose:** Help Su keep up with Reb Yoel Lebovits' daily Chok L'Yisrael shiur (Yiddish) and catch up on missed ones.
+
+**Source:** the public podcast feed `https://anchor.fm/s/10b182c00/podcast/rss` (same show YouTube Music uses). Never scrape batorah.com. The app downloads the feed when opened (at most hourly) and on "Check now".
+
+**Decisions (Su, 2026-12-01):**
+- Name "Chok L'Reb Yoel"; icon = Su's gold book-under-arch logo with its Hebrew lettering (logo.png), on navy. Navy & Gold look, no green.
+- 0.1 audio only, played by the app's own media service (keeps playing with the screen off, lock-screen controls).
+- Top card: today's shiur; if done or not out yet, the oldest unfinished one. Catch-up list newest first.
+- First run asks "Where are you up to?" and checks off everything older.
+- Controls: back/forward 15 s, speed 1/1.25/1.5/2x, saved spot per shiur, auto-check at the end + manual check.
+- Daily reminder at a time Su picks (Settings), inexact alarm (may be a few minutes late).
+
+**Files:** web screens `apps/shiur/` (VERSION in app.js) + APK `android/shiur/` (com.glickshulem.shiur; bridge `window.Shiur` in Bridge.java; PlayerService, Reminder, Store).
+
+**Status:** 0.1.0 built, in App Vault Studio, waiting for Su to test.
+
+**To-do (one at a time):**
+- Languages: Yiddish next, then Hebrew. Inside text AND the home-screen name switch; logo stays the same.
+- 0.2 YouTube video while the screen is on, switching to the podcast audio at the same spot when the screen turns off (needs the YouTube playlist/channel).
+
+**Bugs:** none known yet.
