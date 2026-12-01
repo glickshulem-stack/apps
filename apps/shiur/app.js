@@ -159,32 +159,70 @@ function renderPlayer() {
   $('p-speedchip').textContent = speed + 'x';
   shown = { id: e.id, label: t.label };
 }
+// Weeks: shiurim of the same parsha in a row form one week (newest first).
+const parsha = e => (e.title.split(',')[0] || e.title).trim();
+function weeksOf(list) {
+  const out = [];
+  list.forEach(e => { const p = parsha(e), w = out[out.length - 1]; if (w && w.name === p) w.eps.push(e); else out.push({ name: p, eps: [e] }); });
+  return out;
+}
+function weekLabel(w) {
+  const sun = d => { const x = new Date(d); x.setHours(0, 0, 0, 0); x.setDate(x.getDate() - x.getDay()); return x; };
+  const n = Math.round((sun(Date.now()) - sun(w.eps[0].date)) / (7 * DAY));
+  return n <= 0 ? 'This week' : n === 1 ? 'Last week' : n + ' weeks ago';
+}
+let openWeeks = new Set(store.get('shiur-open', []));
+function epCard(e, pick) {
+  const fin = isDone(e), pos = posOf(e), dur = durOf(e), cur = st.id === e.id;
+  const p = !fin && dur ? Math.min(1, pos / dur) : fin ? 1 : 0;
+  let sub = [day(e.date), e.ep ? 'Ep. ' + e.ep : ''].filter(Boolean).join(' · ');
+  sub += !fin && pos > 30000 && dur ? ` · <span class="left">${long(dur - pos)} left</span>` : dur ? ' · ' + long(dur) : '';
+  const tag = pick ? `<div class="ep-tag">${pick.label}</div>` : cur ? '<div class="ep-tag">Now playing</div>' : '';
+  return `<div class="ep${fin ? ' finished' : ''}${cur ? ' current' : ''}${pick ? ' pick' : ''}" data-id="${esc(e.id)}">
+    <button class="ring" data-act="play" style="--p:${Math.round(p * 360)}deg" aria-label="Play"><span>${cur && st.playing ? '❚❚' : '▶'}</span></button>
+    <button class="ep-main" data-act="play">${tag}<div class="ep-title">${esc(e.title)}</div><div class="ep-sub">${sub}</div></button>
+    <button class="check${fin ? ' on' : ''}" data-act="check" aria-label="${fin ? 'Finished' : 'Mark finished'}">${fin ? '✓' : ''}</button>
+  </div>`;
+}
+let showPrev = false, prevCount = 6;   // older weeks: hidden until asked for, then a few more each time you scroll down
+function weekRow(w, show) {
+  const key = w.name + w.eps[0].id, nDone = w.eps.filter(isDone).length, open = openWeeks.has(key);
+  return `<div class="week${open ? ' open' : ''}">
+    <button class="week-head" data-week="${esc(key)}"><span class="arrow">▸</span><span class="week-name serif">${esc(w.name)}</span>
+      <span class="week-info">${weekLabel(w)} · ${nDone} of ${w.eps.length} done</span></button>
+    ${open ? '<div class="week-body">' + show.map(e => epCard(e)).join('') + '</div>' : ''}
+  </div>`;
+}
 function renderList() {
   const todo = eps.filter(e => !isDone(e)), done = eps.filter(isDone);
   $('n-todo').textContent = eps.length ? '· ' + todo.length : '';
   $('n-done').textContent = eps.length ? '· ' + done.length : '';
   [...$('tabs').children].forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
   if (!eps.length) { $('rows').innerHTML = '<div class="empty">Getting the shiurim…</div>'; return; }
-  let list = tab === 'todo' ? todo : done, pick = null;
-  if (tab === 'todo') {
-    // Today's shiur (or the next one to catch up) is pinned on top with a gold frame.
-    const t = topPick();
-    if (t && !isDone(t.e)) { pick = t; list = [t.e].concat(list.filter(e => e !== t.e)); }
+  const t = tab === 'todo' ? topPick() : null;
+  const keep = e => (tab === 'todo' ? !isDone(e) : isDone(e)) && !(t && e === t.e);
+  const [week, ...older] = weeksOf(eps);
+  let html = t ? epCard(t.e, t) : '';
+  // This week, always open.
+  const now = week.eps.filter(keep);
+  html += `<div class="week-title"><span class="serif">${esc(week.name)}</span><span>${weekLabel(week)} · ${week.eps.filter(isDone).length} of ${week.eps.length} done</span></div>`;
+  html += now.length ? now.map(e => epCard(e)).join('') : `<div class="empty small">${tab === 'todo' ? 'Nothing left this week ✓' : 'Nothing finished this week yet'}</div>`;
+  // Previous weeks, all the way back to the first shiur.
+  const prev = older.map(w => [w, w.eps.filter(keep)]).filter(([, show]) => show.length);
+  if (prev.length) {
+    html += `<button class="prev-btn${showPrev ? ' open' : ''}" id="prev-btn"><span class="arrow">▸</span> Previous weeks <span class="m">${prev.length}</span></button>`;
+    if (showPrev) {
+      html += prev.slice(0, prevCount).map(([w, show]) => weekRow(w, show)).join('');
+      if (prevCount < prev.length) html += '<div class="more" id="more">Loading more weeks…</div>';
+      else html += `<div class="empty small">That's everything, back to the first shiur.</div>`;
+    }
   }
-  if (!list.length) { $('rows').innerHTML = `<div class="empty">${tab === 'todo' ? 'All caught up ✓' : 'Nothing finished yet'}</div>`; return; }
-  $('rows').innerHTML = list.map(e => {
-    const fin = isDone(e), pos = posOf(e), dur = durOf(e), cur = st.id === e.id;
-    const p = !fin && dur ? Math.min(1, pos / dur) : fin ? 1 : 0;
-    let sub = [day(e.date), e.ep ? 'Ep. ' + e.ep : ''].filter(Boolean).join(' · ');
-    sub += !fin && pos > 30000 && dur ? ` · <span class="left">${long(dur - pos)} left</span>` : dur ? ' · ' + long(dur) : '';
-    const tag = pick && pick.e === e ? `<div class="ep-tag">${pick.label}</div>` : cur ? '<div class="ep-tag">Now playing</div>' : '';
-    return `<div class="ep${fin ? ' finished' : ''}${cur ? ' current' : ''}${pick && pick.e === e ? ' pick' : ''}" data-id="${esc(e.id)}">
-      <button class="ring" data-act="play" style="--p:${Math.round(p * 360)}deg" aria-label="Play"><span>${cur && st.playing ? '❚❚' : '▶'}</span></button>
-      <button class="ep-main" data-act="play">${tag}<div class="ep-title">${esc(e.title)}</div><div class="ep-sub">${sub}</div></button>
-      <button class="check${fin ? ' on' : ''}" data-act="check" aria-label="${fin ? 'Finished' : 'Mark finished'}">${fin ? '✓' : ''}</button>
-    </div>`;
-  }).join('');
+  $('rows').innerHTML = html;
+  const more = $('more'); if (more) moreWatch.observe(more);
 }
+const moreWatch = new IntersectionObserver(list => {
+  if (list.some(x => x.isIntersecting)) { moreWatch.disconnect(); prevCount += 6; renderList(); }
+}, { rootMargin: '300px' });
 $('tabs').onclick = ev => { const b = ev.target.closest('button'); if (b) { tab = b.dataset.tab; renderList(); window.scrollTo({ top: 0 }); } };
 
 // ---- Actions ----
@@ -220,8 +258,11 @@ function setDone(e, on) {
   render();
 }
 $('rows').onclick = ev => {
+  if (ev.target.closest('#prev-btn')) { showPrev = !showPrev; prevCount = 6; renderList(); return; }
+  const wk = ev.target.closest('[data-week]');
+  if (wk) { const k = wk.dataset.week; openWeeks.has(k) ? openWeeks.delete(k) : openWeeks.add(k); store.set('shiur-open', [...openWeeks]); renderList(); return; }
   const b = ev.target.closest('[data-act]'); if (!b) return;
-  const e = byId(b.closest('.row').dataset.id); if (!e) return;
+  const e = byId(b.closest('.ep').dataset.id); if (!e) return;
   if (b.dataset.act === 'check') setDone(e, !isDone(e));
   else { if (st.id === e.id) S.toggle(); else playEp(e); setTimeout(poll, 150); }
 };
