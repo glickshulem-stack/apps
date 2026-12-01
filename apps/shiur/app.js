@@ -2,7 +2,7 @@
 // Shiurim come from the public podcast feed (the same one YouTube Music uses).
 // In the APK, audio plays in the app's own player service (keeps going with the screen off);
 // the window.Shiur bridge is in android/shiur/.../Bridge.java.
-const VERSION = '0.6.1';
+const VERSION = '0.7.0';
 const FEED = 'https://anchor.fm/s/10b182c00/podcast/rss';
 const SPEEDS = [1, 1.25, 1.5, 2];
 const DAY = 86400000;
@@ -43,6 +43,9 @@ function browserBridge() {
     reminder() { return JSON.stringify(store.get('shiur-rem', { on: false, h: 20, m: 0 })); },
     setReminder(on, h, mi) { store.set('shiur-rem', { on, h, m: mi }); },
     askNotify() {},
+    setPos(id, ms) { const x = m(); x.pos[id] = ms; save(x); },
+    ytTitle(id) { fetch('https://www.youtube.com/oembed?format=json&url=' + encodeURIComponent('https://www.youtube.com/watch?v=' + id)).then(r => r.json()).then(j => window.onYtTitle(id, j.title)).catch(() => window.onYtTitle(id, '')); },
+    openUrl(u) { window.open(u, '_blank'); },
   };
 }
 
@@ -192,6 +195,7 @@ function pins() {
 }
 // What the player shows: what's playing, else today's shiur, else the oldest one not finished yet.
 function pickTop() {
+  if (vid) return { e: vid.e, label: '🎬 וידעא' };
   const cur = st.id && byId(st.id);
   if (cur && (st.playing || st.loading || !isDone(cur))) return { e: cur, label: st.playing || st.loading ? 'שפילט יעצט' : 'אפגעשטעלט' };
   if (picked && Date.now() - picked.at < 4000 && byId(picked.id)) return { e: byId(picked.id), label: 'שפילט יעצט' };
@@ -219,6 +223,7 @@ function renderPlayer() {
   [...$('speeds').children].forEach(b => b.classList.toggle('on', +b.dataset.s === speed));
   $('p-speedchip').textContent = speed + 'x';
   shown = { id: e.id, label: t.label };
+  checkVideo(e);
 }
 // Weeks: shiurim of the same parsha in a row form one week (newest first).
 // Same Hebrew name = same week, however the English is spelled ("Re'eh" / "Reeh").
@@ -354,7 +359,7 @@ $('p-back').onclick = () => { if (st.id) { S.skip(-15); setTimeout(poll, 100); }
 $('p-fwd').onclick = () => { if (st.id) { S.skip(15); setTimeout(poll, 100); } };
 $('speeds').onclick = ev => {
   const b = ev.target.closest('button'); if (!b) return;
-  speed = +b.dataset.s; store.set('shiur-speed', speed); S.setSpeed(speed); render();
+  speed = +b.dataset.s; store.set('shiur-speed', speed); S.setSpeed(speed); vidSpeed(); render();
 };
 $('p-seek').oninput = () => { dragging = true; const e = byId(shown && shown.id); if (e) $('p-pos').textContent = clock($('p-seek').value / 1000 * durOf(e)); };
 $('p-seek').onchange = () => {
@@ -366,7 +371,7 @@ $('p-seek').onchange = () => {
 function savePos(id, ms) { if (S.setPos) S.setPos(id, Math.round(ms)); }
 // Phone player: full-size player opens from the small bar, a tapped shiur, or the title; closes from its handle.
 const phone = () => innerWidth < 860;
-function openPlayer(on) { $('player').classList.toggle('open', on); renderMini(); }
+function openPlayer(on) { if (!on && vid) stopVideo(false); $('player').classList.toggle('open', on); renderMini(); }
 function setMode(m) { playerMode = m; store.set('shiur-player', m); document.body.dataset.player = m; [...$('player-mode').children].forEach(b => b.classList.toggle('on', b.dataset.m === m)); renderMini(); }
 $('player-mode').onclick = ev => { const b = ev.target.closest('button'); if (b) { setMode(b.dataset.m); toast('שפילער: ' + b.textContent); } };
 $('p-handle').onclick = () => {
@@ -376,7 +381,7 @@ $('p-handle').onclick = () => {
 $('p-title').onclick = () => { if (phone() && !$('player').classList.contains('open')) openPlayer(true); };
 function renderMini() {
   const e = st.id && byId(st.id);
-  $('mini').hidden = !(playerMode === 'bar' && e && !miniClosed && !$('player').classList.contains('open'));
+  $('mini').hidden = !(playerMode === 'bar' && e && !miniClosed && !vid && !$('player').classList.contains('open'));
   if (!e) return;
   $('m-title').innerHTML = showTitle(e);
   $('m-play').textContent = st.playing ? '❚❚' : '▶';
@@ -386,7 +391,7 @@ $('m-play').onclick = () => { S.toggle(); setTimeout(poll, 150); };
 $('m-fwd').onclick = () => { S.skip(15); setTimeout(poll, 100); };
 $('m-open').onclick = () => openPlayer(true);
 $('m-close').onclick = () => { miniClosed = true; renderMini(); };
-$('p-speedchip').onclick = () => { speed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]; store.set('shiur-speed', speed); S.setSpeed(speed); render(); };
+$('p-speedchip').onclick = () => { speed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]; store.set('shiur-speed', speed); S.setSpeed(speed); vidSpeed(); render(); };
 function setDone(e, on) {
   S.setDone(e.id, on); cheered(e.id); refreshMarks();
   if (on) toast('✓ ' + plainTitle(e) + ' פארטיג');
@@ -510,6 +515,129 @@ $('ask-no').onclick = () => { $('ask').hidden = true; };
 
 let toastT;
 function toast(t) { $('toast').textContent = t; $('toast').classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => $('toast').classList.remove('show'), 2600); }
+
+// ---- Video (YouTube) while the screen is on; the audio takes over when the screen goes off ----
+const YT_LIST = 'PLkqsieKju8FWJMES7La9-yR-4DiiLVLNQ';   // "Chok L'Reb Yoel" playlist on Reb Yoely Lebovits' channel
+let ytMap = store.get('shiur-ytmap', {});      // episode number -> video id
+let ytIds = store.get('shiur-ytids', null);    // { at, ids } the playlist, read once a day
+let ytApi = null, ytPlayer = null, vid = null, vidResume = false, vidFor = null;
+const ytTitles = {}, ytWait = {};
+window.onYtTitle = (id, title) => { ytTitles[id] = title || ''; (ytWait[id] || []).forEach(f => f(title || '')); delete ytWait[id]; };
+const ytTitle = id => new Promise(res => {
+  if (id in ytTitles) return res(ytTitles[id]);
+  (ytWait[id] = ytWait[id] || []).push(res);
+  if (S.ytTitle) S.ytTitle(id); else window.onYtTitle(id, '');
+});
+const epOf = t => { const m = String(t).match(/\(\s*Ep\.?\s*(\d+)\s*\)/i) || String(t).match(/\bEp(?:isode)?\.?\s*#?\s*(\d+)/i) || String(t).match(/#(\d+)\b/); return m ? +m[1] : null; };
+function loadYtApi() {
+  if (ytApi) return ytApi;
+  return ytApi = new Promise((res, rej) => {
+    if (window.YT && YT.Player) return res(YT);
+    window.onYouTubeIframeAPIReady = () => res(window.YT);
+    const s = document.createElement('script'); s.src = 'https://www.youtube.com/iframe_api';
+    s.onerror = () => { ytApi = null; rej(new Error('no youtube')); };
+    document.head.appendChild(s);
+  });
+}
+// The playlist's video ids, read with a hidden YouTube player.
+async function ytList() {
+  if (ytIds && Date.now() - ytIds.at < DAY && ytIds.ids.length) return ytIds.ids;
+  const YT = await loadYtApi();
+  return new Promise(res => {
+    const box = document.createElement('div'); box.style.cssText = 'position:fixed;width:2px;height:2px;left:0;top:0;opacity:0;pointer-events:none;overflow:hidden';
+    const d = document.createElement('div'); box.appendChild(d); document.body.appendChild(box);
+    let done = false, p = null;
+    const fin = ids => {
+      if (done) return; done = true; try { p && p.destroy(); } catch (e) {} box.remove();
+      if (ids && ids.length) { ytIds = { at: Date.now(), ids: ids.slice() }; store.set('shiur-ytids', ytIds); }
+      res((ids && ids.length ? ids : ytIds && ytIds.ids) || []);
+    };
+    p = new YT.Player(d, { width: 2, height: 2, playerVars: { listType: 'playlist', list: YT_LIST, origin: location.origin }, events: {
+      onReady: () => { let n = 0; const t = setInterval(() => { const ids = p.getPlaylist && p.getPlaylist(); if ((ids && ids.length) || ++n > 30) { clearInterval(t); fin(ids); } }, 300); },
+      onError: () => fin(null) } });
+    setTimeout(() => fin(null), 20000);
+  });
+}
+// A shiur's video, found by its episode number: guess its place in the playlist, read that video's title, step until the number matches.
+const finding = {};
+function findVideo(e) {
+  if (!e || !e.ep) return Promise.resolve(null);
+  if (ytMap[e.ep]) return Promise.resolve(ytMap[e.ep]);
+  if (finding[e.ep]) return finding[e.ep];
+  return finding[e.ep] = (async () => {
+    try {
+      const ids = await ytList(); if (!ids.length) return null;
+      const num = async i => { const n = epOf(await ytTitle(ids[i])); if (n && !ytMap[n]) { ytMap[n] = ids[i]; store.set('shiur-ytmap', ytMap); } return n; };
+      const a = await num(0), b = ids.length > 1 ? await num(ids.length - 1) : a;
+      if (!a || !b) return null;
+      const up = b >= a; let i = up ? e.ep - a : a - e.ep;
+      for (let k = 0; k < 6 && !ytMap[e.ep]; k++) {
+        i = Math.max(0, Math.min(ids.length - 1, i));
+        const n = await num(i); if (!n) break;
+        if (n === e.ep) break;
+        const next = i + (up ? e.ep - n : n - e.ep); if (next === i) break; i = next;
+      }
+      return ytMap[e.ep] || null;
+    } catch (err) { return null; } finally { delete finding[e.ep]; }
+  })();
+}
+// Shows the 🎬 button when the shiur in the player has a video.
+function checkVideo(e) {
+  if (vid || !e || vidFor === e.id) return;
+  vidFor = e.id; $('p-vid').hidden = true;
+  findVideo(e).then(id => { if (vidFor === e.id && !vid) $('p-vid').hidden = !id; });
+}
+const vidTime = () => { try { return ytPlayer.getCurrentTime() * 1000; } catch (e) { return 0; } };
+const vidPlaying = () => { try { return ytPlayer.getPlayerState() === 1; } catch (e) { return false; } };
+const vidSpeed = () => { try { ytPlayer && ytPlayer.setPlaybackRate(speed); } catch (e) {} };
+async function startVideo() {
+  const e = byId(shown && shown.id); if (!e) return;
+  const id = await findVideo(e); if (!id) return;
+  const YT = await loadYtApi().catch(() => null); if (!YT) { toast('מ׳קען נישט עפענען דעם וידעא'); return; }
+  try { st = JSON.parse(S.state()); } catch (err) {}
+  if (st.id === e.id && st.playing) S.toggle();
+  const from = (st.id === e.id ? st.pos : posOf(e)) || 0;
+  vid = { e, id }; lastPlayed = e.id; store.set('shiur-last', e.id);
+  document.body.classList.add('video-on'); $('p-video').hidden = false; $('p-video').innerHTML = '<div id="yt"></div>';
+  $('p-vid').hidden = true; $('p-novid').hidden = false;
+  if (phone()) openPlayer(true);
+  ytPlayer = new YT.Player('yt', { videoId: id, playerVars: { start: Math.floor(from / 1000), autoplay: 1, playsinline: 1, rel: 0, origin: location.origin }, events: {
+    onReady: ev => { vidSpeed(); ev.target.playVideo(); },
+    onStateChange: ev => { if (ev.data === 0) { S.setDone(e.id, true); refreshMarks(); stopVideo(true); poll(); } },
+    onError: ev => {
+      const t = Math.floor(from / 1000); stopVideo(false);
+      if (ev.data === 101 || ev.data === 150 || ev.data >= 152) { toast('דער וידעא עפנט זיך אין YouTube'); if (S.openUrl) S.openUrl('https://www.youtube.com/watch?v=' + id + '&t=' + t + 's'); }
+      else toast('מ׳קען נישט שפילן דעם וידעא');
+    } } });
+  render();
+}
+function stopVideo(ended) {
+  if (!vid) return;
+  if (!ended) { const t = vidTime(); if (t > 0) { savePos(vid.e.id, t); marks.pos[vid.e.id] = t; } }
+  try { ytPlayer.destroy(); } catch (e) {}
+  ytPlayer = null; vid = null; vidResume = false; vidFor = null;
+  document.body.classList.remove('video-on'); $('p-video').hidden = true; $('p-video').innerHTML = ''; $('p-novid').hidden = true;
+  render();
+}
+$('p-vid').onclick = startVideo;
+$('p-novid').onclick = () => stopVideo(false);
+// The video's place is saved every few seconds, so the audio can go on from the same spot.
+setInterval(() => { if (vid && vidPlaying()) { const t = vidTime(); savePos(vid.e.id, t); marks.pos[vid.e.id] = t; } }, 3000);
+// Screen off (or leaving the app): the audio continues where the video was. Back on: the video continues where the audio got to.
+document.addEventListener('visibilitychange', () => {
+  if (!vid) return;
+  if (document.hidden) {
+    if (!vidPlaying()) return;
+    const t = vidTime(); try { ytPlayer.pauseVideo(); } catch (e) {}
+    savePos(vid.e.id, t); playEp(vid.e); S.seekTo(Math.round(t)); vidResume = true;
+  } else if (vidResume) {
+    vidResume = false;
+    try { st = JSON.parse(S.state()); } catch (e) {}
+    const t = st.id === vid.e.id ? st.pos : vidTime();
+    if (st.playing) S.toggle();
+    try { ytPlayer.seekTo(t / 1000, true); ytPlayer.playVideo(); } catch (e) {}
+  }
+});
 
 // ---- Keep in step with the player ----
 function refreshMarks() { try { marks = JSON.parse(S.marks()); } catch (e) {} }
