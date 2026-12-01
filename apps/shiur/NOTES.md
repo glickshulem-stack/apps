@@ -16,6 +16,7 @@
 
 **Status:** 0.4.0 = big Today heading (weekday, פרשת X · Day N, English + Hebrew date), phone 'On top' player is part of the header and stays while scrolling, no Mark-as-finished button in the player; a congratulations (0.4.1: random good word from CHEERS list, e.g. 'Keep it up!'; Su disliked 'Yasher Koach') (confetti, Next button) pops up when a shiur plays to the end.
 - 0.4.2: parsha names work with any spelling (Behaloscha) and format ("Naso I Day 5"); Naso I/II show as נשא א׳ / ב׳ weeks.
+- 0.4.3: "Leil Shishi" episodes sit inside their week and show as ליל שישי; weeks grouped by Hebrew name.
 
 Before:  0.3.0 = parsha names in Hebrew letters (day in English), Today's shiur + 'Up next' (oldest not finished) pinned on top, phone player choice in Settings (Small bar [default, ✕ closes] / Tap to open / On top), background fills the screen.
 
