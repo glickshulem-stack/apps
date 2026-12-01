@@ -2,7 +2,7 @@
 // Shiurim come from the public podcast feed (the same one YouTube Music uses).
 // In the APK, audio plays in the app's own player service (keeps going with the screen off);
 // the window.Shiur bridge is in android/shiur/.../Bridge.java.
-const VERSION = '0.7.6';
+const VERSION = '0.7.7';
 const FEED = 'https://anchor.fm/s/10b182c00/podcast/rss';
 const SPEEDS = [1, 1.25, 1.5, 2];
 const DAY = 86400000;
@@ -353,7 +353,10 @@ const moreWatch = new IntersectionObserver(list => {
 $('tabs').onclick = ev => { const b = ev.target.closest('button'); if (b) { tab = b.dataset.tab; renderList(); window.scrollTo({ top: 0 }); } };
 
 // ---- Actions ----
-function playEp(e) { S.play(e.id, e.url, plainTitle(e), (e.ep ? 'שיעור ' + e.ep + ' · ' : '') + 'חק לרבי יואל'); S.setSpeed(speed); picked = { id: e.id, at: Date.now() }; miniClosed = false; if (playerMode === 'page' && phone()) openPlayer(true); poll(); }
+function playEp(e) {
+  // A video is open and another day is picked: switch the video to that day (audio only if it has no video).
+  if (vid && vid.e.id !== e.id && !document.hidden) { stopVideo(false); shown = { id: e.id }; picked = { id: e.id, at: Date.now() }; startVideo().then(ok => { if (!ok) playEp(e); }); return; }
+  S.play(e.id, e.url, plainTitle(e), (e.ep ? 'שיעור ' + e.ep + ' · ' : '') + 'חק לרבי יואל'); S.setSpeed(speed); picked = { id: e.id, at: Date.now() }; miniClosed = false; if (playerMode === 'page' && phone()) openPlayer(true); poll(); }
 $('p-play').onclick = () => {
   const e = byId(shown && shown.id); if (!e) return;
   if (vid) { vidToggle(); return; }
@@ -612,9 +615,9 @@ function vidSkip(sec) { try { ytPlayer.seekTo(Math.max(0, ytPlayer.getCurrentTim
 // While the video plays, the audio waits ready (paused) at the same spot, so the screen-off switch is quick.
 const vidPrep = () => { if (vid && S.prep) S.prep(vid.e.id, vid.e.url, plainTitle(vid.e), (vid.e.ep ? 'שיעור ' + vid.e.ep + ' · ' : '') + 'חק לרבי יואל', Math.round(vidTime())); };
 async function startVideo() {
-  const e = byId(shown && shown.id); if (!e) return;
-  const id = await findVideo(e); if (!id) return;
-  const YT = await loadYtApi().catch(() => null); if (!YT) { toast('מ׳קען נישט עפענען דעם וידעא'); return; }
+  const e = byId(shown && shown.id); if (!e) return false;
+  const id = await findVideo(e); if (!id) return false;
+  const YT = await loadYtApi().catch(() => null); if (!YT) { toast('מ׳קען נישט עפענען דעם וידעא'); return false; }
   try { st = JSON.parse(S.state()); } catch (err) {}
   if (st.id === e.id && st.playing) S.toggle();
   const from = (st.id === e.id ? st.pos : posOf(e)) || 0;
@@ -631,7 +634,7 @@ async function startVideo() {
       if (ev.data === 101 || ev.data === 150 || ev.data >= 152) { toast('דער וידעא עפנט זיך אין YouTube'); if (S.openUrl) S.openUrl('https://www.youtube.com/watch?v=' + id + '&t=' + t + 's'); }
       else toast('מ׳קען נישט שפילן דעם וידעא');
     } } });
-  render();
+  render(); return true;
 }
 function stopVideo(ended) {
   if (!vid) return;
