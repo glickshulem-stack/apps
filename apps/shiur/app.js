@@ -2,7 +2,7 @@
 // Shiurim come from the public podcast feed (the same one YouTube Music uses).
 // In the APK, audio plays in the app's own player service (keeps going with the screen off);
 // the window.Shiur bridge is in android/shiur/.../Bridge.java.
-const VERSION = '0.7.0';
+const VERSION = '0.7.1';
 const FEED = 'https://anchor.fm/s/10b182c00/podcast/rss';
 const SPEEDS = [1, 1.25, 1.5, 2];
 const DAY = 86400000;
@@ -43,6 +43,7 @@ function browserBridge() {
     reminder() { return JSON.stringify(store.get('shiur-rem', { on: false, h: 20, m: 0 })); },
     setReminder(on, h, mi) { store.set('shiur-rem', { on, h, m: mi }); },
     askNotify() {},
+    prep() {},
     setPos(id, ms) { const x = m(); x.pos[id] = ms; save(x); },
     ytTitle(id) { fetch('https://www.youtube.com/oembed?format=json&url=' + encodeURIComponent('https://www.youtube.com/watch?v=' + id)).then(r => r.json()).then(j => window.onYtTitle(id, j.title)).catch(() => window.onYtTitle(id, '')); },
     openUrl(u) { window.open(u, '_blank'); },
@@ -209,7 +210,9 @@ function render() {
 }
 function renderPlayer() {
   const t = pickTop(); if (!t) return;
-  const e = t.e, pos = posOf(e), dur = durOf(e), on = st.id === e.id;
+  const e = t.e, v = vid && vid.e === e;
+  const pos = v ? vidTime() : posOf(e), dur = v ? (vidDur() || durOf(e)) : durOf(e), on = v || st.id === e.id;
+  const playing = v ? vidPlaying() : st.playing;
   $('p-label').textContent = t.label;
   $('p-title').innerHTML = showTitle(e);
   $('p-meta').textContent = [e.ep ? 'שיעור ' + e.ep : '', day(e.date), dur ? long(dur) : ''].filter(Boolean).join(' · ');
@@ -217,9 +220,10 @@ function renderPlayer() {
   $('p-pos').textContent = clock(pos); $('p-dur').textContent = dur ? clock(dur) : '';
   $('p-left').textContent = pos > 0 && dur ? 'נאך ' + clock((dur - pos) / speed) + ' ביי ' + speed + 'x' : '';
   const play = $('p-play');
-  play.textContent = on && st.playing ? '❚❚' : '▶';
-  play.classList.toggle('loading', on && !!st.loading);
-  play.setAttribute('aria-label', on && st.playing ? 'Pause' : 'Play');
+  play.textContent = on && playing ? '❚❚' : '▶';
+  play.classList.toggle('loading', !v && on && !!st.loading);
+  play.setAttribute('aria-label', on && playing ? 'Pause' : 'Play');
+  if (v) $('p-video').classList.toggle('paused', !playing);
   [...$('speeds').children].forEach(b => b.classList.toggle('on', +b.dataset.s === speed));
   $('p-speedchip').textContent = speed + 'x';
   shown = { id: e.id, label: t.label };
@@ -352,11 +356,12 @@ $('tabs').onclick = ev => { const b = ev.target.closest('button'); if (b) { tab 
 function playEp(e) { S.play(e.id, e.url, plainTitle(e), (e.ep ? 'שיעור ' + e.ep + ' · ' : '') + 'חק לרבי יואל'); S.setSpeed(speed); picked = { id: e.id, at: Date.now() }; miniClosed = false; if (playerMode === 'page' && phone()) openPlayer(true); poll(); }
 $('p-play').onclick = () => {
   const e = byId(shown && shown.id); if (!e) return;
+  if (vid) { vidToggle(); return; }
   if (st.id === e.id) S.toggle(); else playEp(e);
   setTimeout(poll, 150);
 };
-$('p-back').onclick = () => { if (st.id) { S.skip(-15); setTimeout(poll, 100); } };
-$('p-fwd').onclick = () => { if (st.id) { S.skip(15); setTimeout(poll, 100); } };
+$('p-back').onclick = () => { if (vid) return vidSkip(-15); if (st.id) { S.skip(-15); setTimeout(poll, 100); } };
+$('p-fwd').onclick = () => { if (vid) return vidSkip(15); if (st.id) { S.skip(15); setTimeout(poll, 100); } };
 $('speeds').onclick = ev => {
   const b = ev.target.closest('button'); if (!b) return;
   speed = +b.dataset.s; store.set('shiur-speed', speed); S.setSpeed(speed); vidSpeed(); render();
@@ -364,6 +369,7 @@ $('speeds').onclick = ev => {
 $('p-seek').oninput = () => { dragging = true; const e = byId(shown && shown.id); if (e) $('p-pos').textContent = clock($('p-seek').value / 1000 * durOf(e)); };
 $('p-seek').onchange = () => {
   dragging = false; const e = byId(shown && shown.id); if (!e) return;
+  if (vid) { try { ytPlayer.seekTo($('p-seek').value / 1000 * vidDur() / 1000, true); } catch (err) {} setTimeout(poll, 150); return; }
   const ms = $('p-seek').value / 1000 * durOf(e);
   if (st.id === e.id) S.seekTo(Math.round(ms)); else { marks.pos[e.id] = ms; S.setDone(e.id, false); savePos(e.id, ms); playEp(e); }
   setTimeout(poll, 150);
@@ -590,6 +596,11 @@ function checkVideo(e) {
 const vidTime = () => { try { return ytPlayer.getCurrentTime() * 1000; } catch (e) { return 0; } };
 const vidPlaying = () => { try { return ytPlayer.getPlayerState() === 1; } catch (e) { return false; } };
 const vidSpeed = () => { try { ytPlayer && ytPlayer.setPlaybackRate(speed); } catch (e) {} };
+const vidDur = () => { try { return ytPlayer.getDuration() * 1000; } catch (e) { return 0; } };
+function vidToggle() { try { if (vidPlaying()) ytPlayer.pauseVideo(); else { ytPlayer.playVideo(); vidSpeed(); } } catch (e) {} setTimeout(poll, 150); }
+function vidSkip(sec) { try { ytPlayer.seekTo(Math.max(0, ytPlayer.getCurrentTime() + sec), true); } catch (e) {} setTimeout(poll, 150); }
+// While the video plays, the audio waits ready (paused) at the same spot, so the screen-off switch is quick.
+const vidPrep = () => { if (vid && S.prep) S.prep(vid.e.id, vid.e.url, plainTitle(vid.e), (vid.e.ep ? 'שיעור ' + vid.e.ep + ' · ' : '') + 'חק לרבי יואל', Math.round(vidTime())); };
 async function startVideo() {
   const e = byId(shown && shown.id); if (!e) return;
   const id = await findVideo(e); if (!id) return;
@@ -598,12 +609,14 @@ async function startVideo() {
   if (st.id === e.id && st.playing) S.toggle();
   const from = (st.id === e.id ? st.pos : posOf(e)) || 0;
   vid = { e, id }; lastPlayed = e.id; store.set('shiur-last', e.id);
-  document.body.classList.add('video-on'); $('p-video').hidden = false; $('p-video').innerHTML = '<div id="yt"></div>';
+  document.body.classList.add('video-on'); $('p-video').hidden = false; $('p-video').innerHTML = '<div id="yt"></div><button class="vid-cover" id="vid-cover" aria-label="שפילן אדער אפשטעלן"><span>▶</span></button><button class="vid-full" id="vid-full" aria-label="גאנצער עקראן">⛶</button>';
+  $('vid-cover').onclick = vidToggle;
+  $('vid-full').onclick = () => { const b = $('p-video'); if (document.fullscreenElement) document.exitFullscreen(); else if (b.requestFullscreen) b.requestFullscreen().catch(() => {}); };
   $('p-vid').hidden = true; $('p-novid').hidden = false;
   if (phone()) openPlayer(true);
-  ytPlayer = new YT.Player('yt', { videoId: id, playerVars: { start: Math.floor(from / 1000), autoplay: 1, playsinline: 1, rel: 0, origin: location.origin }, events: {
+  ytPlayer = new YT.Player('yt', { videoId: id, playerVars: { start: Math.floor(from / 1000), autoplay: 1, playsinline: 1, controls: 0, disablekb: 1, fs: 0, iv_load_policy: 3, modestbranding: 1, rel: 0, cc_load_policy: 0, origin: location.origin }, events: {
     onReady: ev => { vidSpeed(); ev.target.playVideo(); },
-    onStateChange: ev => { if (ev.data === 0) { S.setDone(e.id, true); refreshMarks(); stopVideo(true); poll(); } },
+    onStateChange: ev => { if (ev.data === 1) { vidSpeed(); if (!vid.prepped) { vid.prepped = true; vidPrep(); } } poll(); if (ev.data === 0) { S.setDone(e.id, true); refreshMarks(); stopVideo(true); poll(); } },
     onError: ev => {
       const t = Math.floor(from / 1000); stopVideo(false);
       if (ev.data === 101 || ev.data === 150 || ev.data >= 152) { toast('דער וידעא עפנט זיך אין YouTube'); if (S.openUrl) S.openUrl('https://www.youtube.com/watch?v=' + id + '&t=' + t + 's'); }
@@ -622,20 +635,22 @@ function stopVideo(ended) {
 $('p-vid').onclick = startVideo;
 $('p-novid').onclick = () => stopVideo(false);
 // The video's place is saved every few seconds, so the audio can go on from the same spot.
-setInterval(() => { if (vid && vidPlaying()) { const t = vidTime(); savePos(vid.e.id, t); marks.pos[vid.e.id] = t; } }, 3000);
+let prepTick = 0;
+setInterval(() => { if (vid && vidPlaying()) { const t = vidTime(); savePos(vid.e.id, t); marks.pos[vid.e.id] = t; if (++prepTick % 5 === 0) vidPrep(); } }, 3000);
 // Screen off (or leaving the app): the audio continues where the video was. Back on: the video continues where the audio got to.
 document.addEventListener('visibilitychange', () => {
   if (!vid) return;
   if (document.hidden) {
     if (!vidPlaying()) return;
     const t = vidTime(); try { ytPlayer.pauseVideo(); } catch (e) {}
-    savePos(vid.e.id, t); playEp(vid.e); S.seekTo(Math.round(t)); vidResume = true;
+    savePos(vid.e.id, t); S.seekTo(Math.round(t)); playEp(vid.e); vidResume = true;
   } else if (vidResume) {
     vidResume = false;
     try { st = JSON.parse(S.state()); } catch (e) {}
     const t = st.id === vid.e.id ? st.pos : vidTime();
     if (st.playing) S.toggle();
     try { ytPlayer.seekTo(t / 1000, true); ytPlayer.playVideo(); } catch (e) {}
+    vidSpeed(); setTimeout(vidSpeed, 800);
   }
 });
 

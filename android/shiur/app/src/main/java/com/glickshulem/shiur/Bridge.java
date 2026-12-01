@@ -27,7 +27,7 @@ final class Bridge {
     private void send(String action, Intent extra) {
         Intent i = extra != null ? extra : new Intent();
         i.setClass(a, PlayerService.class).setAction(action);
-        if (PlayerService.PLAY.equals(action)) a.startForegroundService(i);
+        if (PlayerService.PLAY.equals(action) || PlayerService.PREP.equals(action)) a.startForegroundService(i);
         else if (PlayerService.live != null) a.startService(i);
     }
 
@@ -76,6 +76,9 @@ final class Bridge {
     @JavascriptInterface public void play(String id, String url, String title, String sub) {
         Intent i = new Intent().putExtra("id", id).putExtra("url", url).putExtra("title", title).putExtra("sub", sub);
         send(PlayerService.PLAY, i);
+    }
+    @JavascriptInterface public void prep(String id, String url, String title, String sub, double ms) {
+        send(PlayerService.PREP, new Intent().putExtra("id", id).putExtra("url", url).putExtra("title", title).putExtra("sub", sub).putExtra("ms", (long) ms));
     }
     @JavascriptInterface public void toggle() { send(PlayerService.TOGGLE, null); }
     @JavascriptInterface public void skip(int sec) { send(sec < 0 ? PlayerService.BACK : PlayerService.FWD, null); }
