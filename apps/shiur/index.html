@@ -19,14 +19,14 @@
   </div>
   <div class="topright">
     <span class="ver" id="ver"></span>
-    <button class="icon-btn" id="gear" aria-label="איינשטעלונגען">⚙</button>
+    <button class="icon-btn" id="gear" aria-label="סעטינגס">⚙</button>
   </div>
 </header>
 
 <main class="layout">
   <aside class="weeks" id="weeks">
     <div class="wk-list" id="wk-list"></div>
-    <div class="wk-foot"><button class="icon-btn" id="gear2" aria-label="איינשטעלונגען">⚙</button><span class="ver" id="ver2"></span></div>
+    <div class="wk-foot"><button class="icon-btn" id="gear2" aria-label="סעטינגס">⚙</button><span class="ver" id="ver2"></span></div>
   </aside>
   <section class="list" id="list">
     <div class="today" id="today"></div>
@@ -38,6 +38,7 @@
     <div id="rows"></div>
   </section>
 
+  <div class="today-card" id="today-card"></div>
   <section class="player" id="player">
     <button class="handle" id="p-handle" aria-label="עפענען דעם שפילער"><i></i></button>
     <img src="logo.png" alt="" class="art" id="p-art">
@@ -79,26 +80,22 @@
 <!-- Settings -->
 <div class="sheet-bg" id="settings" hidden>
   <div class="sheet">
-    <div class="sheet-head"><h3 class="serif">איינשטעלונגען</h3><button class="icon-btn" data-close>✕</button></div>
+    <div class="sheet-head"><h3 class="serif gear-title" aria-label="סעטינגס">⚙</h3><button class="icon-btn" data-close>✕</button></div>
     <div class="set-row">
-      <div><b>טעגליכע דערמאנונג</b><div class="muted">א מעלדונג יעדן טאג צו הערן</div></div>
+      <div><b>דערמאנונג יעדן טאג</b><div class="muted">א מעסידזש ווען ס׳איז צייט צו הערן</div></div>
       <button class="switch" id="rem-on"><i></i></button>
     </div>
-    <div class="set-row col">
+    <div class="set-row col phone-only">
       <div><b>דער שפילער אויפן טעלעפאן</b><div class="muted">וואו דער שפילער שטייט</div></div>
       <div class="seg" id="player-mode"><button data-m="bar">קליינער פאס</button><button data-m="page">דריקן צו עפענען</button><button data-m="top">אויבן</button></div>
     </div>
     <div class="set-row" id="rem-time-row">
-      <div><b>ווען צו דערמאנען</b></div>
+      <div><b>ווען?</b></div>
       <input type="time" id="rem-time" value="20:00">
     </div>
     <div class="set-row">
-      <div><b>וואו איך האלט</b><div class="muted">צייכנט אפ אלעס פאר א געוויסן שיעור</div></div>
-      <button class="ghost" id="set-start">טוישן</button>
-    </div>
-    <div class="set-row">
       <div><b>נייע שיעורים</b><div class="muted" id="last-check">ווערט געקוקט אליין יעדן טאג</div></div>
-      <button class="ghost" id="refresh">קוקן יעצט</button>
+      <button class="ghost" id="refresh">קוק יעצט</button>
     </div>
     <div class="about muted" id="about"></div>
   </div>

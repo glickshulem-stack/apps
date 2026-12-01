@@ -240,7 +240,8 @@ body.video-on .player .art, body.video-on .player .controls { display:none; }   
 
 /* ---- Tablet: "Library" (Su picked 2026-12-01). Weeks on the right, the week's days in the middle,
    player card + big gold logo on the left, all over the painting. Phone layout is not touched. ---- */
-.weeks, .big-logo, .speed-btn { display:none; }
+.weeks, .big-logo, .speed-btn, .today-card { display:none; }
+.gear-title { font-size:1.7rem; color:var(--gold3); }
 .speed-pop { position:absolute; bottom:calc(100% + 8px); inset-inline-end:0; width:180px; background:#101828; border:1px solid var(--gold); border-radius:16px; padding:8px; box-shadow:0 16px 40px rgba(0,0,0,.6); z-index:20; text-align:start; }
 .speed-pop .sp-h { color:var(--gold2); font-size:.78rem; font-weight:700; padding:2px 12px 6px; }
 .speed-pop button { display:flex; justify-content:space-between; width:100%; border:0; background:none; padding:9px 12px; border-radius:10px; font-weight:600; color:var(--muted); direction:ltr; }
@@ -249,8 +250,8 @@ body.video-on .player .art, body.video-on .player .controls { display:none; }   
   html, body { height:100%; }
   body { overflow:hidden; }
   .top { display:none; }
-  .layout { height:100vh; max-width:none; margin:0; padding:0; gap:0; grid-template-columns:300px minmax(0,1fr) 400px; grid-template-rows:minmax(0,1fr); align-items:stretch; }
-  .weeks { display:flex; flex-direction:column; grid-column:1; grid-row:1; min-height:0; background:rgba(15,22,38,.5); backdrop-filter:blur(6px); -webkit-backdrop-filter:blur(6px); }
+  .layout { height:100vh; max-width:none; margin:0; padding:0; gap:0; grid-template-columns:300px minmax(0,1fr) 400px; grid-template-rows:auto auto minmax(0,1fr); align-items:stretch; }
+  .weeks { display:flex; flex-direction:column; grid-column:1; grid-row:1 / 4; min-height:0; background:rgba(15,22,38,.5); backdrop-filter:blur(6px); -webkit-backdrop-filter:blur(6px); }
   .wk-list { flex:1; min-height:0; overflow:auto; padding:16px 12px 8px; display:flex; flex-direction:column; gap:4px; }
   .wk-row { display:flex; align-items:center; gap:12px; padding:9px 12px; border-radius:14px; border:0; background:none; text-align:start; color:var(--text); flex:none; }
   .wk-row.on { background:rgba(15,22,38,.9); box-shadow:0 0 0 1.5px var(--gold) inset; }
@@ -262,7 +263,7 @@ body.video-on .player .art, body.video-on .player .controls { display:none; }   
   .wk-d { display:block; color:#c3cad8; font-size:.75rem; }
   .wk-foot { display:flex; align-items:center; justify-content:space-between; padding:10px 18px 16px; }
   .wk-foot .icon-btn { width:50px; height:50px; border-radius:16px; border-color:var(--gold); font-size:1.4rem; background:var(--card); }
-  .list { grid-column:2; grid-row:1; min-height:0; overflow:auto; padding:22px 26px; }
+  .list { grid-column:2; grid-row:1 / 4; min-height:0; overflow:auto; padding:22px 26px; }
   .list .today, .list .tabs { display:none; }
   .lib-title { background:rgba(15,22,38,.86); border-radius:18px; padding:14px 20px; margin-bottom:12px; backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px); }
   .lt-day { font-size:2.75rem; line-height:1.1; color:var(--gold3); }
@@ -279,8 +280,13 @@ body.video-on .player .art, body.video-on .player .controls { display:none; }   
   body .ep.lib.current { border:2px solid var(--gold2); background:linear-gradient(270deg,rgba(212,166,74,.38),rgba(15,22,38,.92) 75%); box-shadow:0 0 0 4px rgba(226,188,106,.18),0 10px 30px rgba(212,166,74,.25); }
   .ep.lib.current .num { background:linear-gradient(180deg,#f6dc9c,#c9993f); color:#2a1d10; }
   .ep.lib.current .ep-sub { color:#eee6d2; }
-  .player { grid-column:3; grid-row:1; align-self:start; position:relative; z-index:2; margin:22px 0 22px 26px; border-radius:22px; padding:16px; text-align:center; border-color:rgba(212,166,74,.6); max-height:calc(100vh - 44px); overflow:visible; }
-  .big-logo { display:block; grid-column:3; grid-row:1; align-self:end; justify-self:center; width:300px; max-width:72%; margin:0 0 24px 26px; z-index:1; pointer-events:none; filter:drop-shadow(0 6px 20px rgba(0,0,0,.5)); }
+  .phone-only { display:none !important; }
+  .today-card { display:block; grid-column:3; grid-row:1; align-self:start; margin:22px 0 0 26px; position:relative; z-index:2; text-align:center; background:rgba(15,22,38,.88); border:1px solid rgba(212,166,74,.6); border-radius:18px; padding:12px 16px; backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px); }
+  .today-card .lt-day { font-size:2.1rem; }
+  .today-card .lt-week { font-size:1.05rem; }
+  .today-card .lt-date { font-size:.85rem; }
+  .player { grid-column:3; grid-row:2; align-self:start; position:relative; z-index:2; margin:12px 0 12px 26px; border-radius:22px; padding:16px; text-align:center; border-color:rgba(212,166,74,.6); overflow:visible; }
+  .big-logo { display:block; grid-column:3; grid-row:3; min-height:0; max-height:100%; object-fit:contain; align-self:end; justify-self:center; width:300px; max-width:72%; margin:0 0 24px 26px; z-index:1; pointer-events:none; filter:drop-shadow(0 6px 20px rgba(0,0,0,.5)); }
   .handle, .p-head .speed-chip, .player .label, #speeds { display:none; }
   .art { display:block; width:100%; max-width:none; height:170px; object-fit:contain; margin:0 0 12px; padding:20px; border-radius:16px; background:radial-gradient(circle at 50% 40%,#2a2214,#0e0c08 75%); }
   .p-head { justify-content:center; }
