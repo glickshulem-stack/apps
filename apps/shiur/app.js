@@ -2,7 +2,7 @@
 // Shiurim come from the public podcast feed (the same one YouTube Music uses).
 // In the APK, audio plays in the app's own player service (keeps going with the screen off);
 // the window.Shiur bridge is in android/shiur/.../Bridge.java.
-const VERSION = '0.7.1';
+const VERSION = '0.7.2';
 const FEED = 'https://anchor.fm/s/10b182c00/podcast/rss';
 const SPEEDS = [1, 1.25, 1.5, 2];
 const DAY = 86400000;
@@ -609,12 +609,10 @@ async function startVideo() {
   if (st.id === e.id && st.playing) S.toggle();
   const from = (st.id === e.id ? st.pos : posOf(e)) || 0;
   vid = { e, id }; lastPlayed = e.id; store.set('shiur-last', e.id);
-  document.body.classList.add('video-on'); $('p-video').hidden = false; $('p-video').innerHTML = '<div id="yt"></div><button class="vid-cover" id="vid-cover" aria-label="שפילן אדער אפשטעלן"><span>▶</span></button><button class="vid-full" id="vid-full" aria-label="גאנצער עקראן">⛶</button>';
-  $('vid-cover').onclick = vidToggle;
-  $('vid-full').onclick = () => { const b = $('p-video'); if (document.fullscreenElement) document.exitFullscreen(); else if (b.requestFullscreen) b.requestFullscreen().catch(() => {}); };
+  document.body.classList.add('video-on'); $('p-video').hidden = false; $('p-video').innerHTML = '<div id="yt"></div>';   // YouTube's own look and buttons (Su prefers it)
   $('p-vid').hidden = true; $('p-novid').hidden = false;
   if (phone()) openPlayer(true);
-  ytPlayer = new YT.Player('yt', { videoId: id, playerVars: { start: Math.floor(from / 1000), autoplay: 1, playsinline: 1, controls: 0, disablekb: 1, fs: 0, iv_load_policy: 3, modestbranding: 1, rel: 0, cc_load_policy: 0, origin: location.origin }, events: {
+  ytPlayer = new YT.Player('yt', { videoId: id, playerVars: { start: Math.floor(from / 1000), autoplay: 1, playsinline: 1, rel: 0, iv_load_policy: 3, origin: location.origin }, events: {
     onReady: ev => { vidSpeed(); ev.target.playVideo(); },
     onStateChange: ev => { if (ev.data === 1) { vidSpeed(); if (!vid.prepped) { vid.prepped = true; vidPrep(); } } poll(); if (ev.data === 0) { S.setDone(e.id, true); refreshMarks(); stopVideo(true); poll(); } },
     onError: ev => {
