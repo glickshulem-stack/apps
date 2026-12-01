@@ -25,6 +25,7 @@
 
 <main class="layout">
   <section class="list">
+    <div class="today" id="today"></div>
     <div class="tabs" id="tabs">
       <button data-tab="todo" class="on">To listen <span id="n-todo"></span></button>
       <button data-tab="done">Finished <span id="n-done"></span></button>
@@ -54,7 +55,6 @@
       <div class="speeds" id="speeds">
         <button data-s="1">1x</button><button data-s="1.25">1.25x</button><button data-s="1.5">1.5x</button><button data-s="2">2x</button>
       </div>
-      <button class="finish" id="p-done">✓ Mark as finished</button>
     </div>
   </section>
 </main>
@@ -111,6 +111,18 @@
   </div>
 </div>
 
+<!-- Congratulations when a shiur plays to the end -->
+<div class="sheet-bg cheer-bg" id="cheer" hidden>
+  <div class="cheer">
+    <div class="confetti" id="confetti"></div>
+    <img src="logo.png" alt="" class="cheer-logo">
+    <div class="cheer-big serif">Yasher Koach!</div>
+    <div class="cheer-text">You finished <b id="cheer-title"></b></div>
+    <div class="cheer-left" id="cheer-left"></div>
+    <button class="gold wide" id="cheer-next"></button>
+    <button class="ghost wide" id="cheer-close">Close</button>
+  </div>
+</div>
 <div class="toast" id="toast"></div>
 <script src="app.js"></script>
 </body>
