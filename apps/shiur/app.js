@@ -2,7 +2,7 @@
 // Shiurim come from the public podcast feed (the same one YouTube Music uses).
 // In the APK, audio plays in the app's own player service (keeps going with the screen off);
 // the window.Shiur bridge is in android/shiur/.../Bridge.java.
-const VERSION = '0.4.4';
+const VERSION = '0.5.0';
 const FEED = 'https://anchor.fm/s/10b182c00/podcast/rss';
 const SPEEDS = [1, 1.25, 1.5, 2];
 const DAY = 86400000;
@@ -87,13 +87,13 @@ window.onFeed = xml => {
   const before = eps.length && eps[0].id;
   eps = list; store.set('shiur-eps', eps);
   lastCheck = Date.now(); store.set('shiur-checked', lastCheck);
-  if (before && before !== eps[0].id) toast('New shiur: ' + plainTitle(eps[0]));
+  if (before && before !== eps[0].id) toast('נייער שיעור: ' + plainTitle(eps[0]));
   if (!store.get('shiur-started', false)) openStart();
   render();
 };
 window.onFeedError = () => {
-  if (!eps.length) { $('rows').innerHTML = '<div class="empty">Check the internet, then tap ⚙ › Check now.</div>'; $('p-label').textContent = 'No connection'; $('p-title').textContent = "Couldn't get the shiurim"; $('p-meta').textContent = 'Check the internet, then tap ⚙ › Check now.'; }
-  else toast("Couldn't check for new shiurim. Showing the saved list.");
+  if (!eps.length) { $('rows').innerHTML = '<div class="empty">קוקט אויף די אינטערנעט, און דריקט ⚙ ‹ קוקן יעצט.</div>'; $('p-label').textContent = 'קיין אינטערנעט'; $('p-title').textContent = 'מ׳האט נישט געקענט ברענגען די שיעורים'; $('p-meta').textContent = 'קוקט אויף די אינטערנעט, און דריקט ⚙ ‹ קוקן יעצט.'; }
+  else toast('מ׳האט נישט געקענט קוקן פאר נייע שיעורים. מ׳ווייזט די אפגעהיטענע ליסטע.');
 };
 function checkFeed(force) { if (force || Date.now() - lastCheck > 3600000 || !eps.length) S.loadFeed(); }
 
@@ -169,14 +169,14 @@ function clock(ms) {
   return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0');
 }
 function long(ms) {
-  const m = Math.round(ms / 60000); if (m < 60) return m + ' min';
-  return Math.floor(m / 60) + ' hr' + (m % 60 ? ' ' + (m % 60) + ' min' : '');
+  const m = Math.round(ms / 60000); if (m < 60) return m + ' מינוט';
+  return Math.floor(m / 60) + ' שעה' + (m % 60 ? ' ' + (m % 60) + ' מינוט' : '');
 }
 function day(t) {
   const d = new Date(t), now = new Date();
   const diff = Math.round((new Date(now.toDateString()) - new Date(d.toDateString())) / DAY);
-  if (diff === 0) return 'Today'; if (diff === 1) return 'Yesterday';
-  return d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+  if (diff === 0) return 'היינט'; if (diff === 1) return 'נעכטן';
+  return YI_DAYS[d.getDay()] + ' ' + heDate(d, false);
 }
 const isToday = e => new Date(e.date).toDateString() === new Date().toDateString();
 
@@ -185,18 +185,18 @@ function topPick() { return pins()[0] || null; }
 // Pinned on top: today's shiur (until finished), then "Up next" = the oldest one not finished yet.
 function pins() {
   const out = [], newest = eps[0]; if (!newest) return out;
-  if (isToday(newest) && !isDone(newest)) out.push({ e: newest, label: "Today's shiur" });
+  if (isToday(newest) && !isDone(newest)) out.push({ e: newest, label: 'היינטיגער שיעור' });
   const todo = eps.filter(e => !isDone(e) && !(out[0] && out[0].e === e));
-  if (todo.length) out.push({ e: todo[todo.length - 1], label: 'Up next · oldest not finished' });
+  if (todo.length) out.push({ e: todo[todo.length - 1], label: 'ווייטער · דער עלטסטער וואס איז נישט פארטיג' });
   return out;
 }
 // What the player shows: what's playing, else today's shiur, else the oldest one not finished yet.
 function pickTop() {
   const cur = st.id && byId(st.id);
-  if (cur && (st.playing || st.loading || !isDone(cur))) return { e: cur, label: st.playing || st.loading ? 'Now playing' : 'Paused' };
-  if (picked && Date.now() - picked.at < 4000 && byId(picked.id)) return { e: byId(picked.id), label: 'Now playing' };
+  if (cur && (st.playing || st.loading || !isDone(cur))) return { e: cur, label: st.playing || st.loading ? 'שפילט יעצט' : 'אפגעשטעלט' };
+  if (picked && Date.now() - picked.at < 4000 && byId(picked.id)) return { e: byId(picked.id), label: 'שפילט יעצט' };
   const t = topPick(); if (t) return t;
-  return eps[0] ? { e: eps[0], label: 'All caught up' } : null;
+  return eps[0] ? { e: eps[0], label: 'אלעס נאכגעכאפט ✓' } : null;
 }
 
 // ---- Render ----
@@ -208,10 +208,10 @@ function renderPlayer() {
   const e = t.e, pos = posOf(e), dur = durOf(e), on = st.id === e.id;
   $('p-label').textContent = t.label;
   $('p-title').innerHTML = showTitle(e);
-  $('p-meta').textContent = [e.ep ? 'Ep. ' + e.ep : '', day(e.date), dur ? long(dur) : ''].filter(Boolean).join(' · ');
+  $('p-meta').textContent = [e.ep ? 'שיעור ' + e.ep : '', day(e.date), dur ? long(dur) : ''].filter(Boolean).join(' · ');
   if (!dragging) $('p-seek').value = dur ? Math.round(pos / dur * 1000) : 0;
   $('p-pos').textContent = clock(pos); $('p-dur').textContent = dur ? clock(dur) : '';
-  $('p-left').textContent = pos > 0 && dur ? clock((dur - pos) / speed) + ' left at ' + speed + 'x' : '';
+  $('p-left').textContent = pos > 0 && dur ? 'נאך ' + clock((dur - pos) / speed) + ' ביי ' + speed + 'x' : '';
   const play = $('p-play');
   play.textContent = on && st.playing ? '❚❚' : '▶';
   play.classList.toggle('loading', on && !!st.loading);
@@ -233,27 +233,27 @@ function weeksOf(list) {
 function weekLabel(w) {
   const sun = d => { const x = new Date(d); x.setHours(0, 0, 0, 0); x.setDate(x.getDate() - x.getDay()); return x; };
   const n = Math.round((sun(Date.now()) - sun(w.eps[0].date)) / (7 * DAY));
-  return n <= 0 ? 'This week' : n === 1 ? 'Last week' : n + ' weeks ago';
+  return n <= 0 ? 'די וואך' : n === 1 ? 'פארגאנגענע וואך' : 'פאר ' + n + ' וואכן';
 }
 let openWeeks = new Set(store.get('shiur-open', []));
 function epCard(e, pick) {
   const fin = isDone(e), pos = posOf(e), dur = durOf(e), cur = st.id === e.id;
   const p = !fin && dur ? Math.min(1, pos / dur) : fin ? 1 : 0;
-  let sub = [day(e.date), e.ep ? 'Ep. ' + e.ep : ''].filter(Boolean).join(' · ');
-  sub += !fin && pos > 30000 && dur ? ` · <span class="left">${long(dur - pos)} left</span>` : dur ? ' · ' + long(dur) : '';
-  const tag = pick ? `<div class="ep-tag">${pick.label}</div>` : cur ? '<div class="ep-tag">Now playing</div>' : '';
+  let sub = [day(e.date), e.ep ? 'שיעור ' + e.ep : ''].filter(Boolean).join(' · ');
+  sub += !fin && pos > 30000 && dur ? ` · <span class="left">נאך ${long(dur - pos)}</span>` : dur ? ' · ' + long(dur) : '';
+  const tag = pick ? `<div class="ep-tag">${pick.label}</div>` : cur ? '<div class="ep-tag">שפילט יעצט</div>' : '';
   return `<div class="ep${fin ? ' finished' : ''}${cur ? ' current' : ''}${pick ? ' pick' : ''}" data-id="${esc(e.id)}">
-    <button class="ring" data-act="play" style="--p:${Math.round(p * 360)}deg" aria-label="Play"><span>${cur && st.playing ? '❚❚' : '▶'}</span></button>
+    <button class="ring" data-act="play" style="--p:${Math.round(p * 360)}deg" aria-label="שפילן"><span>${cur && st.playing ? '❚❚' : '▶'}</span></button>
     <button class="ep-main" data-act="play">${tag}<div class="ep-title">${showTitle(e)}</div><div class="ep-sub">${sub}</div></button>
-    <button class="check${fin ? ' on' : ''}" data-act="check" aria-label="${fin ? 'Finished' : 'Mark finished'}">${fin ? '✓' : ''}</button>
+    <button class="check${fin ? ' on' : ''}" data-act="check" aria-label="${fin ? 'פארטיג' : 'צייכענען פארטיג'}">${fin ? '✓' : ''}</button>
   </div>`;
 }
 let showPrev = false, prevCount = 6;   // older weeks: hidden until asked for, then a few more each time you scroll down
 function weekRow(w, show) {
   const key = w.name + w.eps[0].id, nDone = w.eps.filter(isDone).length, open = openWeeks.has(key);
   return `<div class="week${open ? ' open' : ''}">
-    <button class="week-head" data-week="${esc(key)}"><span class="arrow">▸</span><span class="week-name serif">${weekName(w)}</span>
-      <span class="week-info">${weekLabel(w)} · ${nDone} of ${w.eps.length} done</span></button>
+    <button class="week-head" data-week="${esc(key)}"><span class="arrow">◂</span><span class="week-name serif">${weekName(w)}</span>
+      <span class="week-info">${weekLabel(w)} · ${nDone} פון ${w.eps.length} פארטיג</span></button>
     ${open ? '<div class="week-body">' + show.map(e => epCard(e)).join('') + '</div>' : ''}
   </div>`;
 }
@@ -264,10 +264,22 @@ function gematria(n) {
   if (n === 15) s += 'טו'; else if (n === 16) s += 'טז'; else s += tens[Math.floor(n / 10)] + ones[n % 10];
   return s.length > 1 ? s.slice(0, -1) + '״' + s.slice(-1) : s + '׳';
 }
+const YI_DAYS = ['זונטאג', 'מאנטאג', 'דינסטאג', 'מיטוואך', 'דאנערשטאג', 'פרייטאג', 'שבת קודש'];
+const YI_MONTHS = ['יאנואר', 'פעברואר', 'מערץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אויגוסט', 'סעפטעמבער', 'אקטאבער', 'נאוועמבער', 'דעצעמבער'];
+// Hebrew date: "כ״א כסלו" (with the year: "כ״א כסלו תשפ״ז")
+function heDate(d, year) {
+  try {
+    const parts = new Intl.DateTimeFormat('en-u-ca-hebrew', { day: 'numeric', month: 'numeric', year: 'numeric' }).formatToParts(d);
+    const get = t => +parts.find(p => p.type === t).value;
+    const month = new Intl.DateTimeFormat('he-u-ca-hebrew', { month: 'long' }).format(d);
+    return gematria(get('day')) + ' ' + month + (year ? ' ' + gematria(get('year') % 1000) : '');
+  } catch (e) { return d.getDate() + ' ' + YI_MONTHS[d.getMonth()]; }
+}
+const hhmm = d => d.getHours() + ':' + String(d.getMinutes()).padStart(2, '0');
 // Big heading: today's day, this week's parsha and the date (also the Hebrew date).
 function renderToday() {
   const now = new Date(), wd = now.getDay();
-  const dayName = now.toLocaleDateString('en-US', { weekday: 'long' });
+  const dayName = YI_DAYS[now.getDay()];
   const w = eps.length ? weeksOf(eps)[0] : null, h = w && /[\u0590-\u05ff]/.test(w.name) ? { he: w.name } : null;
   const dayNo = wd === 6 ? 'שבת קודש' : 'יום ' + HE_DAY[wd + 1];
   let heb = ''; try {
@@ -278,7 +290,7 @@ function renderToday() {
   } catch (e) {}
   $('today').innerHTML = `<div class="today-day serif">${dayName}</div>
     <div class="today-week">${h ? `<span class="he" dir="rtl">פרשת ${h.he}</span>` : w ? esc(w.name) : ''}${w ? ' · ' : ''}${dayNo}</div>
-    <div class="today-date">${now.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}${heb ? ` · <span dir="rtl">${heb}</span>` : ''}</div>`;
+    <div class="today-date">${heb ? `<span dir="rtl">${heb}</span> · ` : ''}${now.getDate()} ${YI_MONTHS[now.getMonth()]} ${now.getFullYear()}</div>`;
 }
 function renderList() {
   renderToday();
@@ -286,23 +298,23 @@ function renderList() {
   $('n-todo').textContent = eps.length ? '· ' + todo.length : '';
   $('n-done').textContent = eps.length ? '· ' + done.length : '';
   [...$('tabs').children].forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
-  if (!eps.length) { $('rows').innerHTML = '<div class="empty">Getting the shiurim…</div>'; return; }
+  if (!eps.length) { $('rows').innerHTML = '<div class="empty">מ׳ברענגט די שיעורים…</div>'; return; }
   const pinned = tab === 'todo' ? pins() : [];
   const keep = e => (tab === 'todo' ? !isDone(e) : isDone(e)) && !pinned.some(p => p.e === e);
   const [week, ...older] = weeksOf(eps);
   let html = pinned.map(p => epCard(p.e, p)).join('');
   // This week, always open.
   const now = week.eps.filter(keep);
-  html += `<div class="week-title"><span class="serif">${weekName(week)}</span><span>${weekLabel(week)} · ${week.eps.filter(isDone).length} of ${week.eps.length} done</span></div>`;
-  html += now.length ? now.map(e => epCard(e)).join('') : `<div class="empty small">${tab === 'todo' ? 'Nothing left this week ✓' : 'Nothing finished this week yet'}</div>`;
+  html += `<div class="week-title"><span class="serif">${weekName(week)}</span><span>${weekLabel(week)} · ${week.eps.filter(isDone).length} פון ${week.eps.length} פארטיג</span></div>`;
+  html += now.length ? now.map(e => epCard(e)).join('') : `<div class="empty small">${tab === 'todo' ? 'די וואך איז אלעס פארטיג ✓' : 'די וואך איז נאך גארנישט פארטיג'}</div>`;
   // Previous weeks, all the way back to the first shiur.
   const prev = older.map(w => [w, w.eps.filter(keep)]).filter(([, show]) => show.length);
   if (prev.length) {
-    html += `<button class="prev-btn${showPrev ? ' open' : ''}" id="prev-btn"><span class="arrow">▸</span> Previous weeks <span class="m">${prev.length}</span></button>`;
+    html += `<button class="prev-btn${showPrev ? ' open' : ''}" id="prev-btn"><span class="arrow">◂</span> פריערדיגע וואכן <span class="m">${prev.length}</span></button>`;
     if (showPrev) {
       html += prev.slice(0, prevCount).map(([w, show]) => weekRow(w, show)).join('');
-      if (prevCount < prev.length) html += '<div class="more" id="more">Loading more weeks…</div>';
-      else html += `<div class="empty small">That's everything, back to the first shiur.</div>`;
+      if (prevCount < prev.length) html += '<div class="more" id="more">לאדנט נאך וואכן…</div>';
+      else html += `<div class="empty small">דאס איז אלעס, ביזן ערשטן שיעור.</div>`;
     }
   }
   $('rows').innerHTML = html;
@@ -314,7 +326,7 @@ const moreWatch = new IntersectionObserver(list => {
 $('tabs').onclick = ev => { const b = ev.target.closest('button'); if (b) { tab = b.dataset.tab; renderList(); window.scrollTo({ top: 0 }); } };
 
 // ---- Actions ----
-function playEp(e) { S.play(e.id, e.url, plainTitle(e), (e.ep ? 'Ep. ' + e.ep + ' · ' : '') + "Chok L'Reb Yoel"); S.setSpeed(speed); picked = { id: e.id, at: Date.now() }; miniClosed = false; if (playerMode === 'page' && phone()) openPlayer(true); poll(); }
+function playEp(e) { S.play(e.id, e.url, plainTitle(e), (e.ep ? 'שיעור ' + e.ep + ' · ' : '') + 'חק לרבי יואל'); S.setSpeed(speed); picked = { id: e.id, at: Date.now() }; miniClosed = false; if (playerMode === 'page' && phone()) openPlayer(true); poll(); }
 $('p-play').onclick = () => {
   const e = byId(shown && shown.id); if (!e) return;
   if (st.id === e.id) S.toggle(); else playEp(e);
@@ -338,7 +350,7 @@ function savePos(id, ms) { if (S.setPos) S.setPos(id, Math.round(ms)); }
 const phone = () => innerWidth < 860;
 function openPlayer(on) { $('player').classList.toggle('open', on); renderMini(); }
 function setMode(m) { playerMode = m; store.set('shiur-player', m); document.body.dataset.player = m; [...$('player-mode').children].forEach(b => b.classList.toggle('on', b.dataset.m === m)); renderMini(); }
-$('player-mode').onclick = ev => { const b = ev.target.closest('button'); if (b) { setMode(b.dataset.m); toast('Player: ' + b.textContent); } };
+$('player-mode').onclick = ev => { const b = ev.target.closest('button'); if (b) { setMode(b.dataset.m); toast('שפילער: ' + b.textContent); } };
 $('p-handle').onclick = () => {
   if ($('player').classList.contains('open')) return openPlayer(false);
   if (playerMode === 'top') { const slim = !$('player').classList.contains('slim'); $('player').classList.toggle('slim', slim); store.set('shiur-slim', slim); }
@@ -359,7 +371,7 @@ $('m-close').onclick = () => { miniClosed = true; renderMini(); };
 $('p-speedchip').onclick = () => { speed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]; store.set('shiur-speed', speed); S.setSpeed(speed); render(); };
 function setDone(e, on) {
   S.setDone(e.id, on); cheered(e.id); refreshMarks();
-  if (on) toast('✓ ' + plainTitle(e) + ' finished');
+  if (on) toast('✓ ' + plainTitle(e) + ' פארטיג');
   render();
 }
 $('rows').onclick = ev => {
@@ -378,18 +390,18 @@ function openStart() {
   const eightWeeks = Date.now() - 56 * DAY;
   let sug = eps.length - 1; eps.forEach((e, i) => { if (e.date >= eightWeeks) sug = i; });
   $('start-rows').innerHTML = eps.map((e, i) => `<div class="row${i === sug ? ' suggest' : ''}" data-i="${i}">
-    <div class="row-main"><div class="row-title">${showTitle(e)}</div><div class="row-sub">${day(e.date)}${e.ep ? ' · Ep. ' + e.ep : ''}</div></div>
-    <span class="pick">${i === sug ? 'About 8 weeks ago · ' : ''}Start here ›</span></div>`).join('');
+    <div class="row-main"><div class="row-title">${showTitle(e)}</div><div class="row-sub">${day(e.date)}${e.ep ? ' · שיעור ' + e.ep : ''}</div></div>
+    <span class="pick">${i === sug ? 'בערך פאר 8 וואכן · ' : ''}אנהייבן דא ‹</span></div>`).join('');
   $('start').hidden = false;
   const s = $('start-rows').querySelector('.suggest'); if (s) setTimeout(() => s.scrollIntoView({ block: 'center' }), 50);
 }
 $('start-rows').onclick = ev => {
   const r = ev.target.closest('.row'); if (!r) return;
   const i = +r.dataset.i, e = eps[i], older = eps.slice(i + 1);
-  ask(`Start from <b>${showTitle(e)}</b> (${day(e.date)})?<br><br>${older.length} older shiurim will get a checkmark.`, () => {
+  ask(`אנהייבן פון <b>${showTitle(e)}</b> (${day(e.date)})?<br><br>${older.length} עלטערע שיעורים וועלן באקומען א ✓.`, () => {
     S.setDoneMany(JSON.stringify(older.map(x => x.id)));
     store.set('shiur-started', true); $('start').hidden = true; refreshMarks(); shown = null; render();
-    toast('Ready. ' + eps.filter(x => !isDone(x)).length + ' shiurim to catch up');
+    toast('גרייט. ' + eps.filter(x => !isDone(x)).length + ' שיעורים נאכצוכאפן');
   });
 };
 $('start-none').onclick = () => { store.set('shiur-started', true); $('start').hidden = true; render(); };
@@ -404,8 +416,8 @@ function loadReminder() {
   $('rem-on').classList.toggle('on', !!r.on);
   $('rem-time').value = String(r.h).padStart(2, '0') + ':' + String(r.m).padStart(2, '0');
   $('rem-time-row').style.opacity = r.on ? 1 : .5;
-  $('last-check').textContent = lastCheck ? 'Last checked ' + day(lastCheck).toLowerCase().replace(/^(\w)/, c => c) + ' at ' + new Date(lastCheck).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : 'Checked automatically every day';
-  $('about').textContent = "Chok L'Reb Yoel " + VERSION + ' · Shiurim come from the Chok L\'Yisrael podcast.';
+  $('last-check').textContent = lastCheck ? 'לעצט געקוקט ' + day(lastCheck) + ' ' + hhmm(new Date(lastCheck)) : 'ווערט געקוקט אליין יעדן טאג';
+  $('about').textContent = 'חק לרבי יואל ' + VERSION + ' · די שיעורים קומען פונעם חק לישראל פאדקאסט.';
 }
 function saveReminder(on) {
   const [h, m] = $('rem-time').value.split(':').map(Number);
@@ -415,10 +427,10 @@ $('rem-on').onclick = () => {
   const on = !$('rem-on').classList.contains('on');
   if (on) S.askNotify();
   saveReminder(on);
-  if (on) toast('Reminder set for ' + new Date(2000, 0, 1, ...$('rem-time').value.split(':').map(Number)).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) + ' every day');
+  if (on) toast('א דערמאנונג יעדן טאג ' + hhmm(new Date(2000, 0, 1, ...$('rem-time').value.split(':').map(Number))));
 };
 $('rem-time').onchange = () => { if ($('rem-on').classList.contains('on')) { saveReminder(true); toast('Reminder time saved'); } };
-$('refresh').onclick = () => { toast('Checking for new shiurim…'); checkFeed(true); };
+$('refresh').onclick = () => { toast('מ׳קוקט פאר נייע שיעורים…'); checkFeed(true); };
 
 // Android Back button: close an open box first (returns true if it did).
 window.closeTop = () => {
@@ -431,26 +443,26 @@ window.closeTop = () => {
 
 // A different good word each time a shiur is finished.
 const CHEERS = [
-  ['Congratulations!', 'Another day of learning, done. Be proud of yourself.'],
-  ['Keep it up!', 'Every shiur you finish is a step forward.'],
-  ['Amazing!', 'You showed up today, and that is what counts.'],
-  ['Well done!', 'Day by day, you are building something great.'],
-  ['You did it!', 'One more shiur, all the way to the end.'],
-  ['Wonderful!', 'Your consistency is truly inspiring.'],
-  ['Great job!', 'Small steps every day add up to a lot.'],
-  ['Fantastic!', 'You turned today into a day of learning.'],
-  ['Way to go!', 'You are getting closer to being all caught up.'],
-  ['Beautiful!', 'What you learned today stays with you forever.'],
-  ['Outstanding!', 'Finishing is the hardest part, and you did it.'],
-  ['Bravo!', 'Your effort today really matters.'],
-  ['Superb!', 'Keep this going and nothing can stop you.'],
-  ['Excellent!', 'Another shiur in the books. On to the next one!'],
-  ['So proud of you!', 'You made time for what is important.'],
-  ['Keep going strong!', 'Today you grew a little more.'],
-  ['Incredible!', 'Every minute you listened was worth it.'],
-  ['Brilliant!', 'You are one shiur closer to your goal.'],
-  ['Nicely done!', 'A great way to spend your time.'],
-  ['Terrific!', 'Your learning streak keeps growing.'],
+  ['מזל טוב!', 'נאך א טאג לערנען, פארטיג. איר קענט זיין שטאלץ.'],
+  ['האלט אזוי ווייטער!', 'יעדער שיעור וואס איר ענדיגט איז א טריט פאראויס.'],
+  ['וואונדערליך!', 'איר זענט היינט געקומען, און דאס איז וואס ציילט.'],
+  ['שיין געטון!', 'טאג נאך טאג בויט איר עפעס גרויס.'],
+  ['איר האט עס געטון!', 'נאך א שיעור, ביזן סוף.'],
+  ['אויסגעצייכנט!', 'אייער התמדה איז ממש באוואונדערנסווערט.'],
+  ['פרעכטיג!', 'קליינע טריט יעדן טאג קומען זיך צוזאם צו א סאך.'],
+  ['פאנטאסטיש!', 'איר האט היינט געמאכט פאר א טאג פון לערנען.'],
+  ['אזוי גייט מען!', 'איר קומט נענטער צו זיין אינגאנצן נאכגעכאפט.'],
+  ['שיין!', 'וואס איר האט היינט געלערנט בלייבט מיט אייך אויף אייביג.'],
+  ['הערליך!', 'ענדיגן איז דער שווערסטער טייל, און איר האט עס געטון.'],
+  ['בראווא!', 'אייער מי היינט איז טאקע חשוב.'],
+  ['גלענצנד!', 'האלט דאס אזוי, און גארנישט קען אייך אפשטעלן.'],
+  ['ערשטקלאסיק!', 'נאך א שיעור פארטיג. ווייטער צום קומענדיגן!'],
+  ['מיר זענען שטאלץ מיט אייך!', 'איר האט געמאכט צייט פאר וואס איז וויכטיג.'],
+  ['גייט ווייטער מיט כח!', 'היינט זענט איר נאך א ביסל געוואקסן.'],
+  ['אומגלויבליך!', 'יעדע מינוט וואס איר האט צוגעהערט איז געווען כדאי.'],
+  ['פיין!', 'איר זענט איין שיעור נענטער צו אייער ציל.'],
+  ['זייער שיין!', 'א געשמאקער אופן אויסצונוצן די צייט.'],
+  ['א מחיה!', 'אייער לערנען וואקסט און וואקסט.'],
 ];
 // ---- Congratulations: a shiur played to the end (it gets its checkmark by itself) ----
 let lastPlayed = store.get('shiur-last', null);
@@ -464,9 +476,9 @@ function checkCheer() {
   $('cheer-big').textContent = big; $('cheer-word').textContent = word;
   const next = topPick(), left = eps.filter(x => !isDone(x)).length;
   $('cheer-title').innerHTML = showTitle(e);
-  $('cheer-left').textContent = left ? left + (left === 1 ? ' shiur' : ' shiurim') + ' left to catch up' : 'You are all caught up! ✓';
+  $('cheer-left').textContent = left ? 'נאך ' + left + (left === 1 ? ' שיעור' : ' שיעורים') + ' נאכצוכאפן' : 'איר האט אלעס נאכגעכאפט! ✓';
   $('cheer-next').hidden = !next;
-  if (next) { $('cheer-next').innerHTML = '▶ Next: ' + showTitle(next.e); $('cheer-next').onclick = () => { $('cheer').hidden = true; playEp(next.e); }; }
+  if (next) { $('cheer-next').innerHTML = '▶ ווייטער: ' + showTitle(next.e); $('cheer-next').onclick = () => { $('cheer').hidden = true; playEp(next.e); }; }
   $('confetti').innerHTML = Array.from({ length: 40 }, (_, i) => `<i style="left:${Math.random() * 100}%;animation-delay:${Math.random() * .8}s;animation-duration:${2 + Math.random() * 1.5}s;transform:rotate(${Math.random() * 360}deg)"></i>`).join('');
   $('cheer').hidden = false; openPlayer(false);
 }

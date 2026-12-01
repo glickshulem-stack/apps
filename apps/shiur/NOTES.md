@@ -18,6 +18,7 @@
 - 0.4.2: parsha names work with any spelling (Behaloscha) and format ("Naso I Day 5"); Naso I/II show as נשא א׳ / ב׳ weeks.
 - 0.4.3: "Leil Shishi" episodes sit inside their week and show as ליל שישי; weeks grouped by Hebrew name.
 - 0.4.4: all titles in Hebrew letters (days יום א׳, trailing-dash old titles, known specials like ט״ו בשבט); special shiurim stay inside their week. Su 2026-12-01: NO English at all, app in Yiddish + Hebrew (language choice asked).
+- 0.5.0: whole app in YIDDISH, right to left (Su chose "Yiddish only", no English, no switch). Fonts Heebo + Frank Ruhl Libre. Home-screen name חק לרבי יואל. Notifications in Yiddish. Player controls + seek bar stay left-to-right.
 
 Before:  0.3.0 = parsha names in Hebrew letters (day in English), Today's shiur + 'Up next' (oldest not finished) pinned on top, phone player choice in Settings (Small bar [default, ✕ closes] / Tap to open / On top), background fills the screen.
 

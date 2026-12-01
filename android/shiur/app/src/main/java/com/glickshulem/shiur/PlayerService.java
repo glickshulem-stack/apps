@@ -68,7 +68,7 @@ public class PlayerService extends Service {
         live = this;
         am = (AudioManager) getSystemService(AUDIO_SERVICE);
         NotificationManager nm = getSystemService(NotificationManager.class);
-        NotificationChannel ch = new NotificationChannel(CH, "Player", NotificationManager.IMPORTANCE_LOW);
+        NotificationChannel ch = new NotificationChannel(CH, "שפילער", NotificationManager.IMPORTANCE_LOW);
         ch.setShowBadge(false);
         nm.createNotificationChannel(ch);
         session = new MediaSession(this, "shiur");
@@ -123,11 +123,11 @@ public class PlayerService extends Service {
             stopForeground(STOP_FOREGROUND_DETACH);
         });
         mp.setOnErrorListener((p, what, extra) -> {
-            error = "Couldn't play this shiur. Check the internet.";
+            error = "מ׳קען נישט שפילן דעם שיעור. קוקט אויף די אינטערנעט.";
             wantPlay = false; release(); update(); return true;
         });
         try { mp.setDataSource(url); mp.prepareAsync(); }
-        catch (Exception e) { error = "Couldn't open this shiur."; release(); }
+        catch (Exception e) { error = "מ׳קען נישט עפענען דעם שיעור."; release(); }
         update();
     }
 
@@ -213,7 +213,7 @@ public class PlayerService extends Service {
         long pos = 0, dur = 0;
         if (mp != null && prepared) { pos = mp.getCurrentPosition(); dur = mp.getDuration(); }
         session.setMetadata(new MediaMetadata.Builder()
-            .putString(MediaMetadata.METADATA_KEY_TITLE, title == null ? "Chok L'Reb Yoel" : title)
+            .putString(MediaMetadata.METADATA_KEY_TITLE, title == null ? "חק לרבי יואל" : title)
             .putString(MediaMetadata.METADATA_KEY_ARTIST, sub == null ? "" : sub)
             .putLong(MediaMetadata.METADATA_KEY_DURATION, dur).build());
         session.setPlaybackState(new PlaybackState.Builder()
@@ -241,16 +241,16 @@ public class PlayerService extends Service {
         PendingIntent openPi = PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         return new Notification.Builder(this, CH)
             .setSmallIcon(playing ? android.R.drawable.ic_media_play : android.R.drawable.ic_media_pause)
-            .setContentTitle(title == null ? "Chok L'Reb Yoel" : title)
+            .setContentTitle(title == null ? "חק לרבי יואל" : title)
             .setContentText(sub == null ? "" : sub)
             .setContentIntent(openPi)
             .setDeleteIntent(act(STOP, 9))
             .setOngoing(playing)
             .setShowWhen(false)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
-            .addAction(new Notification.Action.Builder(Icon.createWithResource(this, android.R.drawable.ic_media_rew), "Back 15", act(BACK, 1)).build())
+            .addAction(new Notification.Action.Builder(Icon.createWithResource(this, android.R.drawable.ic_media_rew), "צוריק 15", act(BACK, 1)).build())
             .addAction(new Notification.Action.Builder(Icon.createWithResource(this, playing ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play), playing ? "Pause" : "Play", act(TOGGLE, 2)).build())
-            .addAction(new Notification.Action.Builder(Icon.createWithResource(this, android.R.drawable.ic_media_ff), "Forward 15", act(FWD, 3)).build())
+            .addAction(new Notification.Action.Builder(Icon.createWithResource(this, android.R.drawable.ic_media_ff), "פאראויס 15", act(FWD, 3)).build())
             .setStyle(new Notification.MediaStyle().setMediaSession(session.getSessionToken()).setShowActionsInCompactView(0, 1, 2))
             .build();
     }
