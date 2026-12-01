@@ -2,7 +2,7 @@
 // Shiurim come from the public podcast feed (the same one YouTube Music uses).
 // In the APK, audio plays in the app's own player service (keeps going with the screen off);
 // the window.Shiur bridge is in android/shiur/.../Bridge.java.
-const VERSION = '0.7.2';
+const VERSION = '0.7.3';
 const FEED = 'https://anchor.fm/s/10b182c00/podcast/rss';
 const SPEEDS = [1, 1.25, 1.5, 2];
 const DAY = 86400000;
@@ -595,7 +595,14 @@ function checkVideo(e) {
 }
 const vidTime = () => { try { return ytPlayer.getCurrentTime() * 1000; } catch (e) { return 0; } };
 const vidPlaying = () => { try { return ytPlayer.getPlayerState() === 1; } catch (e) { return false; } };
+let vidQuiet = 0;   // right after start / screen on, YouTube may jump back to 1x by itself: ignore that and put our speed back
 const vidSpeed = () => { try { ytPlayer && ytPlayer.setPlaybackRate(speed); } catch (e) {} };
+// Speed changed with YouTube's own ⚙ button: remember it, so screen off/on and the audio keep it.
+function vidRate(r) {
+  if (!r || r === speed) return;
+  if (Date.now() < vidQuiet) { vidSpeed(); return; }
+  speed = r; store.set('shiur-speed', speed); S.setSpeed(speed); render();
+}
 const vidDur = () => { try { return ytPlayer.getDuration() * 1000; } catch (e) { return 0; } };
 function vidToggle() { try { if (vidPlaying()) ytPlayer.pauseVideo(); else { ytPlayer.playVideo(); vidSpeed(); } } catch (e) {} setTimeout(poll, 150); }
 function vidSkip(sec) { try { ytPlayer.seekTo(Math.max(0, ytPlayer.getCurrentTime() + sec), true); } catch (e) {} setTimeout(poll, 150); }
@@ -613,7 +620,8 @@ async function startVideo() {
   $('p-vid').hidden = true; $('p-novid').hidden = false;
   if (phone()) openPlayer(true);
   ytPlayer = new YT.Player('yt', { videoId: id, playerVars: { start: Math.floor(from / 1000), autoplay: 1, playsinline: 1, rel: 0, iv_load_policy: 3, origin: location.origin }, events: {
-    onReady: ev => { vidSpeed(); ev.target.playVideo(); },
+    onReady: ev => { vidQuiet = Date.now() + 4000; vidSpeed(); ev.target.playVideo(); },
+    onPlaybackRateChange: ev => vidRate(ev.data),
     onStateChange: ev => { if (ev.data === 1) { vidSpeed(); if (!vid.prepped) { vid.prepped = true; vidPrep(); } } poll(); if (ev.data === 0) { S.setDone(e.id, true); refreshMarks(); stopVideo(true); poll(); } },
     onError: ev => {
       const t = Math.floor(from / 1000); stopVideo(false);
@@ -648,7 +656,7 @@ document.addEventListener('visibilitychange', () => {
     const t = st.id === vid.e.id ? st.pos : vidTime();
     if (st.playing) S.toggle();
     try { ytPlayer.seekTo(t / 1000, true); ytPlayer.playVideo(); } catch (e) {}
-    vidSpeed(); setTimeout(vidSpeed, 800);
+    vidQuiet = Date.now() + 4000; vidSpeed(); setTimeout(vidSpeed, 800); setTimeout(vidSpeed, 2500);
   }
 });
 
