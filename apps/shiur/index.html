@@ -1,11 +1,11 @@
 <!doctype html>
-<html lang="en">
+<html lang="yi" dir="rtl">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Chok L'Reb Yoel</title>
+<title>חק לרבי יואל</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Inter:wght@400;500;600;700&family=Frank+Ruhl+Libre:wght@700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700&family=Frank+Ruhl+Libre:wght@500;700&display=swap">
 <link rel="stylesheet" href="app.css">
 </head>
 <body data-bg="paint">
@@ -13,13 +13,13 @@
   <div class="brand">
     <img src="logo.png" alt="" class="logo">
     <div>
-      <h1 class="serif">Chok L'Reb Yoel</h1>
-      <div class="sub">Daily shiur · Reb Yoel Lebovits</div>
+      <h1 class="serif">חק לרבי יואל</h1>
+      <div class="sub">טעגליכער שיעור · ר׳ יואל לעבאוויטש</div>
     </div>
   </div>
   <div class="topright">
     <span class="ver" id="ver"></span>
-    <button class="icon-btn" id="gear" aria-label="Settings">⚙</button>
+    <button class="icon-btn" id="gear" aria-label="איינשטעלונגען">⚙</button>
   </div>
 </header>
 
@@ -27,29 +27,29 @@
   <section class="list">
     <div class="today" id="today"></div>
     <div class="tabs" id="tabs">
-      <button data-tab="todo" class="on">To listen <span id="n-todo"></span></button>
-      <button data-tab="done">Finished <span id="n-done"></span></button>
+      <button data-tab="todo" class="on">צו הערן <span id="n-todo"></span></button>
+      <button data-tab="done">פארטיג <span id="n-done"></span></button>
     </div>
     <div id="rows"></div>
   </section>
 
   <section class="player" id="player">
-    <button class="handle" id="p-handle" aria-label="Open player"><i></i></button>
+    <button class="handle" id="p-handle" aria-label="עפענען דעם שפילער"><i></i></button>
     <img src="logo.png" alt="" class="art" id="p-art">
     <div class="p-head">
       <div class="p-text">
-        <div class="label" id="p-label">Loading…</div>
-        <h2 class="serif title" id="p-title">Getting the shiurim</h2>
+        <div class="label" id="p-label">לאדנט…</div>
+        <h2 class="serif title" id="p-title">מ׳ברענגט די שיעורים</h2>
         <div class="meta" id="p-meta"></div>
       </div>
       <button class="speed-chip" id="p-speedchip">1x</button>
     </div>
-    <input type="range" id="p-seek" min="0" max="1000" value="0" aria-label="Position">
+    <input type="range" id="p-seek" min="0" max="1000" value="0" aria-label="פלאץ">
     <div class="times"><span id="p-pos">0:00</span><span id="p-left"></span><span id="p-dur">0:00</span></div>
     <div class="controls">
-      <button class="round" id="p-back" aria-label="Back 15 seconds"><span class="skip">↺</span><small>15</small></button>
-      <button class="play" id="p-play" aria-label="Play">▶</button>
-      <button class="round" id="p-fwd" aria-label="Forward 15 seconds"><span class="skip">↻</span><small>15</small></button>
+      <button class="round" id="p-back" aria-label="צוריק 15 סעקונדעס"><span class="skip">↺</span><small>15</small></button>
+      <button class="play" id="p-play" aria-label="שפילן">▶</button>
+      <button class="round" id="p-fwd" aria-label="פאראויס 15 סעקונדעס"><span class="skip">↻</span><small>15</small></button>
     </div>
     <div class="extra">
       <div class="speeds" id="speeds">
@@ -59,35 +59,35 @@
   </section>
 </main>
 <div class="mini" id="mini" hidden>
-  <button class="mini-play gbtn" id="m-play" aria-label="Play or pause">▶</button>
+  <button class="mini-play gbtn" id="m-play" aria-label="שפילן אדער אפשטעלן">▶</button>
   <button class="mini-main" id="m-open"><div class="mini-title" id="m-title"></div><div class="bar"><i id="m-bar"></i></div></button>
-  <button class="mini-x" id="m-fwd" aria-label="Forward 15 seconds">↻</button>
-  <button class="mini-x" id="m-close" aria-label="Close">✕</button>
+  <button class="mini-x" id="m-fwd" aria-label="פאראויס 15 סעקונדעס">↻</button>
+  <button class="mini-x" id="m-close" aria-label="פארמאכן">✕</button>
 </div>
 
 <!-- Settings -->
 <div class="sheet-bg" id="settings" hidden>
   <div class="sheet">
-    <div class="sheet-head"><h3 class="serif">Settings</h3><button class="icon-btn" data-close>✕</button></div>
+    <div class="sheet-head"><h3 class="serif">איינשטעלונגען</h3><button class="icon-btn" data-close>✕</button></div>
     <div class="set-row">
-      <div><b>Daily reminder</b><div class="muted">A notification each day to listen</div></div>
+      <div><b>טעגליכע דערמאנונג</b><div class="muted">א מעלדונג יעדן טאג צו הערן</div></div>
       <button class="switch" id="rem-on"><i></i></button>
     </div>
     <div class="set-row col">
-      <div><b>Player on the phone</b><div class="muted">Where the player sits</div></div>
-      <div class="seg" id="player-mode"><button data-m="bar">Small bar</button><button data-m="page">Tap to open</button><button data-m="top">On top</button></div>
+      <div><b>דער שפילער אויפן טעלעפאן</b><div class="muted">וואו דער שפילער שטייט</div></div>
+      <div class="seg" id="player-mode"><button data-m="bar">קליינער פאס</button><button data-m="page">דריקן צו עפענען</button><button data-m="top">אויבן</button></div>
     </div>
     <div class="set-row" id="rem-time-row">
-      <div><b>Reminder time</b></div>
+      <div><b>ווען צו דערמאנען</b></div>
       <input type="time" id="rem-time" value="20:00">
     </div>
     <div class="set-row">
-      <div><b>Where I'm up to</b><div class="muted">Check off everything before a shiur</div></div>
-      <button class="ghost" id="set-start">Change</button>
+      <div><b>וואו איך האלט</b><div class="muted">צייכנט אפ אלעס פאר א געוויסן שיעור</div></div>
+      <button class="ghost" id="set-start">טוישן</button>
     </div>
     <div class="set-row">
-      <div><b>New shiurim</b><div class="muted" id="last-check">Checked automatically every day</div></div>
-      <button class="ghost" id="refresh">Check now</button>
+      <div><b>נייע שיעורים</b><div class="muted" id="last-check">ווערט געקוקט אליין יעדן טאג</div></div>
+      <button class="ghost" id="refresh">קוקן יעצט</button>
     </div>
     <div class="about muted" id="about"></div>
   </div>
@@ -96,10 +96,10 @@
 <!-- Where are you up to -->
 <div class="sheet-bg" id="start" hidden>
   <div class="sheet tall">
-    <div class="sheet-head"><h3 class="serif">Where are you up to?</h3><button class="icon-btn" data-close>✕</button></div>
-    <p class="muted">Tap the <b>first shiur you haven't heard yet</b>. Everything before it gets a checkmark.</p>
+    <div class="sheet-head"><h3 class="serif">וואו האלט איר?</h3><button class="icon-btn" data-close>✕</button></div>
+    <p class="muted">דריקט אויפן <b>ערשטן שיעור וואס איר האט נאך נישט געהערט</b>. אלעס פאר דעם באקומט א ✓.</p>
     <div id="start-rows" class="start-rows"></div>
-    <button class="ghost wide" id="start-none">I haven't heard any of them</button>
+    <button class="ghost wide" id="start-none">איך האב נאך קיין איינעם נישט געהערט</button>
   </div>
 </div>
 
@@ -107,7 +107,7 @@
 <div class="sheet-bg" id="ask" hidden>
   <div class="sheet small">
     <p id="ask-text"></p>
-    <div class="ask-btns"><button class="ghost" id="ask-no">Cancel</button><button class="gold" id="ask-yes">Yes</button></div>
+    <div class="ask-btns"><button class="ghost" id="ask-no">צוריק</button><button class="gold" id="ask-yes">יא</button></div>
   </div>
 </div>
 
@@ -118,10 +118,10 @@
     <img src="logo.png" alt="" class="cheer-logo">
     <div class="cheer-big serif" id="cheer-big"></div>
     <div class="cheer-word" id="cheer-word"></div>
-    <div class="cheer-text">You finished <b id="cheer-title"></b></div>
+    <div class="cheer-text">איר האט פארטיג געהערט <b id="cheer-title"></b></div>
     <div class="cheer-left" id="cheer-left"></div>
     <button class="gold wide" id="cheer-next"></button>
-    <button class="ghost wide" id="cheer-close">Close</button>
+    <button class="ghost wide" id="cheer-close">פארמאכן</button>
   </div>
 </div>
 <div class="toast" id="toast"></div>

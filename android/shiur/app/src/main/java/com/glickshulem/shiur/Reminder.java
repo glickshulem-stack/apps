@@ -36,7 +36,7 @@ public class Reminder extends BroadcastReceiver {
         schedule(c);
         PendingResult r = goAsync();
         new Thread(() -> {
-            String line = "Tap to listen";
+            String line = "דריקט צו הערן";
             try {
                 String xml = Bridge.get(Bridge.FEED);
                 int item = xml.indexOf("<item>");
@@ -44,7 +44,7 @@ public class Reminder extends BroadcastReceiver {
                 if (item >= 0 && m.find(item)) {
                     String t = m.group(1).trim();
                     Matcher s = Pattern.compile("^[^:|]*:\\s*(.*?)\\s*(?:\\|.*)?$").matcher(t);
-                    line = (s.find() && !s.group(1).isEmpty() ? s.group(1) : t) + " is ready";
+                    line = "דער נייער שיעור איז גרייט · דריקט צו הערן";
                 }
             } catch (Exception ignored) {}
             show(c, line);
@@ -54,12 +54,12 @@ public class Reminder extends BroadcastReceiver {
 
     private static void show(Context c, String text) {
         NotificationManager nm = c.getSystemService(NotificationManager.class);
-        nm.createNotificationChannel(new NotificationChannel(CH, "Daily reminder", NotificationManager.IMPORTANCE_DEFAULT));
+        nm.createNotificationChannel(new NotificationChannel(CH, "טעגליכע דערמאנונג", NotificationManager.IMPORTANCE_DEFAULT));
         PendingIntent open = PendingIntent.getActivity(c, 1, new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         nm.notify(2, new Notification.Builder(c, CH)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
-            .setContentTitle("Time for today's shiur")
+            .setContentTitle("צייט פארן היינטיגן שיעור")
             .setContentText(text)
             .setContentIntent(open)
             .setAutoCancel(true)
