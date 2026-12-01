@@ -25,6 +25,7 @@
 - 0.7.0 worked on Su's phone. 0.7.1: YouTube controls off (controls:0 etc.), our cover + gold buttons drive the video, ⛶ full screen; native audio preloaded paused at the video spot (PlayerService PREP, every 15 s) so screen-off switch is quick; speed kept after screen off/on.
 - 0.7.2: Su disliked own controls on the video; back to YouTube's own look/buttons (0.7.0 style), keeping audio preload + speed fix.
 - 0.7.3: speed set in YouTube's own ⚙ is remembered (onPlaybackRateChange -> app speed + audio); YouTube's own reset to 1x right after start/screen-on is ignored (vidQuiet 4 s).
+- 0.7.4: Su: still 1x. Quiet window also after every buffering/playing state + 700 ms watchdog that re-applies speed when YouTube drops it.
 
 Before:  0.3.0 = parsha names in Hebrew letters (day in English), Today's shiur + 'Up next' (oldest not finished) pinned on top, phone player choice in Settings (Small bar [default, ✕ closes] / Tap to open / On top), background fills the screen.
 
