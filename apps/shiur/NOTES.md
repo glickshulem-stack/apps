@@ -36,7 +36,8 @@ Before:  0.3.0 = parsha names in Hebrew letters (day in English), Today's shiur 
 Earlier:  0.2.0 = painting background (bg-painting.jpg, Su picked option 1 of 3; based on the shiur video room's canvas art), main list shows ONLY this week (+ today's/next pinned), 'Previous weeks' button opens older parsha weeks as fold-out rows, 6 more each time you scroll, back to Ep. 1. New look (Su picked option 3 'Simple list + player'): tabs To listen / Finished, card rows with progress ring + check, today's (or next) pinned with gold frame; phone = player sheet at the bottom that opens full size; tablet = list left, big player with logo right. 0.1.0 Su disliked the look.
 
 **To-do (one at a time):**
-- Languages: Yiddish next, then Hebrew. Inside text AND the home-screen name switch; logo stays the same.
-- 0.2 YouTube video while the screen is on, switching to the podcast audio at the same spot when the screen turns off (needs the YouTube playlist/channel).
+- NOW: tablet redesign "Library" (Su picked 2026-12-01): painted background, weeks down the right with rings (lighter, see-through panel), chosen week's days in the middle, video + player + speed button (opens a speed list) + audio-only in one card on the left, full gold logo under it, settings in the top-right corner. Picture: project files shiur/tablet-library-2.png.
+- Then: make the phone look better.
+- Later: "Catch-up program" in Settings ("Did you miss shiurim?"): each day plays that day's shiur together with missed ones. Setting for order: this week's missed days first (Sun, Mon, Tue before Wed) and only then older missed weeks.
 
 **Bugs:** none known yet.
