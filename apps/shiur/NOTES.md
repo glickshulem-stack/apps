@@ -21,6 +21,7 @@
 - 0.5.0: whole app in YIDDISH, right to left (Su chose "Yiddish only", no English, no switch). Fonts Heebo + Frank Ruhl Libre. Home-screen name חק לרבי יואל. Notifications in Yiddish. Player controls + seek bar stay left-to-right.
 - 0.6.0: third tab אלע (all weeks, finished or not); each week shows a gold ring that fills with N/M inside, full week = gold ✓ (Su picked style 1; weekRing() WEEK_STYLE also has pie/pieces/dots).
 - 0.6.1: "N וואכן צוריק" instead of "פאר N וואכן" (Su).
+- 0.7.0: 🎬 video button in the player (YouTube playlist PLkqsieKju8FWJMES7La9-yR-4DiiLVLNQ, official IFrame player). Video found by episode number: playlist ids via hidden player getPlaylist(), titles via oEmbed (Bridge.ytTitle), step to "(Ep. N)". Screen off -> native audio from the video spot; screen on -> video continues. Embed blocked (101/150/152+) -> opens YouTube app. Fullscreen supported. Untested on device.
 
 Before:  0.3.0 = parsha names in Hebrew letters (day in English), Today's shiur + 'Up next' (oldest not finished) pinned on top, phone player choice in Settings (Small bar [default, ✕ closes] / Tap to open / On top), background fills the screen.
 

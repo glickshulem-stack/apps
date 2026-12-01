@@ -4,6 +4,7 @@ import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.os.Build;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
@@ -55,6 +56,21 @@ final class Bridge {
             }
         }
         throw new Exception("Too many redirects");
+    }
+
+    /** A YouTube video's title (YouTube's public oEmbed), then calls onYtTitle(id, title). */
+    @JavascriptInterface public void ytTitle(String id) {
+        new Thread(() -> {
+            String t = "";
+            try { t = new JSONObject(get("https://www.youtube.com/oembed?format=json&url=" + Uri.encode("https://www.youtube.com/watch?v=" + id))).optString("title", ""); }
+            catch (Exception ignored) {}
+            js("onYtTitle(" + JSONObject.quote(id) + "," + JSONObject.quote(t) + ")");
+        }).start();
+    }
+
+    /** Opens a link outside the app (YouTube app or browser). */
+    @JavascriptInterface public void openUrl(String url) {
+        a.runOnUiThread(() -> { try { a.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); } catch (Exception ignored) {} });
     }
 
     @JavascriptInterface public void play(String id, String url, String title, String sub) {
