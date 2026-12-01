@@ -110,18 +110,6 @@ input[type=range] { width:100%; margin:12px 0 2px; accent-color:var(--gold); hei
   body[data-player="top"] .player.slim:not(.open) :is(input, .times, .controls, .label) { display:none; }
   body[data-player="top"] .player.slim:not(.open) { padding:9px 16px; }
 }
-/* Tablet: list on the left, the full player on the right. */
-@media (min-width:860px) {
-  .layout { grid-template-columns:1fr 400px; align-items:start; padding:16px 24px 24px; }
-  .player { position:sticky; top:86px; border-radius:22px; padding:22px; text-align:center; }
-  .handle, .speed-chip { display:none; }
-  .art, .extra { display:block; }
-  .p-head { justify-content:center; }
-  .title { font-size:1.45rem; }
-  .play { width:86px; height:86px; font-size:2rem; }
-  .round { width:62px; height:62px; }
-}
-
 .sheet-bg { position:fixed; inset:0; background:rgba(5,9,18,.7); display:flex; align-items:flex-end; justify-content:center; z-index:20; }
 @media (min-width:700px) { .sheet-bg { align-items:center; } }
 .sheet { background:var(--card); border:1px solid var(--line); border-radius:20px 20px 0 0; width:100%; max-width:520px; padding:18px; max-height:90vh; overflow:auto; }
@@ -249,3 +237,59 @@ body.video-on .player .art, body.video-on .player .controls { display:none; }   
 .vid-full { position:absolute; bottom:8px; left:8px; width:34px; height:34px; border-radius:10px; border:0; background:rgba(15,22,38,.6); color:var(--gold3); font-size:1.1rem; }
 .video:fullscreen { border-radius:0; aspect-ratio:auto; }
 #p-left { direction:rtl; unicode-bidi:isolate; }
+
+/* ---- Tablet: "Library" (Su picked 2026-12-01). Weeks on the right, the week's days in the middle,
+   player card + big gold logo on the left, all over the painting. Phone layout is not touched. ---- */
+.weeks, .big-logo, .speed-btn { display:none; }
+.speed-pop { position:absolute; bottom:calc(100% + 8px); inset-inline-end:0; width:180px; background:#101828; border:1px solid var(--gold); border-radius:16px; padding:8px; box-shadow:0 16px 40px rgba(0,0,0,.6); z-index:20; text-align:start; }
+.speed-pop .sp-h { color:var(--gold2); font-size:.78rem; font-weight:700; padding:2px 12px 6px; }
+.speed-pop button { display:flex; justify-content:space-between; width:100%; border:0; background:none; padding:9px 12px; border-radius:10px; font-weight:600; color:var(--muted); direction:ltr; }
+.speed-pop button.on { background:linear-gradient(180deg,#f6dc9c,#c9993f); color:#2a1d10; }
+@media (min-width:860px) {
+  html, body { height:100%; }
+  body { overflow:hidden; }
+  .top { display:none; }
+  .layout { height:100vh; max-width:none; margin:0; padding:0; gap:0; grid-template-columns:300px minmax(0,1fr) 400px; grid-template-rows:minmax(0,1fr); align-items:stretch; }
+  .weeks { display:flex; flex-direction:column; grid-column:1; grid-row:1; min-height:0; background:rgba(15,22,38,.5); backdrop-filter:blur(6px); -webkit-backdrop-filter:blur(6px); }
+  .wk-list { flex:1; min-height:0; overflow:auto; padding:16px 12px 8px; display:flex; flex-direction:column; gap:4px; }
+  .wk-row { display:flex; align-items:center; gap:12px; padding:9px 12px; border-radius:14px; border:0; background:none; text-align:start; color:var(--text); flex:none; }
+  .wk-row.on { background:rgba(15,22,38,.9); box-shadow:0 0 0 1.5px var(--gold) inset; }
+  .wk-row .wk-ring { width:42px; height:42px; }
+  .wk-row .wk-ring.fill::before { background:#172136; }
+  .wk-t { min-width:0; }
+  .wk-n { display:block; color:var(--gold3); font-size:1.25rem; line-height:1.2; }
+  .wk-n .he { font-size:1em; }
+  .wk-d { display:block; color:#c3cad8; font-size:.75rem; }
+  .wk-foot { display:flex; align-items:center; justify-content:space-between; padding:10px 18px 16px; }
+  .wk-foot .icon-btn { width:50px; height:50px; border-radius:16px; border-color:var(--gold); font-size:1.4rem; background:var(--card); }
+  .list { grid-column:2; grid-row:1; min-height:0; overflow:auto; padding:22px 26px; }
+  .list .today, .list .tabs { display:none; }
+  .lib-title { background:rgba(15,22,38,.86); border-radius:18px; padding:14px 20px; margin-bottom:12px; backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px); }
+  .lt-day { font-size:2.75rem; line-height:1.1; color:var(--gold3); }
+  .lt-week { font-size:1.25rem; font-weight:700; }
+  .lt-week .serif { color:var(--gold3); }
+  .lt-date { color:var(--muted); font-size:.95rem; }
+  .ep.lib { position:relative; overflow:hidden; gap:16px; padding:10px 16px; border-radius:18px; }
+  .lib .num { width:48px; height:48px; flex:none; border:0; padding:0; border-radius:14px; background:var(--input); display:grid; place-items:center; font-family:'Frank Ruhl Libre',serif; font-size:1.5rem; font-weight:700; color:var(--gold3); }
+  .lib .ep-title { font-size:1.12rem; }
+  .lib .ep-sub { font-size:.84rem; }
+  .lib .left { color:var(--gold2); font-size:.95rem; }
+  .lib .today-tag { color:var(--gold2); font-weight:600; flex:none; }
+  .lib .pline { position:absolute; bottom:0; right:0; height:4px; background:linear-gradient(270deg,#c9993f,#f3d58f); }
+  body .ep.lib.current { border:2px solid var(--gold2); background:linear-gradient(270deg,rgba(212,166,74,.38),rgba(15,22,38,.92) 75%); box-shadow:0 0 0 4px rgba(226,188,106,.18),0 10px 30px rgba(212,166,74,.25); }
+  .ep.lib.current .num { background:linear-gradient(180deg,#f6dc9c,#c9993f); color:#2a1d10; }
+  .ep.lib.current .ep-sub { color:#eee6d2; }
+  .player { grid-column:3; grid-row:1; align-self:start; position:relative; z-index:2; margin:22px 0 22px 26px; border-radius:22px; padding:16px; text-align:center; border-color:rgba(212,166,74,.6); max-height:calc(100vh - 44px); overflow:visible; }
+  .big-logo { display:block; grid-column:3; grid-row:1; align-self:end; justify-self:center; width:300px; max-width:72%; margin:0 0 24px 26px; z-index:1; pointer-events:none; filter:drop-shadow(0 6px 20px rgba(0,0,0,.5)); }
+  .handle, .p-head .speed-chip, .player .label, #speeds { display:none; }
+  .art { display:block; width:100%; max-width:none; height:170px; object-fit:contain; margin:0 0 12px; padding:20px; border-radius:16px; background:radial-gradient(circle at 50% 40%,#2a2214,#0e0c08 75%); }
+  .p-head { justify-content:center; }
+  .title { font-size:1.45rem; }
+  .controls { gap:22px; }
+  .play { width:68px; height:68px; font-size:1.6rem; }
+  .round { width:52px; height:52px; }
+  .extra { display:flex; gap:10px; align-items:stretch; position:relative; margin-top:12px; }
+  .extra .vid-btn { flex:1; margin:0; }
+  .speed-btn { display:block; order:2; flex:none; border:1.5px solid var(--gold); background:none; border-radius:99px; padding:8px 16px; color:var(--gold3); font-weight:700; direction:ltr; }
+  body.video-on .player .controls { display:flex; }
+}
