@@ -239,7 +239,7 @@ body[data-bg] .check:not(.on) { border-color:rgba(243,213,143,.55); }
 /* Video (YouTube) inside the player */
 .video { position:relative; width:100%; aspect-ratio:16/9; border-radius:14px; overflow:hidden; background:#000; margin:0 0 12px; }
 .video iframe { width:100%; height:100%; border:0; display:block; }
-body.video-on .player .art { display:none; }
+body.video-on .player .art, body.video-on .player #p-seek, body.video-on .player .times, body.video-on .player .controls { display:none; }
 .vid-btn { width:100%; margin:4px 0 10px; font-weight:700; color:var(--gold3); border-color:var(--gold); }
 /* Our own cover over the YouTube player: catches taps (play/pause) and hides YouTube's pause screen */
 .vid-cover { position:absolute; inset:0; border:0; background:transparent; display:grid; place-items:center; padding:0; }

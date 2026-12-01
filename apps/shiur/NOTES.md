@@ -23,6 +23,7 @@
 - 0.6.1: "N וואכן צוריק" instead of "פאר N וואכן" (Su).
 - 0.7.0: 🎬 video button in the player (YouTube playlist PLkqsieKju8FWJMES7La9-yR-4DiiLVLNQ, official IFrame player). Video found by episode number: playlist ids via hidden player getPlaylist(), titles via oEmbed (Bridge.ytTitle), step to "(Ep. N)". Screen off -> native audio from the video spot; screen on -> video continues. Embed blocked (101/150/152+) -> opens YouTube app. Fullscreen supported. Untested on device.
 - 0.7.0 worked on Su's phone. 0.7.1: YouTube controls off (controls:0 etc.), our cover + gold buttons drive the video, ⛶ full screen; native audio preloaded paused at the video spot (PlayerService PREP, every 15 s) so screen-off switch is quick; speed kept after screen off/on.
+- 0.7.2: Su disliked own controls on the video; back to YouTube's own look/buttons (0.7.0 style), keeping audio preload + speed fix.
 
 Before:  0.3.0 = parsha names in Hebrew letters (day in English), Today's shiur + 'Up next' (oldest not finished) pinned on top, phone player choice in Settings (Small bar [default, ✕ closes] / Tap to open / On top), background fills the screen.
 
