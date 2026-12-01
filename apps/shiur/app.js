@@ -2,7 +2,7 @@
 // Shiurim come from the public podcast feed (the same one YouTube Music uses).
 // In the APK, audio plays in the app's own player service (keeps going with the screen off);
 // the window.Shiur bridge is in android/shiur/.../Bridge.java.
-const VERSION = '0.3.0';
+const VERSION = '0.4.0';
 const FEED = 'https://anchor.fm/s/10b182c00/podcast/rss';
 const SPEEDS = [1, 1.25, 1.5, 2];
 const DAY = 86400000;
@@ -184,9 +184,6 @@ function renderPlayer() {
   play.textContent = on && st.playing ? '❚❚' : '▶';
   play.classList.toggle('loading', on && !!st.loading);
   play.setAttribute('aria-label', on && st.playing ? 'Pause' : 'Play');
-  const done = isDone(e);
-  $('p-done').textContent = done ? '✓ Finished · tap to undo' : '✓ Mark as finished';
-  $('p-done').classList.toggle('done', done);
   [...$('speeds').children].forEach(b => b.classList.toggle('on', +b.dataset.s === speed));
   $('p-speedchip').textContent = speed + 'x';
   shown = { id: e.id, label: t.label };
@@ -225,7 +222,31 @@ function weekRow(w, show) {
     ${open ? '<div class="week-body">' + show.map(e => epCard(e)).join('') + '</div>' : ''}
   </div>`;
 }
+// Hebrew numbers: 21 -> כ״א, 787 -> תשפ״ז
+function gematria(n) {
+  const ones = ['', 'א', 'ב', 'ג', 'ד', 'ה', 'ו', 'ז', 'ח', 'ט'], tens = ['', 'י', 'כ', 'ל', 'מ', 'נ', 'ס', 'ע', 'פ', 'צ'], hund = ['', 'ק', 'ר', 'ש', 'ת', 'תק', 'תר', 'תש', 'תת', 'תתק'];
+  let s = hund[Math.floor(n / 100)] || ''; n %= 100;
+  if (n === 15) s += 'טו'; else if (n === 16) s += 'טז'; else s += tens[Math.floor(n / 10)] + ones[n % 10];
+  return s.length > 1 ? s.slice(0, -1) + '״' + s.slice(-1) : s + '׳';
+}
+// Big heading: today's day, this week's parsha and the date (also the Hebrew date).
+function renderToday() {
+  const now = new Date(), wd = now.getDay();
+  const dayName = now.toLocaleDateString('en-US', { weekday: 'long' });
+  const w = eps.length ? weeksOf(eps)[0] : null, h = w && hebrewTitle(w.name);
+  const dayNo = wd === 6 ? 'Shabbos' : 'Day ' + (wd + 1);
+  let heb = ''; try {
+    const parts = new Intl.DateTimeFormat('en-u-ca-hebrew', { day: 'numeric', month: 'numeric', year: 'numeric' }).formatToParts(now);
+    const get = t => +((parts.find(p => p.type === t) || {}).value || 0);
+    const month = new Intl.DateTimeFormat('he-u-ca-hebrew', { month: 'long' }).format(now);
+    heb = gematria(get('day')) + ' ' + month + ' ' + gematria(get('year') % 1000);
+  } catch (e) {}
+  $('today').innerHTML = `<div class="today-day serif">${dayName}</div>
+    <div class="today-week">${h ? `<span class="he" dir="rtl">פרשת ${h.he}</span>` : w ? esc(w.name) : ''}${w ? ' · ' : ''}${dayNo}</div>
+    <div class="today-date">${now.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}${heb ? ` · <span dir="rtl">${heb}</span>` : ''}</div>`;
+}
 function renderList() {
+  renderToday();
   const todo = eps.filter(e => !isDone(e)), done = eps.filter(isDone);
   $('n-todo').textContent = eps.length ? '· ' + todo.length : '';
   $('n-done').textContent = eps.length ? '· ' + done.length : '';
@@ -301,9 +322,8 @@ $('m-fwd').onclick = () => { S.skip(15); setTimeout(poll, 100); };
 $('m-open').onclick = () => openPlayer(true);
 $('m-close').onclick = () => { miniClosed = true; renderMini(); };
 $('p-speedchip').onclick = () => { speed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]; store.set('shiur-speed', speed); S.setSpeed(speed); render(); };
-$('p-done').onclick = () => { const e = byId(shown && shown.id); if (e) setDone(e, !isDone(e)); };
 function setDone(e, on) {
-  S.setDone(e.id, on); refreshMarks();
+  S.setDone(e.id, on); cheered(e.id); refreshMarks();
   if (on) toast('✓ ' + plainTitle(e) + ' finished');
   render();
 }
@@ -374,6 +394,24 @@ window.closeTop = () => {
   return true;
 };
 
+// ---- Congratulations: a shiur played to the end (it gets its checkmark by itself) ----
+let lastPlayed = store.get('shiur-last', null);
+const cheered = id => { const c = store.get('shiur-cheered', []); if (!c.includes(id)) { c.push(id); store.set('shiur-cheered', c.slice(-50)); } };
+function checkCheer() {
+  if (st.id && st.id !== lastPlayed) { lastPlayed = st.id; store.set('shiur-last', lastPlayed); }
+  const e = lastPlayed && byId(lastPlayed);
+  if (!e || !isDone(e) || store.get('shiur-cheered', []).includes(e.id)) return;
+  cheered(e.id);
+  const next = topPick(), left = eps.filter(x => !isDone(x)).length;
+  $('cheer-title').innerHTML = showTitle(e);
+  $('cheer-left').textContent = left ? left + (left === 1 ? ' shiur' : ' shiurim') + ' left to catch up' : 'You are all caught up! ✓';
+  $('cheer-next').hidden = !next;
+  if (next) { $('cheer-next').innerHTML = '▶ Next: ' + showTitle(next.e); $('cheer-next').onclick = () => { $('cheer').hidden = true; playEp(next.e); }; }
+  $('confetti').innerHTML = Array.from({ length: 40 }, (_, i) => `<i style="left:${Math.random() * 100}%;animation-delay:${Math.random() * .8}s;animation-duration:${2 + Math.random() * 1.5}s;transform:rotate(${Math.random() * 360}deg)"></i>`).join('');
+  $('cheer').hidden = false; openPlayer(false);
+}
+$('cheer-close').onclick = () => { $('cheer').hidden = true; };
+
 // ---- Yes / no box ----
 let askYes = null;
 function ask(html, yes) { $('ask-text').innerHTML = html; askYes = yes; $('ask').hidden = false; }
@@ -393,6 +431,7 @@ function poll() {
   const sig = st.id + st.playing + Object.keys(marks.done).length;
   if (st.id && st.dur) marks.dur[st.id] = st.dur;
   renderPlayer(); renderMini();
+  if (st.id || lastPlayed) { refreshMarks(); checkCheer(); }
   // The list only needs a rebuild when something visible in it changed.
   if (sig !== lastSig || (st.playing && Date.now() % 10000 < 500)) { refreshMarks(); renderList(); lastSig = sig; }
 }
@@ -401,5 +440,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) { re
 
 // ---- Start ----
 setMode(playerMode); $('player').classList.toggle('slim', !!store.get('shiur-slim', false));
+const setTop = () => document.documentElement.style.setProperty('--hdr', document.querySelector('.top').offsetHeight + 'px');
+setTop(); addEventListener('resize', setTop);
 $('ver').textContent = 'v' + VERSION.replace(/\.0$/, '');
 refreshMarks(); render(); checkFeed(true);
