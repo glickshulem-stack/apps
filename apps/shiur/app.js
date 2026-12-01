@@ -2,7 +2,7 @@
 // Shiurim come from the public podcast feed (the same one YouTube Music uses).
 // In the APK, audio plays in the app's own player service (keeps going with the screen off);
 // the window.Shiur bridge is in android/shiur/.../Bridge.java.
-const VERSION = '0.7.7';
+const VERSION = '0.7.8';
 const FEED = 'https://anchor.fm/s/10b182c00/podcast/rss';
 const SPEEDS = [1, 1.25, 1.5, 2];
 const DAY = 86400000;
@@ -645,7 +645,12 @@ function stopVideo(ended) {
   render();
 }
 $('p-vid').onclick = startVideo;
-$('p-novid').onclick = () => stopVideo(false);
+// Audio only: the audio goes on from the same spot without stopping.
+$('p-novid').onclick = () => {
+  if (!vid) return; const e = vid.e, t = vidTime(), on = vidPlaying();
+  stopVideo(false);
+  if (on) { S.seekTo(Math.round(t)); playEp(e); }
+};
 // The video's place is saved every few seconds, so the audio can go on from the same spot.
 // Watchdog: when YouTube starts, buffers or comes back after the screen was off, it may drop to 1x by itself; put our speed back.
 setInterval(() => {

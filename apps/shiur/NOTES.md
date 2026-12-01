@@ -29,6 +29,7 @@
 - 0.7.5: Su: still 1x after screen-on. YouTube resets speed when it restarts; 1x is refused for 30 s after screen-on and speed is re-applied several times.
 - 0.7.6: Su: still 1x. Likely YouTube plays 1x while REPORTING the chosen speed, so setPlaybackRate(same) is a no-op. vidNudge() sets 1x then back; watchdog measures real pace for 60 s after screen-on and nudges if ~1x.
 - 0.7.7: tapping another day while a video is open switches the video (and card) to that day; audio if it has no video.
+- 0.7.8: progress bar + times shown under the video too (Su); "audio only" button keeps playing from the same spot.
 
 Before:  0.3.0 = parsha names in Hebrew letters (day in English), Today's shiur + 'Up next' (oldest not finished) pinned on top, phone player choice in Settings (Small bar [default, ✕ closes] / Tap to open / On top), background fills the screen.
 
