@@ -14,7 +14,7 @@
 
 **Files:** web screens `apps/shiur/` (VERSION in app.js) + APK `android/shiur/` (com.glickshulem.shiur; bridge `window.Shiur` in Bridge.java; PlayerService, Reminder, Store).
 
-**Status:** 0.4.0 = big Today heading (weekday, פרשת X · Day N, English + Hebrew date), phone 'On top' player is part of the header and stays while scrolling, no Mark-as-finished button in the player; a 'Yasher Koach!' congratulations (confetti, Next button) pops up when a shiur plays to the end.
+**Status:** 0.4.0 = big Today heading (weekday, פרשת X · Day N, English + Hebrew date), phone 'On top' player is part of the header and stays while scrolling, no Mark-as-finished button in the player; a congratulations (0.4.1: random good word from CHEERS list, e.g. 'Keep it up!'; Su disliked 'Yasher Koach') (confetti, Next button) pops up when a shiur plays to the end.
 
 Before:  0.3.0 = parsha names in Hebrew letters (day in English), Today's shiur + 'Up next' (oldest not finished) pinned on top, phone player choice in Settings (Small bar [default, ✕ closes] / Tap to open / On top), background fills the screen.
 

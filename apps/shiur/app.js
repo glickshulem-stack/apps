@@ -2,7 +2,7 @@
 // Shiurim come from the public podcast feed (the same one YouTube Music uses).
 // In the APK, audio plays in the app's own player service (keeps going with the screen off);
 // the window.Shiur bridge is in android/shiur/.../Bridge.java.
-const VERSION = '0.4.0';
+const VERSION = '0.4.1';
 const FEED = 'https://anchor.fm/s/10b182c00/podcast/rss';
 const SPEEDS = [1, 1.25, 1.5, 2];
 const DAY = 86400000;
@@ -394,6 +394,29 @@ window.closeTop = () => {
   return true;
 };
 
+// A different good word each time a shiur is finished.
+const CHEERS = [
+  ['Congratulations!', 'Another day of learning, done. Be proud of yourself.'],
+  ['Keep it up!', 'Every shiur you finish is a step forward.'],
+  ['Amazing!', 'You showed up today, and that is what counts.'],
+  ['Well done!', 'Day by day, you are building something great.'],
+  ['You did it!', 'One more shiur, all the way to the end.'],
+  ['Wonderful!', 'Your consistency is truly inspiring.'],
+  ['Great job!', 'Small steps every day add up to a lot.'],
+  ['Fantastic!', 'You turned today into a day of learning.'],
+  ['Way to go!', 'You are getting closer to being all caught up.'],
+  ['Beautiful!', 'What you learned today stays with you forever.'],
+  ['Outstanding!', 'Finishing is the hardest part, and you did it.'],
+  ['Bravo!', 'Your effort today really matters.'],
+  ['Superb!', 'Keep this going and nothing can stop you.'],
+  ['Excellent!', 'Another shiur in the books. On to the next one!'],
+  ['So proud of you!', 'You made time for what is important.'],
+  ['Keep going strong!', 'Today you grew a little more.'],
+  ['Incredible!', 'Every minute you listened was worth it.'],
+  ['Brilliant!', 'You are one shiur closer to your goal.'],
+  ['Nicely done!', 'A great way to spend your time.'],
+  ['Terrific!', 'Your learning streak keeps growing.'],
+];
 // ---- Congratulations: a shiur played to the end (it gets its checkmark by itself) ----
 let lastPlayed = store.get('shiur-last', null);
 const cheered = id => { const c = store.get('shiur-cheered', []); if (!c.includes(id)) { c.push(id); store.set('shiur-cheered', c.slice(-50)); } };
@@ -402,6 +425,8 @@ function checkCheer() {
   const e = lastPlayed && byId(lastPlayed);
   if (!e || !isDone(e) || store.get('shiur-cheered', []).includes(e.id)) return;
   cheered(e.id);
+  const [big, word] = CHEERS[Math.floor(Math.random() * CHEERS.length)];
+  $('cheer-big').textContent = big; $('cheer-word').textContent = word;
   const next = topPick(), left = eps.filter(x => !isDone(x)).length;
   $('cheer-title').innerHTML = showTitle(e);
   $('cheer-left').textContent = left ? left + (left === 1 ? ' shiur' : ' shiurim') + ' left to catch up' : 'You are all caught up! ✓';
