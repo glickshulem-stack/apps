@@ -2,7 +2,7 @@
 // Shiurim come from the public podcast feed (the same one YouTube Music uses).
 // In the APK, audio plays in the app's own player service (keeps going with the screen off);
 // the window.Shiur bridge is in android/shiur/.../Bridge.java.
-const VERSION = '0.7.5';
+const VERSION = '0.7.6';
 const FEED = 'https://anchor.fm/s/10b182c00/podcast/rss';
 const SPEEDS = [1, 1.25, 1.5, 2];
 const DAY = 86400000;
@@ -597,6 +597,9 @@ const vidTime = () => { try { return ytPlayer.getCurrentTime() * 1000; } catch (
 const vidPlaying = () => { try { return ytPlayer.getPlayerState() === 1; } catch (e) { return false; } };
 let vidQuiet = 0, vidBack = 0;   // right after start / screen on, YouTube may jump back to 1x by itself: ignore that and put our speed back
 const vidSpeed = () => { try { ytPlayer && ytPlayer.setPlaybackRate(speed); } catch (e) {} };
+// YouTube can play at 1x while still reporting our speed, so a plain setPlaybackRate(speed) does nothing.
+// Nudge: go to another speed for a moment, then back, which makes YouTube really apply it.
+const vidNudge = () => { if (!ytPlayer || speed === 1) return; vidQuiet = Math.max(vidQuiet, Date.now() + 3000); try { ytPlayer.setPlaybackRate(1); } catch (e) {} setTimeout(vidSpeed, 250); };
 // Speed changed with YouTube's own ⚙ button: remember it, so screen off/on and the audio keep it.
 function vidRate(r) {
   if (!r || r === speed) return;
@@ -645,7 +648,15 @@ $('p-novid').onclick = () => stopVideo(false);
 setInterval(() => {
   if (!vid || !ytPlayer || document.hidden) return;
   try { const r = ytPlayer.getPlaybackRate(); if (r && r !== speed && (Date.now() < vidQuiet || (r === 1 && Date.now() < vidBack + 30000))) ytPlayer.setPlaybackRate(speed); } catch (e) {}
+  // Check the real pace: if the video moves at 1x while it should be faster, nudge it (up to 60 s after screen on).
+  if (speed === 1 || Date.now() > vidBack + 60000 || !vidPlaying()) { vidMeter = null; return; }
+  const now = Date.now(), t = vidTime();
+  if (!vidMeter) { vidMeter = { now, t }; return; }
+  const wall = now - vidMeter.now; if (wall < 2800) return;
+  const pace = (t - vidMeter.t) / wall; vidMeter = { now, t };
+  if (pace > 0.5 && pace < (1 + speed) / 2) vidNudge();
 }, 700);
+let vidMeter = null;
 let prepTick = 0;
 setInterval(() => { if (vid && vidPlaying()) { const t = vidTime(); savePos(vid.e.id, t); marks.pos[vid.e.id] = t; if (++prepTick % 5 === 0) vidPrep(); } }, 3000);
 // Screen off (or leaving the app): the audio continues where the video was. Back on: the video continues where the audio got to.
@@ -661,7 +672,7 @@ document.addEventListener('visibilitychange', () => {
     const t = st.id === vid.e.id ? st.pos : vidTime();
     if (st.playing) S.toggle();
     try { ytPlayer.seekTo(t / 1000, true); ytPlayer.playVideo(); } catch (e) {}
-    vidQuiet = Date.now() + 15000; vidSpeed(); [400, 1000, 2000, 4000, 7000].forEach(ms => setTimeout(vidSpeed, ms));
+    vidQuiet = Date.now() + 15000; vidSpeed(); [400, 1000, 2000, 4000, 7000].forEach(ms => setTimeout(vidSpeed, ms)); [1500, 5000].forEach(ms => setTimeout(vidNudge, ms)); vidMeter = null;
   }
 });
 
