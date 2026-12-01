@@ -1,0 +1,89 @@
+package com.glickshulem.shiur;
+
+import android.Manifest;
+import android.app.Activity;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.os.Build;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebView;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import org.json.JSONObject;
+
+/** window.Shiur in the app's screens (apps/shiur/app.js). */
+final class Bridge {
+    static final String FEED = "https://anchor.fm/s/10b182c00/podcast/rss";
+    private final Activity a;
+    private final WebView web;
+
+    Bridge(Activity a, WebView web) { this.a = a; this.web = web; }
+
+    private void js(String code) { a.runOnUiThread(() -> web.evaluateJavascript(code, null)); }
+
+    private void send(String action, Intent extra) {
+        Intent i = extra != null ? extra : new Intent();
+        i.setClass(a, PlayerService.class).setAction(action);
+        if (PlayerService.PLAY.equals(action)) a.startForegroundService(i);
+        else if (PlayerService.live != null) a.startService(i);
+    }
+
+    /** Downloads the podcast feed, then calls onFeed(xml) or onFeedError(msg). */
+    @JavascriptInterface public void loadFeed() {
+        new Thread(() -> {
+            try { js("onFeed(" + JSONObject.quote(get(FEED)) + ")"); }
+            catch (Exception e) { js("onFeedError(" + JSONObject.quote(String.valueOf(e.getMessage())) + ")"); }
+        }).start();
+    }
+
+    static String get(String url) throws Exception {
+        for (int hop = 0; hop < 5; hop++) {
+            HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+            c.setConnectTimeout(15000); c.setReadTimeout(30000);
+            c.setInstanceFollowRedirects(false);
+            c.setRequestProperty("User-Agent", "ChokLRebYoel-App");
+            int code = c.getResponseCode();
+            if (code >= 300 && code < 400 && c.getHeaderField("Location") != null) { url = new URL(new URL(url), c.getHeaderField("Location")).toString(); c.disconnect(); continue; }
+            if (code != 200) throw new Exception("HTTP " + code);
+            try (InputStream in = c.getInputStream()) {
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                byte[] b = new byte[16384]; int n;
+                while ((n = in.read(b)) > 0) out.write(b, 0, n);
+                return out.toString("UTF-8");
+            }
+        }
+        throw new Exception("Too many redirects");
+    }
+
+    @JavascriptInterface public void play(String id, String url, String title, String sub) {
+        Intent i = new Intent().putExtra("id", id).putExtra("url", url).putExtra("title", title).putExtra("sub", sub);
+        send(PlayerService.PLAY, i);
+    }
+    @JavascriptInterface public void toggle() { send(PlayerService.TOGGLE, null); }
+    @JavascriptInterface public void skip(int sec) { send(sec < 0 ? PlayerService.BACK : PlayerService.FWD, null); }
+    @JavascriptInterface public void seekTo(double ms) { send(PlayerService.SEEK, new Intent().putExtra("ms", (long) ms)); }
+    @JavascriptInterface public void setSpeed(double s) { Store.setSpeed(a, (float) s); send(PlayerService.SPEED, null); }
+    @JavascriptInterface public void setPos(String id, double ms) { Store.savePos(a, id, (long) ms, 0); }
+
+    @JavascriptInterface public String state() {
+        PlayerService p = PlayerService.live;
+        if (p != null) return p.state();
+        return "{\"id\":null,\"pos\":0,\"dur\":0,\"playing\":false,\"speed\":" + Store.speed(a) + "}";
+    }
+
+    @JavascriptInterface public String marks() { return Store.marks(a); }
+    @JavascriptInterface public void setDone(String id, boolean on) { Store.setDone(a, id, on); }
+    @JavascriptInterface public void setDoneMany(String ids) { Store.setDoneMany(a, ids); }
+
+    @JavascriptInterface public String reminder() {
+        return "{\"on\":" + Store.remOn(a) + ",\"h\":" + Store.remH(a) + ",\"m\":" + Store.remM(a) + "}";
+    }
+    @JavascriptInterface public void setReminder(boolean on, int h, int m) { Store.setReminder(a, on, h, m); Reminder.schedule(a); }
+
+    @JavascriptInterface public void askNotify() {
+        if (Build.VERSION.SDK_INT >= 33 && a.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+            a.runOnUiThread(() -> a.requestPermissions(new String[] { Manifest.permission.POST_NOTIFICATIONS }, 7));
+    }
+}
