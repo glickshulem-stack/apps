@@ -2,7 +2,7 @@
 // Shiurim come from the public podcast feed (the same one YouTube Music uses).
 // In the APK, audio plays in the app's own player service (keeps going with the screen off);
 // the window.Shiur bridge is in android/shiur/.../Bridge.java.
-const VERSION = '0.5.0';
+const VERSION = '0.6.0';
 const FEED = 'https://anchor.fm/s/10b182c00/podcast/rss';
 const SPEEDS = [1, 1.25, 1.5, 2];
 const DAY = 86400000;
@@ -249,11 +249,28 @@ function epCard(e, pick) {
   </div>`;
 }
 let showPrev = false, prevCount = 6;   // older weeks: hidden until asked for, then a few more each time you scroll down
+// Week progress: Su picked a gold ring that fills, with 4/7 inside; a full week gets a gold ✓. (Other styles kept: pie, pieces, dots.)
+const WEEK_STYLE = 'ring';
+function weekRing(w) {
+  const t = w.eps.length, n = w.eps.filter(isDone).length;
+  if (WEEK_STYLE === 'dots') return `<span class="wk-dots">${w.eps.slice().reverse().map(e => `<i class="${isDone(e) ? 'on' : ''}"></i>`).join('')}</span>`;
+  if (n === t) return '<span class="wk-ring full">✓</span>';
+  if (WEEK_STYLE === 'ring') return `<span class="wk-ring fill" style="--p:${n / t * 360}deg"><b>${n}/${t}</b></span>`;
+  if (WEEK_STYLE === 'pie') return `<span class="wk-ring pie" style="--p:${n / t * 360}deg"></span>`;
+  // pieces: one arc per shiur, oldest first going around from the top
+  const r = 16, gap = t > 1 ? 9 : 0, pt = a => (20 + r * Math.cos(a * Math.PI / 180)).toFixed(2) + ' ' + (20 + r * Math.sin(a * Math.PI / 180)).toFixed(2);
+  const arcs = w.eps.slice().reverse().map((e, i) => {
+    if (t === 1) return `<circle cx="20" cy="20" r="${r}" fill="none" stroke-width="5" class="${isDone(e) ? 'on' : ''}"/>`;
+    const a0 = -90 + i * 360 / t + gap / 2, a1 = -90 + (i + 1) * 360 / t - gap / 2;
+    return `<path d="M${pt(a0)} A${r} ${r} 0 0 1 ${pt(a1)}" class="${isDone(e) ? 'on' : ''}"/>`;
+  }).join('');
+  return `<span class="wk-ring pieces"><svg viewBox="0 0 40 40">${arcs}</svg><b>${n}</b></span>`;
+}
 function weekRow(w, show) {
   const key = w.name + w.eps[0].id, nDone = w.eps.filter(isDone).length, open = openWeeks.has(key);
   return `<div class="week${open ? ' open' : ''}">
     <button class="week-head" data-week="${esc(key)}"><span class="arrow">◂</span><span class="week-name serif">${weekName(w)}</span>
-      <span class="week-info">${weekLabel(w)} · ${nDone} פון ${w.eps.length} פארטיג</span></button>
+      <span class="week-info">${weekLabel(w)} · ${nDone} פון ${w.eps.length} פארטיג</span>${weekRing(w)}</button>
     ${open ? '<div class="week-body">' + show.map(e => epCard(e)).join('') + '</div>' : ''}
   </div>`;
 }
@@ -297,15 +314,16 @@ function renderList() {
   const todo = eps.filter(e => !isDone(e)), done = eps.filter(isDone);
   $('n-todo').textContent = eps.length ? '· ' + todo.length : '';
   $('n-done').textContent = eps.length ? '· ' + done.length : '';
+  $('n-all').textContent = eps.length ? '· ' + eps.length : '';
   [...$('tabs').children].forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
   if (!eps.length) { $('rows').innerHTML = '<div class="empty">מ׳ברענגט די שיעורים…</div>'; return; }
   const pinned = tab === 'todo' ? pins() : [];
-  const keep = e => (tab === 'todo' ? !isDone(e) : isDone(e)) && !pinned.some(p => p.e === e);
+  const keep = e => (tab === 'all' || (tab === 'todo' ? !isDone(e) : isDone(e))) && !pinned.some(p => p.e === e);
   const [week, ...older] = weeksOf(eps);
   let html = pinned.map(p => epCard(p.e, p)).join('');
   // This week, always open.
   const now = week.eps.filter(keep);
-  html += `<div class="week-title"><span class="serif">${weekName(week)}</span><span>${weekLabel(week)} · ${week.eps.filter(isDone).length} פון ${week.eps.length} פארטיג</span></div>`;
+  html += `<div class="week-title"><span class="serif">${weekName(week)}</span><span class="wt-info">${weekLabel(week)} · ${week.eps.filter(isDone).length} פון ${week.eps.length} פארטיג ${weekRing(week)}</span></div>`;
   html += now.length ? now.map(e => epCard(e)).join('') : `<div class="empty small">${tab === 'todo' ? 'די וואך איז אלעס פארטיג ✓' : 'די וואך איז נאך גארנישט פארטיג'}</div>`;
   // Previous weeks, all the way back to the first shiur.
   const prev = older.map(w => [w, w.eps.filter(keep)]).filter(([, show]) => show.length);

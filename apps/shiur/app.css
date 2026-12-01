@@ -221,3 +221,18 @@ body[data-bg] .check:not(.on) { border-color:rgba(243,213,143,.55); }
 .week-name.serif, .week-title .serif, .today-day { letter-spacing:0; }
 .layout > * { min-width:0; }
 .label, #p-label { letter-spacing:0 !important; }
+/* Week progress circle */
+.wk-ring { width:36px; height:36px; flex:none; position:relative; display:inline-grid; place-items:center; border-radius:50%; vertical-align:middle; }
+.wk-ring b { position:relative; font-size:.75rem; color:var(--gold3); font-weight:700; }
+.wk-ring.full { background:linear-gradient(180deg,#f6dc9c,#c9993f); color:#2a1d10; font-size:1.1rem; font-weight:700; }
+.wk-ring.fill { background:conic-gradient(var(--gold) var(--p), rgba(243,213,143,.18) 0); }
+.wk-ring.fill::before { content:''; position:absolute; inset:4px; border-radius:50%; background:#172136; }
+.wk-ring.pie { border:2px solid rgba(243,213,143,.55); background:conic-gradient(var(--gold) var(--p), transparent 0); }
+.wk-ring.pieces svg { position:absolute; inset:0; width:100%; height:100%; }
+.wk-ring.pieces path, .wk-ring.pieces circle { fill:none; stroke:rgba(243,213,143,.22); stroke-width:5; stroke-linecap:round; }
+.wk-ring.pieces .on { stroke:var(--gold); }
+.wk-dots { display:inline-flex; gap:4px; flex:none; }
+.wk-dots i { width:9px; height:9px; border-radius:50%; border:1.5px solid rgba(243,213,143,.6); }
+.wk-dots i.on { background:var(--gold); border-color:var(--gold); }
+.wt-info { display:inline-flex; align-items:center; gap:8px; }
+.tabs button { padding:9px 14px; }
