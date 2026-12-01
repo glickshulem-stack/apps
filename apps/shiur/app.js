@@ -2,7 +2,7 @@
 // Shiurim come from the public podcast feed (the same one YouTube Music uses).
 // In the APK, audio plays in the app's own player service (keeps going with the screen off);
 // the window.Shiur bridge is in android/shiur/.../Bridge.java.
-const VERSION = '0.7.3';
+const VERSION = '0.7.4';
 const FEED = 'https://anchor.fm/s/10b182c00/podcast/rss';
 const SPEEDS = [1, 1.25, 1.5, 2];
 const DAY = 86400000;
@@ -622,7 +622,7 @@ async function startVideo() {
   ytPlayer = new YT.Player('yt', { videoId: id, playerVars: { start: Math.floor(from / 1000), autoplay: 1, playsinline: 1, rel: 0, iv_load_policy: 3, origin: location.origin }, events: {
     onReady: ev => { vidQuiet = Date.now() + 4000; vidSpeed(); ev.target.playVideo(); },
     onPlaybackRateChange: ev => vidRate(ev.data),
-    onStateChange: ev => { if (ev.data === 1) { vidSpeed(); if (!vid.prepped) { vid.prepped = true; vidPrep(); } } poll(); if (ev.data === 0) { S.setDone(e.id, true); refreshMarks(); stopVideo(true); poll(); } },
+    onStateChange: ev => { if (ev.data === 1 || ev.data === 3) vidQuiet = Math.max(vidQuiet, Date.now() + 3000); if (ev.data === 1) { vidSpeed(); setTimeout(vidSpeed, 1000); if (!vid.prepped) { vid.prepped = true; vidPrep(); } } poll(); if (ev.data === 0) { S.setDone(e.id, true); refreshMarks(); stopVideo(true); poll(); } },
     onError: ev => {
       const t = Math.floor(from / 1000); stopVideo(false);
       if (ev.data === 101 || ev.data === 150 || ev.data >= 152) { toast('דער וידעא עפנט זיך אין YouTube'); if (S.openUrl) S.openUrl('https://www.youtube.com/watch?v=' + id + '&t=' + t + 's'); }
@@ -641,6 +641,11 @@ function stopVideo(ended) {
 $('p-vid').onclick = startVideo;
 $('p-novid').onclick = () => stopVideo(false);
 // The video's place is saved every few seconds, so the audio can go on from the same spot.
+// Watchdog: when YouTube starts, buffers or comes back after the screen was off, it may drop to 1x by itself; put our speed back.
+setInterval(() => {
+  if (!vid || !ytPlayer || document.hidden) return;
+  try { const r = ytPlayer.getPlaybackRate(); if (r && r !== speed && Date.now() < vidQuiet) ytPlayer.setPlaybackRate(speed); } catch (e) {}
+}, 700);
 let prepTick = 0;
 setInterval(() => { if (vid && vidPlaying()) { const t = vidTime(); savePos(vid.e.id, t); marks.pos[vid.e.id] = t; if (++prepTick % 5 === 0) vidPrep(); } }, 3000);
 // Screen off (or leaving the app): the audio continues where the video was. Back on: the video continues where the audio got to.
