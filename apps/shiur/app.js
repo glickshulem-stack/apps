@@ -2,7 +2,7 @@
 // Shiurim come from the public podcast feed (the same one YouTube Music uses).
 // In the APK, audio plays in the app's own player service (keeps going with the screen off);
 // the window.Shiur bridge is in android/shiur/.../Bridge.java.
-const VERSION = '0.4.1';
+const VERSION = '0.4.2';
 const FEED = 'https://anchor.fm/s/10b182c00/podcast/rss';
 const SPEEDS = [1, 1.25, 1.5, 2];
 const DAY = 86400000;
@@ -116,12 +116,26 @@ const PARSHA_HE = (() => {
   const m = {}; list.forEach(([keys, he]) => keys.split(' ').forEach(k => { m[k] = he; })); return m;
 })();
 const simple = s => s.toLowerCase().replace(/[^a-z]/g, '');
-// "Vayeishev, Day 3" -> { he: 'וישב', rest: 'Day 3' }. Double parshas ("Vayakhel-Pekudei") become "ויקהל-פקודי".
+// Spelling-proof key: no vowels, no h, no doubled letters ("Behaloscha" = "Behaaloscha").
+const skel = s => simple(s).replace(/[aeiouyh]/g, '').replace(/(.)\1+/g, '$1');
+const PARSHA_SKEL = (() => { const m = {}; Object.keys(PARSHA_HE).forEach(k => { const x = skel(k); if (x.length > 1 && !(x in m)) m[x] = PARSHA_HE[k]; }); return m; })();
+const heName = p => PARSHA_HE[simple(p)] || PARSHA_SKEL[skel(p)] || null;
+const HE_PART = ['', 'א׳', 'ב׳', 'ג׳'];
+// Splits a title into parsha, part and day, whatever the punctuation:
+// "Vayeishev, Day 3" / "Naso I Day 5" / "Naso II, Day 2" / "Vayakhel-Pekudei Day 1".
+function splitTitle(title) {
+  const m = title.match(/^(.*?)[\s,:;.\-–]*\b(Day\s*\d+.*|Shabbos.*|Shabbat.*)$/i);
+  let name = (m ? m[1] : title).trim(), rest = m ? m[2].trim() : '', part = 0;
+  const pm = name.match(/^(.*?)[\s,]+(I{1,3}|1|2|3)$/i);
+  if (pm) { name = pm[1].trim(); part = { i: 1, ii: 2, iii: 3 }[pm[2].toLowerCase()] || +pm[2]; }
+  return { name, part, rest };
+}
+// "Vayeishev, Day 3" -> { he: 'וישב', rest: 'Day 3' }. Double parshas ("Vayakhel-Pekudei") become "ויקהל-פקודי"; "Naso II" becomes "נשא ב׳".
 function hebrewTitle(title) {
-  const i = title.indexOf(','), name = (i < 0 ? title : title.slice(0, i)).trim(), rest = i < 0 ? '' : title.slice(i + 1).trim();
-  const parts = name.split(/\s*[-–]\s*/).map(p => PARSHA_HE[simple(p)]);
-  if (parts.every(Boolean)) return { he: parts.join('-'), rest };
-  return null;
+  const t = splitTitle(title);
+  const parts = t.name.split(/\s*[-–&\/]\s*/).map(heName);
+  if (!parts.length || !parts.every(Boolean)) return null;
+  return { he: parts.join('-') + (t.part ? ' ' + HE_PART[t.part] : ''), rest: t.rest };
 }
 
 const showTitle = e => { const h = hebrewTitle(e.title); return h ? `<span class="he" dir="rtl">${h.he}</span>${h.rest ? ' · ' + esc(h.rest) : ''}` : esc(e.title); };
@@ -189,7 +203,7 @@ function renderPlayer() {
   shown = { id: e.id, label: t.label };
 }
 // Weeks: shiurim of the same parsha in a row form one week (newest first).
-const parsha = e => (e.title.split(',')[0] || e.title).trim();
+const parsha = e => { const t = splitTitle(e.title); return t.name + (t.part ? ' ' + 'I'.repeat(t.part) : ''); };
 function weeksOf(list) {
   const out = [];
   list.forEach(e => { const p = parsha(e), w = out[out.length - 1]; if (w && w.name === p) w.eps.push(e); else out.push({ name: p, eps: [e] }); });
