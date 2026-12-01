@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Chok L'Reb Yoel</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Inter:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Inter:wght@400;500;600;700&family=Frank+Ruhl+Libre:wght@700&display=swap">
 <link rel="stylesheet" href="app.css">
 </head>
 <body data-bg="paint">
@@ -58,7 +58,12 @@
     </div>
   </section>
 </main>
-<div class="scrim" id="scrim"></div>
+<div class="mini" id="mini" hidden>
+  <button class="mini-play gbtn" id="m-play" aria-label="Play or pause">▶</button>
+  <button class="mini-main" id="m-open"><div class="mini-title" id="m-title"></div><div class="bar"><i id="m-bar"></i></div></button>
+  <button class="mini-x" id="m-fwd" aria-label="Forward 15 seconds">↻</button>
+  <button class="mini-x" id="m-close" aria-label="Close">✕</button>
+</div>
 
 <!-- Settings -->
 <div class="sheet-bg" id="settings" hidden>
@@ -67,6 +72,10 @@
     <div class="set-row">
       <div><b>Daily reminder</b><div class="muted">A notification each day to listen</div></div>
       <button class="switch" id="rem-on"><i></i></button>
+    </div>
+    <div class="set-row col">
+      <div><b>Player on the phone</b><div class="muted">Where the player sits</div></div>
+      <div class="seg" id="player-mode"><button data-m="bar">Small bar</button><button data-m="page">Tap to open</button><button data-m="top">On top</button></div>
     </div>
     <div class="set-row" id="rem-time-row">
       <div><b>Reminder time</b></div>

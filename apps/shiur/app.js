@@ -2,7 +2,7 @@
 // Shiurim come from the public podcast feed (the same one YouTube Music uses).
 // In the APK, audio plays in the app's own player service (keeps going with the screen off);
 // the window.Shiur bridge is in android/shiur/.../Bridge.java.
-const VERSION = '0.2.0';
+const VERSION = '0.3.0';
 const FEED = 'https://anchor.fm/s/10b182c00/podcast/rss';
 const SPEEDS = [1, 1.25, 1.5, 2];
 const DAY = 86400000;
@@ -56,6 +56,8 @@ let speed = store.get('shiur-speed', 1);
 let lastCheck = store.get('shiur-checked', 0);
 let dragging = false;
 let tab = 'todo';
+let playerMode = store.get('shiur-player', 'bar');   // phone player: bar | page | top (Settings)
+let miniClosed = false;
 
 // ---- Feed ----
 function parseFeed(xml) {
@@ -85,7 +87,7 @@ window.onFeed = xml => {
   const before = eps.length && eps[0].id;
   eps = list; store.set('shiur-eps', eps);
   lastCheck = Date.now(); store.set('shiur-checked', lastCheck);
-  if (before && before !== eps[0].id) toast('New shiur: ' + eps[0].title);
+  if (before && before !== eps[0].id) toast('New shiur: ' + plainTitle(eps[0]));
   if (!store.get('shiur-started', false)) openStart();
   render();
 };
@@ -95,6 +97,36 @@ window.onFeedError = () => {
 };
 function checkFeed(force) { if (force || Date.now() - lastCheck > 3600000 || !eps.length) S.loadFeed(); }
 
+
+// Parsha names in Hebrew letters (Su: even in the English app). Keys are the English spelling, simplified.
+const PARSHA_HE = (() => {
+  const list = [
+    ['bereishis bereshis bereishit bereshit', 'בראשית'], ['noach noah', 'נח'], ['lechlecha lechlicha lechleche', 'לך לך'], ['vayeira vayera vayeirah', 'וירא'],
+    ['chayeisarah chayeisara chayesarah chayeisorah', 'חיי שרה'], ['toldos toldot toldois', 'תולדות'], ['vayeitzei vayetzei vayeitze vayetze', 'ויצא'], ['vayishlach', 'וישלח'],
+    ['vayeishev vayeshev vayeishiv', 'וישב'], ['mikeitz miketz mikeitz mikets', 'מקץ'], ['vayigash', 'ויגש'], ['vayechi vayichi', 'ויחי'],
+    ['shemos shemot shmos shmot', 'שמות'], ['vaeira vaera vaeirah', 'וארא'], ['bo', 'בא'], ['beshalach beshalach bshalach', 'בשלח'], ['yisro yitro', 'יתרו'],
+    ['mishpatim', 'משפטים'], ['terumah truma teruma', 'תרומה'], ['tetzaveh tetzave titzaveh', 'תצוה'], ['kisisa kitisa kisissa', 'כי תשא'], ['vayakhel', 'ויקהל'], ['pekudei pikudei', 'פקודי'],
+    ['vayikra', 'ויקרא'], ['tzav', 'צו'], ['shemini shmini', 'שמיני'], ['tazria sazria', 'תזריע'], ['metzora metzorah', 'מצורע'], ['achareimos acharei achareimot', 'אחרי מות'],
+    ['kedoshim', 'קדושים'], ['emor', 'אמור'], ['behar', 'בהר'], ['bechukosai bechukotai bechukosay', 'בחוקותי'],
+    ['bamidbar', 'במדבר'], ['naso nasso', 'נשא'], ['behaaloscha behaalotecha behaaloscho', 'בהעלותך'], ['shelach shlach shelachlecha', 'שלח'], ['korach', 'קרח'],
+    ['chukas chukat', 'חקת'], ['balak', 'בלק'], ['pinchas', 'פינחס'], ['matos matot', 'מטות'], ['masei masai', 'מסעי'],
+    ['devarim dvarim', 'דברים'], ['vaeschanan vaetchanan', 'ואתחנן'], ['eikev ekev', 'עקב'], ['reeh re eh', 'ראה'], ['shoftim', 'שופטים'], ['kiseitzei kitetze kiseitze kiseize', 'כי תצא'],
+    ['kisavo kitavo kisovo', 'כי תבוא'], ['nitzavim', 'נצבים'], ['vayeilech vayelech', 'וילך'], ['haazinu', 'האזינו'], ['vezoshabracha vezothabracha', 'וזאת הברכה'],
+  ];
+  const m = {}; list.forEach(([keys, he]) => keys.split(' ').forEach(k => { m[k] = he; })); return m;
+})();
+const simple = s => s.toLowerCase().replace(/[^a-z]/g, '');
+// "Vayeishev, Day 3" -> { he: 'וישב', rest: 'Day 3' }. Double parshas ("Vayakhel-Pekudei") become "ויקהל-פקודי".
+function hebrewTitle(title) {
+  const i = title.indexOf(','), name = (i < 0 ? title : title.slice(0, i)).trim(), rest = i < 0 ? '' : title.slice(i + 1).trim();
+  const parts = name.split(/\s*[-–]\s*/).map(p => PARSHA_HE[simple(p)]);
+  if (parts.every(Boolean)) return { he: parts.join('-'), rest };
+  return null;
+}
+
+const showTitle = e => { const h = hebrewTitle(e.title); return h ? `<span class="he" dir="rtl">${h.he}</span>${h.rest ? ' · ' + esc(h.rest) : ''}` : esc(e.title); };
+const plainTitle = e => { const h = hebrewTitle(e.title); return h ? h.he + (h.rest ? ' · ' + h.rest : '') : e.title; };
+const weekName = w => { const h = hebrewTitle(w.name); return h ? `<span class="he" dir="rtl">${h.he}</span>` : esc(w.name); };
 // ---- Helpers ----
 const byId = id => eps.find(e => e.id === id);
 const isDone = e => !!marks.done[e.id];
@@ -117,22 +149,22 @@ function day(t) {
 const isToday = e => new Date(e.date).toDateString() === new Date().toDateString();
 
 // Today's shiur if it's out and not finished, else the oldest one not finished yet.
-function topPick() {
-  const newest = eps[0]; if (!newest) return null;
-  if (isToday(newest) && !isDone(newest)) return { e: newest, label: "Today's shiur" };
-  const todo = eps.filter(e => !isDone(e));
-  return todo.length ? { e: todo[todo.length - 1], label: 'Next to catch up' } : null;
+function topPick() { return pins()[0] || null; }
+// Pinned on top: today's shiur (until finished), then "Up next" = the oldest one not finished yet.
+function pins() {
+  const out = [], newest = eps[0]; if (!newest) return out;
+  if (isToday(newest) && !isDone(newest)) out.push({ e: newest, label: "Today's shiur" });
+  const todo = eps.filter(e => !isDone(e) && !(out[0] && out[0].e === e));
+  if (todo.length) out.push({ e: todo[todo.length - 1], label: 'Up next · oldest not finished' });
+  return out;
 }
 // What the player shows: what's playing, else today's shiur, else the oldest one not finished yet.
 function pickTop() {
   const cur = st.id && byId(st.id);
   if (cur && (st.playing || st.loading || !isDone(cur))) return { e: cur, label: st.playing || st.loading ? 'Now playing' : 'Paused' };
   if (picked && Date.now() - picked.at < 4000 && byId(picked.id)) return { e: byId(picked.id), label: 'Now playing' };
-  const newest = eps[0]; if (!newest) return null;
-  if (isToday(newest) && !isDone(newest)) return { e: newest, label: "Today's shiur" };
-  const todo = eps.filter(e => !isDone(e));
-  if (todo.length) return { e: todo[todo.length - 1], label: 'Next to catch up' };
-  return { e: newest, label: 'All caught up' };
+  const t = topPick(); if (t) return t;
+  return eps[0] ? { e: eps[0], label: 'All caught up' } : null;
 }
 
 // ---- Render ----
@@ -143,7 +175,7 @@ function renderPlayer() {
   const t = pickTop(); if (!t) return;
   const e = t.e, pos = posOf(e), dur = durOf(e), on = st.id === e.id;
   $('p-label').textContent = t.label;
-  $('p-title').textContent = e.title;
+  $('p-title').innerHTML = showTitle(e);
   $('p-meta').textContent = [e.ep ? 'Ep. ' + e.ep : '', day(e.date), dur ? long(dur) : ''].filter(Boolean).join(' · ');
   if (!dragging) $('p-seek').value = dur ? Math.round(pos / dur * 1000) : 0;
   $('p-pos').textContent = clock(pos); $('p-dur').textContent = dur ? clock(dur) : '';
@@ -180,7 +212,7 @@ function epCard(e, pick) {
   const tag = pick ? `<div class="ep-tag">${pick.label}</div>` : cur ? '<div class="ep-tag">Now playing</div>' : '';
   return `<div class="ep${fin ? ' finished' : ''}${cur ? ' current' : ''}${pick ? ' pick' : ''}" data-id="${esc(e.id)}">
     <button class="ring" data-act="play" style="--p:${Math.round(p * 360)}deg" aria-label="Play"><span>${cur && st.playing ? '❚❚' : '▶'}</span></button>
-    <button class="ep-main" data-act="play">${tag}<div class="ep-title">${esc(e.title)}</div><div class="ep-sub">${sub}</div></button>
+    <button class="ep-main" data-act="play">${tag}<div class="ep-title">${showTitle(e)}</div><div class="ep-sub">${sub}</div></button>
     <button class="check${fin ? ' on' : ''}" data-act="check" aria-label="${fin ? 'Finished' : 'Mark finished'}">${fin ? '✓' : ''}</button>
   </div>`;
 }
@@ -188,7 +220,7 @@ let showPrev = false, prevCount = 6;   // older weeks: hidden until asked for, t
 function weekRow(w, show) {
   const key = w.name + w.eps[0].id, nDone = w.eps.filter(isDone).length, open = openWeeks.has(key);
   return `<div class="week${open ? ' open' : ''}">
-    <button class="week-head" data-week="${esc(key)}"><span class="arrow">▸</span><span class="week-name serif">${esc(w.name)}</span>
+    <button class="week-head" data-week="${esc(key)}"><span class="arrow">▸</span><span class="week-name serif">${weekName(w)}</span>
       <span class="week-info">${weekLabel(w)} · ${nDone} of ${w.eps.length} done</span></button>
     ${open ? '<div class="week-body">' + show.map(e => epCard(e)).join('') + '</div>' : ''}
   </div>`;
@@ -199,13 +231,13 @@ function renderList() {
   $('n-done').textContent = eps.length ? '· ' + done.length : '';
   [...$('tabs').children].forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
   if (!eps.length) { $('rows').innerHTML = '<div class="empty">Getting the shiurim…</div>'; return; }
-  const t = tab === 'todo' ? topPick() : null;
-  const keep = e => (tab === 'todo' ? !isDone(e) : isDone(e)) && !(t && e === t.e);
+  const pinned = tab === 'todo' ? pins() : [];
+  const keep = e => (tab === 'todo' ? !isDone(e) : isDone(e)) && !pinned.some(p => p.e === e);
   const [week, ...older] = weeksOf(eps);
-  let html = t ? epCard(t.e, t) : '';
+  let html = pinned.map(p => epCard(p.e, p)).join('');
   // This week, always open.
   const now = week.eps.filter(keep);
-  html += `<div class="week-title"><span class="serif">${esc(week.name)}</span><span>${weekLabel(week)} · ${week.eps.filter(isDone).length} of ${week.eps.length} done</span></div>`;
+  html += `<div class="week-title"><span class="serif">${weekName(week)}</span><span>${weekLabel(week)} · ${week.eps.filter(isDone).length} of ${week.eps.length} done</span></div>`;
   html += now.length ? now.map(e => epCard(e)).join('') : `<div class="empty small">${tab === 'todo' ? 'Nothing left this week ✓' : 'Nothing finished this week yet'}</div>`;
   // Previous weeks, all the way back to the first shiur.
   const prev = older.map(w => [w, w.eps.filter(keep)]).filter(([, show]) => show.length);
@@ -226,7 +258,7 @@ const moreWatch = new IntersectionObserver(list => {
 $('tabs').onclick = ev => { const b = ev.target.closest('button'); if (b) { tab = b.dataset.tab; renderList(); window.scrollTo({ top: 0 }); } };
 
 // ---- Actions ----
-function playEp(e) { S.play(e.id, e.url, e.title, (e.ep ? 'Ep. ' + e.ep + ' · ' : '') + "Chok L'Reb Yoel"); S.setSpeed(speed); picked = { id: e.id, at: Date.now() }; poll(); }
+function playEp(e) { S.play(e.id, e.url, plainTitle(e), (e.ep ? 'Ep. ' + e.ep + ' · ' : '') + "Chok L'Reb Yoel"); S.setSpeed(speed); picked = { id: e.id, at: Date.now() }; miniClosed = false; if (playerMode === 'page' && phone()) openPlayer(true); poll(); }
 $('p-play').onclick = () => {
   const e = byId(shown && shown.id); if (!e) return;
   if (st.id === e.id) S.toggle(); else playEp(e);
@@ -246,15 +278,33 @@ $('p-seek').onchange = () => {
   setTimeout(poll, 150);
 };
 function savePos(id, ms) { if (S.setPos) S.setPos(id, Math.round(ms)); }
-// Phone: the player sheet opens full size from its handle or title, and closes the same way.
-function openPlayer(on) { $('player').classList.toggle('open', on); }
-$('p-handle').onclick = () => openPlayer(!$('player').classList.contains('open'));
-$('p-title').onclick = () => { if (innerWidth < 860) openPlayer(true); };
+// Phone player: full-size player opens from the small bar, a tapped shiur, or the title; closes from its handle.
+const phone = () => innerWidth < 860;
+function openPlayer(on) { $('player').classList.toggle('open', on); renderMini(); }
+function setMode(m) { playerMode = m; store.set('shiur-player', m); document.body.dataset.player = m; [...$('player-mode').children].forEach(b => b.classList.toggle('on', b.dataset.m === m)); renderMini(); }
+$('player-mode').onclick = ev => { const b = ev.target.closest('button'); if (b) { setMode(b.dataset.m); toast('Player: ' + b.textContent); } };
+$('p-handle').onclick = () => {
+  if ($('player').classList.contains('open')) return openPlayer(false);
+  if (playerMode === 'top') { const slim = !$('player').classList.contains('slim'); $('player').classList.toggle('slim', slim); store.set('shiur-slim', slim); }
+};
+$('p-title').onclick = () => { if (phone() && !$('player').classList.contains('open')) openPlayer(true); };
+function renderMini() {
+  const e = st.id && byId(st.id);
+  $('mini').hidden = !(playerMode === 'bar' && e && !miniClosed && !$('player').classList.contains('open'));
+  if (!e) return;
+  $('m-title').innerHTML = showTitle(e);
+  $('m-play').textContent = st.playing ? '❚❚' : '▶';
+  const d = durOf(e); $('m-bar').style.width = d ? Math.min(100, posOf(e) / d * 100) + '%' : '0';
+}
+$('m-play').onclick = () => { S.toggle(); setTimeout(poll, 150); };
+$('m-fwd').onclick = () => { S.skip(15); setTimeout(poll, 100); };
+$('m-open').onclick = () => openPlayer(true);
+$('m-close').onclick = () => { miniClosed = true; renderMini(); };
 $('p-speedchip').onclick = () => { speed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]; store.set('shiur-speed', speed); S.setSpeed(speed); render(); };
 $('p-done').onclick = () => { const e = byId(shown && shown.id); if (e) setDone(e, !isDone(e)); };
 function setDone(e, on) {
   S.setDone(e.id, on); refreshMarks();
-  if (on) toast('✓ ' + e.title + ' finished');
+  if (on) toast('✓ ' + plainTitle(e) + ' finished');
   render();
 }
 $('rows').onclick = ev => {
@@ -264,7 +314,8 @@ $('rows').onclick = ev => {
   const b = ev.target.closest('[data-act]'); if (!b) return;
   const e = byId(b.closest('.ep').dataset.id); if (!e) return;
   if (b.dataset.act === 'check') setDone(e, !isDone(e));
-  else { if (st.id === e.id) S.toggle(); else playEp(e); setTimeout(poll, 150); }
+  else if (st.id === e.id) { if (playerMode === 'page' && phone() && b.classList.contains('ep-main')) openPlayer(true); else S.toggle(); setTimeout(poll, 150); }
+  else { playEp(e); setTimeout(poll, 150); }
 };
 
 // ---- Where are you up to ----
@@ -272,7 +323,7 @@ function openStart() {
   const eightWeeks = Date.now() - 56 * DAY;
   let sug = eps.length - 1; eps.forEach((e, i) => { if (e.date >= eightWeeks) sug = i; });
   $('start-rows').innerHTML = eps.map((e, i) => `<div class="row${i === sug ? ' suggest' : ''}" data-i="${i}">
-    <div class="row-main"><div class="row-title">${esc(e.title)}</div><div class="row-sub">${day(e.date)}${e.ep ? ' · Ep. ' + e.ep : ''}</div></div>
+    <div class="row-main"><div class="row-title">${showTitle(e)}</div><div class="row-sub">${day(e.date)}${e.ep ? ' · Ep. ' + e.ep : ''}</div></div>
     <span class="pick">${i === sug ? 'About 8 weeks ago · ' : ''}Start here ›</span></div>`).join('');
   $('start').hidden = false;
   const s = $('start-rows').querySelector('.suggest'); if (s) setTimeout(() => s.scrollIntoView({ block: 'center' }), 50);
@@ -280,7 +331,7 @@ function openStart() {
 $('start-rows').onclick = ev => {
   const r = ev.target.closest('.row'); if (!r) return;
   const i = +r.dataset.i, e = eps[i], older = eps.slice(i + 1);
-  ask(`Start from <b>${esc(e.title)}</b> (${day(e.date)})?<br><br>${older.length} older shiurim will get a checkmark.`, () => {
+  ask(`Start from <b>${showTitle(e)}</b> (${day(e.date)})?<br><br>${older.length} older shiurim will get a checkmark.`, () => {
     S.setDoneMany(JSON.stringify(older.map(x => x.id)));
     store.set('shiur-started', true); $('start').hidden = true; refreshMarks(); shown = null; render();
     toast('Ready. ' + eps.filter(x => !isDone(x)).length + ' shiurim to catch up');
@@ -341,7 +392,7 @@ function poll() {
   lastErr = st.error || '';
   const sig = st.id + st.playing + Object.keys(marks.done).length;
   if (st.id && st.dur) marks.dur[st.id] = st.dur;
-  renderPlayer();
+  renderPlayer(); renderMini();
   // The list only needs a rebuild when something visible in it changed.
   if (sig !== lastSig || (st.playing && Date.now() % 10000 < 500)) { refreshMarks(); renderList(); lastSig = sig; }
 }
@@ -349,5 +400,6 @@ setInterval(() => { if (!document.hidden) poll(); }, 500);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { refreshMarks(); poll(); renderList(); checkFeed(false); } });
 
 // ---- Start ----
+setMode(playerMode); $('player').classList.toggle('slim', !!store.get('shiur-slim', false));
 $('ver').textContent = 'v' + VERSION.replace(/\.0$/, '');
 refreshMarks(); render(); checkFeed(true);
