@@ -2,7 +2,7 @@
 // Shiurim come from the public podcast feed (the same one YouTube Music uses).
 // In the APK, audio plays in the app's own player service (keeps going with the screen off);
 // the window.Shiur bridge is in android/shiur/.../Bridge.java.
-const VERSION = '0.1.0';
+const VERSION = '0.2.0';
 const FEED = 'https://anchor.fm/s/10b182c00/podcast/rss';
 const SPEEDS = [1, 1.25, 1.5, 2];
 const DAY = 86400000;
@@ -55,6 +55,7 @@ let picked = null;                           // just tapped, while the player st
 let speed = store.get('shiur-speed', 1);
 let lastCheck = store.get('shiur-checked', 0);
 let dragging = false;
+let tab = 'todo';
 
 // ---- Feed ----
 function parseFeed(xml) {
@@ -89,7 +90,7 @@ window.onFeed = xml => {
   render();
 };
 window.onFeedError = () => {
-  if (!eps.length) { $('p-label').textContent = 'No connection'; $('p-title').textContent = "Couldn't get the shiurim"; $('p-meta').textContent = 'Check the internet, then tap ⚙ › Check now.'; }
+  if (!eps.length) { $('rows').innerHTML = '<div class="empty">Check the internet, then tap ⚙ › Check now.</div>'; $('p-label').textContent = 'No connection'; $('p-title').textContent = "Couldn't get the shiurim"; $('p-meta').textContent = 'Check the internet, then tap ⚙ › Check now.'; }
   else toast("Couldn't check for new shiurim. Showing the saved list.");
 };
 function checkFeed(force) { if (force || Date.now() - lastCheck > 3600000 || !eps.length) S.loadFeed(); }
@@ -115,7 +116,14 @@ function day(t) {
 }
 const isToday = e => new Date(e.date).toDateString() === new Date().toDateString();
 
-// What the top card shows: what's playing, else today's shiur, else the oldest one not finished yet.
+// Today's shiur if it's out and not finished, else the oldest one not finished yet.
+function topPick() {
+  const newest = eps[0]; if (!newest) return null;
+  if (isToday(newest) && !isDone(newest)) return { e: newest, label: "Today's shiur" };
+  const todo = eps.filter(e => !isDone(e));
+  return todo.length ? { e: todo[todo.length - 1], label: 'Next to catch up' } : null;
+}
+// What the player shows: what's playing, else today's shiur, else the oldest one not finished yet.
 function pickTop() {
   const cur = st.id && byId(st.id);
   if (cur && (st.playing || st.loading || !isDone(cur))) return { e: cur, label: st.playing || st.loading ? 'Now playing' : 'Paused' };
@@ -148,23 +156,36 @@ function renderPlayer() {
   $('p-done').textContent = done ? '✓ Finished · tap to undo' : '✓ Mark as finished';
   $('p-done').classList.toggle('done', done);
   [...$('speeds').children].forEach(b => b.classList.toggle('on', +b.dataset.s === speed));
+  $('p-speedchip').textContent = speed + 'x';
   shown = { id: e.id, label: t.label };
 }
 function renderList() {
-  const todo = eps.filter(e => !isDone(e)).length;
-  $('count').textContent = eps.length ? (todo ? todo + ' to go' : 'All caught up ✓') : '';
+  const todo = eps.filter(e => !isDone(e)), done = eps.filter(isDone);
+  $('n-todo').textContent = eps.length ? '· ' + todo.length : '';
+  $('n-done').textContent = eps.length ? '· ' + done.length : '';
+  [...$('tabs').children].forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
   if (!eps.length) { $('rows').innerHTML = '<div class="empty">Getting the shiurim…</div>'; return; }
-  $('rows').innerHTML = eps.map(e => {
-    const done = isDone(e), pos = posOf(e), dur = durOf(e), cur = st.id === e.id;
-    let sub = [day(e.date), e.ep ? 'Ep. ' + e.ep : '', dur ? long(dur) : ''].filter(Boolean).join(' · ');
-    if (!done && pos > 30000 && dur) sub += ` · <span class="left">${long(dur - pos)} left</span>`;
-    const bar = !done && pos > 30000 && dur ? `<div class="bar"><i style="width:${Math.min(100, pos / dur * 100)}%"></i></div>` : '';
-    return `<div class="row${done ? ' finished' : ''}${cur ? ' current' : ''}" data-id="${esc(e.id)}">
-      <button class="check${done ? ' on' : ''}" data-act="check" aria-label="${done ? 'Finished' : 'Not finished'}">${done ? '✓' : ''}</button>
-      <button class="row-main" data-act="play"><div class="row-title">${esc(e.title)}${cur && st.playing ? '<span class="eq">▶ playing</span>' : ''}</div><div class="row-sub">${sub}</div>${bar}</button>
+  let list = tab === 'todo' ? todo : done, pick = null;
+  if (tab === 'todo') {
+    // Today's shiur (or the next one to catch up) is pinned on top with a gold frame.
+    const t = topPick();
+    if (t && !isDone(t.e)) { pick = t; list = [t.e].concat(list.filter(e => e !== t.e)); }
+  }
+  if (!list.length) { $('rows').innerHTML = `<div class="empty">${tab === 'todo' ? 'All caught up ✓' : 'Nothing finished yet'}</div>`; return; }
+  $('rows').innerHTML = list.map(e => {
+    const fin = isDone(e), pos = posOf(e), dur = durOf(e), cur = st.id === e.id;
+    const p = !fin && dur ? Math.min(1, pos / dur) : fin ? 1 : 0;
+    let sub = [day(e.date), e.ep ? 'Ep. ' + e.ep : ''].filter(Boolean).join(' · ');
+    sub += !fin && pos > 30000 && dur ? ` · <span class="left">${long(dur - pos)} left</span>` : dur ? ' · ' + long(dur) : '';
+    const tag = pick && pick.e === e ? `<div class="ep-tag">${pick.label}</div>` : cur ? '<div class="ep-tag">Now playing</div>' : '';
+    return `<div class="ep${fin ? ' finished' : ''}${cur ? ' current' : ''}${pick && pick.e === e ? ' pick' : ''}" data-id="${esc(e.id)}">
+      <button class="ring" data-act="play" style="--p:${Math.round(p * 360)}deg" aria-label="Play"><span>${cur && st.playing ? '❚❚' : '▶'}</span></button>
+      <button class="ep-main" data-act="play">${tag}<div class="ep-title">${esc(e.title)}</div><div class="ep-sub">${sub}</div></button>
+      <button class="check${fin ? ' on' : ''}" data-act="check" aria-label="${fin ? 'Finished' : 'Mark finished'}">${fin ? '✓' : ''}</button>
     </div>`;
   }).join('');
 }
+$('tabs').onclick = ev => { const b = ev.target.closest('button'); if (b) { tab = b.dataset.tab; renderList(); window.scrollTo({ top: 0 }); } };
 
 // ---- Actions ----
 function playEp(e) { S.play(e.id, e.url, e.title, (e.ep ? 'Ep. ' + e.ep + ' · ' : '') + "Chok L'Reb Yoel"); S.setSpeed(speed); picked = { id: e.id, at: Date.now() }; poll(); }
@@ -187,6 +208,11 @@ $('p-seek').onchange = () => {
   setTimeout(poll, 150);
 };
 function savePos(id, ms) { if (S.setPos) S.setPos(id, Math.round(ms)); }
+// Phone: the player sheet opens full size from its handle or title, and closes the same way.
+function openPlayer(on) { $('player').classList.toggle('open', on); }
+$('p-handle').onclick = () => openPlayer(!$('player').classList.contains('open'));
+$('p-title').onclick = () => { if (innerWidth < 860) openPlayer(true); };
+$('p-speedchip').onclick = () => { speed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]; store.set('shiur-speed', speed); S.setSpeed(speed); render(); };
 $('p-done').onclick = () => { const e = byId(shown && shown.id); if (e) setDone(e, !isDone(e)); };
 function setDone(e, on) {
   S.setDone(e.id, on); refreshMarks();
@@ -197,7 +223,7 @@ $('rows').onclick = ev => {
   const b = ev.target.closest('[data-act]'); if (!b) return;
   const e = byId(b.closest('.row').dataset.id); if (!e) return;
   if (b.dataset.act === 'check') setDone(e, !isDone(e));
-  else { if (st.id === e.id) S.toggle(); else playEp(e); window.scrollTo({ top: 0, behavior: 'smooth' }); }
+  else { if (st.id === e.id) S.toggle(); else playEp(e); setTimeout(poll, 150); }
 };
 
 // ---- Where are you up to ----
@@ -249,6 +275,7 @@ $('refresh').onclick = () => { toast('Checking for new shiurim…'); checkFeed(t
 
 // Android Back button: close an open box first (returns true if it did).
 window.closeTop = () => {
+  if ($('player').classList.contains('open')) { openPlayer(false); return true; }
   const open = [...document.querySelectorAll('.sheet-bg')].reverse().find(b => !b.hidden);
   if (!open) return false;
   open.hidden = true; if (open.id !== 'ask') store.set('shiur-started', true);

@@ -14,7 +14,7 @@
 
 **Files:** web screens `apps/shiur/` (VERSION in app.js) + APK `android/shiur/` (com.glickshulem.shiur; bridge `window.Shiur` in Bridge.java; PlayerService, Reminder, Store).
 
-**Status:** 0.1.0 built, in App Vault Studio, waiting for Su to test.
+**Status:** 0.2.0 new look (Su picked option 3 'Simple list + player'): tabs To listen / Finished, card rows with progress ring + check, today's (or next) pinned with gold frame; phone = player sheet at the bottom that opens full size; tablet = list left, big player with logo right. 0.1.0 Su disliked the look.
 
 **To-do (one at a time):**
 - Languages: Yiddish next, then Hebrew. Inside text AND the home-screen name switch; logo stays the same.

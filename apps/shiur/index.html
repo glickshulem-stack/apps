@@ -24,10 +24,25 @@
 </header>
 
 <main class="layout">
-  <section class="card player" id="player">
-    <div class="label" id="p-label">Loading…</div>
-    <h2 class="serif title" id="p-title">Getting the shiurim</h2>
-    <div class="meta" id="p-meta"></div>
+  <section class="list">
+    <div class="tabs" id="tabs">
+      <button data-tab="todo" class="on">To listen <span id="n-todo"></span></button>
+      <button data-tab="done">Finished <span id="n-done"></span></button>
+    </div>
+    <div id="rows"></div>
+  </section>
+
+  <section class="player" id="player">
+    <button class="handle" id="p-handle" aria-label="Open player"><i></i></button>
+    <img src="logo.png" alt="" class="art" id="p-art">
+    <div class="p-head">
+      <div class="p-text">
+        <div class="label" id="p-label">Loading…</div>
+        <h2 class="serif title" id="p-title">Getting the shiurim</h2>
+        <div class="meta" id="p-meta"></div>
+      </div>
+      <button class="speed-chip" id="p-speedchip">1x</button>
+    </div>
     <input type="range" id="p-seek" min="0" max="1000" value="0" aria-label="Position">
     <div class="times"><span id="p-pos">0:00</span><span id="p-left"></span><span id="p-dur">0:00</span></div>
     <div class="controls">
@@ -35,20 +50,15 @@
       <button class="play" id="p-play" aria-label="Play">▶</button>
       <button class="round" id="p-fwd" aria-label="Forward 15 seconds"><span class="skip">↻</span><small>15</small></button>
     </div>
-    <div class="speeds" id="speeds">
-      <button data-s="1">1x</button><button data-s="1.25">1.25x</button><button data-s="1.5">1.5x</button><button data-s="2">2x</button>
+    <div class="extra">
+      <div class="speeds" id="speeds">
+        <button data-s="1">1x</button><button data-s="1.25">1.25x</button><button data-s="1.5">1.5x</button><button data-s="2">2x</button>
+      </div>
+      <button class="finish" id="p-done">✓ Mark as finished</button>
     </div>
-    <button class="finish" id="p-done">✓ Mark as finished</button>
-  </section>
-
-  <section class="card list">
-    <div class="list-head">
-      <h3 class="serif">Catch up</h3>
-      <span class="count" id="count"></span>
-    </div>
-    <div id="rows"></div>
   </section>
 </main>
+<div class="scrim" id="scrim"></div>
 
 <!-- Settings -->
 <div class="sheet-bg" id="settings" hidden>
