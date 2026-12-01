@@ -2,7 +2,7 @@
 // Shiurim come from the public podcast feed (the same one YouTube Music uses).
 // In the APK, audio plays in the app's own player service (keeps going with the screen off);
 // the window.Shiur bridge is in android/shiur/.../Bridge.java.
-const VERSION = '0.4.3';
+const VERSION = '0.4.4';
 const FEED = 'https://anchor.fm/s/10b182c00/podcast/rss';
 const SPEEDS = [1, 1.25, 1.5, 2];
 const DAY = 86400000;
@@ -128,25 +128,36 @@ function splitTitle(title) {
   const c = title.indexOf(',');
   if (c >= 0) { name = title.slice(0, c); rest = title.slice(c + 1); }
   else { const m = title.match(/^(.*?)\s+((?:Day|Leil|Erev|Motzei|Shabbos|Shabbat)\b.*)$/i); if (m) { name = m[1]; rest = m[2]; } }
-  name = name.trim(); rest = rest.trim(); let part = 0;
+  name = name.replace(/[\s\-–—|:.]+$/, '').trim(); rest = rest.trim(); let part = 0;
   const pm = name.match(/^(.*?)[\s,]+(I{1,3}|1|2|3)$/i);
   if (pm) { name = pm[1].trim(); part = { i: 1, ii: 2, iii: 3 }[pm[2].toLowerCase()] || +pm[2]; }
   return { name, part, rest };
 }
-// Hebrew words written in English letters go back to Hebrew ("Leil Shishi" -> "ליל שישי"). "Day 3" stays English.
+// Everything in Hebrew letters (Su: no English): "Leil Shishi" -> "ליל שישי", "Day 3" -> "יום ג׳".
 const HE_WORDS = [[/\bleil\s+shishi\b/i, 'ליל שישי'], [/\bleil\s+shabb?(?:os|at)\b/i, 'ליל שבת'], [/\berev\s+shabb?(?:os|at)\b/i, 'ערב שבת'],
   [/\bmotzei\s+shabb?(?:os|at)\b/i, 'מוצאי שבת'], [/\bshabb?(?:os|at)(?:\s+kodesh)?\b/i, 'שבת'], [/\bleil\b/i, 'ליל'], [/\bshishi\b/i, 'שישי']];
-const heRest = r => HE_WORDS.reduce((t, [re, he]) => t.replace(re, he), r);
+const HE_DAY = ['', 'א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ז׳'];
+const heRest = r => HE_WORDS.reduce((t, [re, he]) => t.replace(re, he), r).replace(/\bDay\s*(\d)\b/gi, (m, n) => 'יום ' + (HE_DAY[n] || n));
+// Special shiurim (not a regular day). Known titles in Hebrew letters; they stay inside the week they came out in.
+const SPECIAL_HE = [[/tu\s*b'?i?\s*sh?vat/i, 'ט״ו בשבט פארברענגען'], [/parsh[ao][st]\s+ha\s*-?\s*m[ao]nn?\b/i, 'פרשת המן'],
+  [/va'?ani\s+niggun/i, 'ניגון ואני'], [/gratitude/i, 'הכרת הטוב דורך חק לישראל']];
+const specialHe = t => { const x = SPECIAL_HE.find(([re]) => re.test(t)); return x ? x[1] : null; };
 // "Vayeishev, Day 3" -> { he: 'וישב', rest: 'Day 3' }. Double parshas ("Vayakhel-Pekudei") become "ויקהל-פקודי"; "Naso II" becomes "נשא ב׳".
-function hebrewTitle(title) {
+function hebrewTitle(title, full) {
   const t = splitTitle(title);
-  const parts = t.name.split(/\s*[-–&\/]\s*/).map(heName);
-  if (!parts.length || !parts.every(Boolean)) return null;
-  return { he: parts.join('-') + (t.part ? ' ' + HE_PART[t.part] : ''), rest: heRest(t.rest) };
+  let parts = t.name.split(/\s*[-–—&\/]\s*/).filter(Boolean).map(heName);
+  if (!parts.length || !parts.every(Boolean)) {
+    // "Vayishlach – something else": the parsha is the part before the dash
+    const first = heName(t.name.split(/\s+[-–—|]\s+/)[0]); if (!first) return null; parts = [first];
+  }
+  let rest = t.rest;
+  if (!/\bday\s*\d|leil|shabb|erev|motzei/i.test(rest)) { const d = (full || title).match(/\bDay\s*(\d)\b/i); rest = d ? 'Day ' + d[1] : ''; }
+  return { he: parts.join('-') + (t.part ? ' ' + HE_PART[t.part] : ''), rest: heRest(rest) };
 }
 
-const showTitle = e => { const h = hebrewTitle(e.title); return h ? `<span class="he" dir="rtl">${h.he}</span>${h.rest ? ' · ' + esc(h.rest) : ''}` : esc(e.title); };
-const plainTitle = e => { const h = hebrewTitle(e.title); return h ? h.he + (h.rest ? ' · ' + h.rest : '') : e.title; };
+const showTitle = e => { const h = hebrewTitle(e.title, e.full), sp = !h && specialHe(e.full || e.title);
+  return h ? `<span class="he" dir="rtl">${h.he}${h.rest ? ' · ' + esc(h.rest) : ''}</span>` : sp ? `<span class="he" dir="rtl">${sp}</span>` : esc(e.title); };
+const plainTitle = e => { const h = hebrewTitle(e.title, e.full); return h ? h.he + (h.rest ? ' · ' + h.rest : '') : specialHe(e.full || e.title) || e.title; };
 const weekName = w => /[\u0590-\u05ff]/.test(w.name) ? `<span class="he" dir="rtl">${esc(w.name)}</span>` : esc(w.name);
 // ---- Helpers ----
 const byId = id => eps.find(e => e.id === id);
@@ -211,10 +222,12 @@ function renderPlayer() {
 }
 // Weeks: shiurim of the same parsha in a row form one week (newest first).
 // Same Hebrew name = same week, however the English is spelled ("Re'eh" / "Reeh").
-const parsha = e => { const t = splitTitle(e.title), h = hebrewTitle(e.title); return h ? h.he : t.name + (t.part ? ' ' + 'I'.repeat(t.part) : ''); };
+const parsha = e => { const t = splitTitle(e.title), h = hebrewTitle(e.title, e.full); return h ? h.he : t.name + (t.part ? ' ' + 'I'.repeat(t.part) : ''); };
 function weeksOf(list) {
   const out = [];
-  list.forEach(e => { const p = parsha(e), w = out[out.length - 1]; if (w && w.name === p) w.eps.push(e); else out.push({ name: p, eps: [e] }); });
+  // A special shiur (no parsha in its title) stays in the week it came out in.
+  list.forEach(e => { const p = parsha(e), w = out[out.length - 1], he = /[\u0590-\u05ff]/.test(p);
+    if (w && (w.name === p || !he)) w.eps.push(e); else out.push({ name: p, eps: [e] }); });
   return out;
 }
 function weekLabel(w) {
@@ -256,7 +269,7 @@ function renderToday() {
   const now = new Date(), wd = now.getDay();
   const dayName = now.toLocaleDateString('en-US', { weekday: 'long' });
   const w = eps.length ? weeksOf(eps)[0] : null, h = w && /[\u0590-\u05ff]/.test(w.name) ? { he: w.name } : null;
-  const dayNo = wd === 6 ? 'Shabbos' : 'Day ' + (wd + 1);
+  const dayNo = wd === 6 ? 'שבת קודש' : 'יום ' + HE_DAY[wd + 1];
   let heb = ''; try {
     const parts = new Intl.DateTimeFormat('en-u-ca-hebrew', { day: 'numeric', month: 'numeric', year: 'numeric' }).formatToParts(now);
     const get = t => +((parts.find(p => p.type === t) || {}).value || 0);
