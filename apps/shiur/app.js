@@ -2,7 +2,7 @@
 // Shiurim come from the public podcast feed (the same one YouTube Music uses).
 // In the APK, audio plays in the app's own player service (keeps going with the screen off);
 // the window.Shiur bridge is in android/shiur/.../Bridge.java.
-const VERSION = '0.6.0';
+const VERSION = '0.6.1';
 const FEED = 'https://anchor.fm/s/10b182c00/podcast/rss';
 const SPEEDS = [1, 1.25, 1.5, 2];
 const DAY = 86400000;
@@ -233,7 +233,7 @@ function weeksOf(list) {
 function weekLabel(w) {
   const sun = d => { const x = new Date(d); x.setHours(0, 0, 0, 0); x.setDate(x.getDate() - x.getDay()); return x; };
   const n = Math.round((sun(Date.now()) - sun(w.eps[0].date)) / (7 * DAY));
-  return n <= 0 ? 'די וואך' : n === 1 ? 'פארגאנגענע וואך' : 'פאר ' + n + ' וואכן';
+  return n <= 0 ? 'די וואך' : n === 1 ? 'פארגאנגענע וואך' : n + ' וואכן צוריק';
 }
 let openWeeks = new Set(store.get('shiur-open', []));
 function epCard(e, pick) {
@@ -409,7 +409,7 @@ function openStart() {
   let sug = eps.length - 1; eps.forEach((e, i) => { if (e.date >= eightWeeks) sug = i; });
   $('start-rows').innerHTML = eps.map((e, i) => `<div class="row${i === sug ? ' suggest' : ''}" data-i="${i}">
     <div class="row-main"><div class="row-title">${showTitle(e)}</div><div class="row-sub">${day(e.date)}${e.ep ? ' · שיעור ' + e.ep : ''}</div></div>
-    <span class="pick">${i === sug ? 'בערך פאר 8 וואכן · ' : ''}אנהייבן דא ‹</span></div>`).join('');
+    <span class="pick">${i === sug ? 'בערך 8 וואכן צוריק · ' : ''}אנהייבן דא ‹</span></div>`).join('');
   $('start').hidden = false;
   const s = $('start-rows').querySelector('.suggest'); if (s) setTimeout(() => s.scrollIntoView({ block: 'center' }), 50);
 }
