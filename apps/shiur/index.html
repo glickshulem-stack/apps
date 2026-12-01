@@ -24,7 +24,11 @@
 </header>
 
 <main class="layout">
-  <section class="list">
+  <aside class="weeks" id="weeks">
+    <div class="wk-list" id="wk-list"></div>
+    <div class="wk-foot"><button class="icon-btn" id="gear2" aria-label="איינשטעלונגען">⚙</button><span class="ver" id="ver2"></span></div>
+  </aside>
+  <section class="list" id="list">
     <div class="today" id="today"></div>
     <div class="tabs" id="tabs">
       <button data-tab="todo" class="on">צו הערן <span id="n-todo"></span></button>
@@ -54,6 +58,8 @@
       <button class="round" id="p-fwd" aria-label="פאראויס 15 סעקונדעס"><span class="skip">↻</span><small>15</small></button>
     </div>
     <div class="extra">
+      <button class="speed-btn" id="p-speedbtn">▾ 1x</button>
+      <div class="speed-pop" id="speed-pop" hidden></div>
       <button class="ghost vid-btn" id="p-vid" hidden>🎬 וידעא</button>
       <button class="ghost vid-btn" id="p-novid" hidden>🎧 נאר הערן</button>
       <div class="speeds" id="speeds">
@@ -61,6 +67,7 @@
       </div>
     </div>
   </section>
+  <img src="logo.png" alt="" class="big-logo">
 </main>
 <div class="mini" id="mini" hidden>
   <button class="mini-play gbtn" id="m-play" aria-label="שפילן אדער אפשטעלן">▶</button>

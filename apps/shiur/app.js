@@ -2,9 +2,10 @@
 // Shiurim come from the public podcast feed (the same one YouTube Music uses).
 // In the APK, audio plays in the app's own player service (keeps going with the screen off);
 // the window.Shiur bridge is in android/shiur/.../Bridge.java.
-const VERSION = '0.7.8';
+const VERSION = '0.8.0';
 const FEED = 'https://anchor.fm/s/10b182c00/podcast/rss';
 const SPEEDS = [1, 1.25, 1.5, 2];
+const SPEED_LIST = [0.75, 1, 1.25, 1.5, 1.75, 2];   // tablet: speed button opens this list
 const DAY = 86400000;
 
 const $ = id => document.getElementById(id);
@@ -225,7 +226,8 @@ function renderPlayer() {
   play.setAttribute('aria-label', on && playing ? 'Pause' : 'Play');
   if (v) $('p-video').classList.toggle('paused', !playing);
   [...$('speeds').children].forEach(b => b.classList.toggle('on', +b.dataset.s === speed));
-  $('p-speedchip').textContent = speed + 'x';
+  $('p-speedchip').textContent = speed + 'x'; $('p-speedbtn').textContent = '▾ ' + speed + 'x';
+  if (!phone()) $('p-meta').textContent = e.ep ? 'שיעור ' + e.ep : '';
   shown = { id: e.id, label: t.label };
   checkVideo(e);
 }
@@ -319,6 +321,7 @@ function renderToday() {
     <div class="today-date">${heb ? `<span dir="rtl">${heb}</span> · ` : ''}${now.getDate()} ${YI_MONTHS[now.getMonth()]} ${now.getFullYear()}</div>`;
 }
 function renderList() {
+  if (!phone()) return renderLib();
   renderToday();
   const todo = eps.filter(e => !isDone(e)), done = eps.filter(isDone);
   $('n-todo').textContent = eps.length ? '· ' + todo.length : '';
@@ -347,15 +350,69 @@ function renderList() {
   $('rows').innerHTML = html;
   const more = $('more'); if (more) moreWatch.observe(more);
 }
+// ---- Tablet: "Library" (Su picked 2026-12-01): weeks on the side, the chosen week's days in the middle ----
+let selWeek = null;
+const wkKey = w => w.name + '|' + w.eps[w.eps.length - 1].id;
+// "כ׳–כ״ה כסלו" (one month) or "כ״ט חשון–ד׳ כסלו"
+function weekRange(w) {
+  const a = heDate(new Date(w.eps[w.eps.length - 1].date), false), b = heDate(new Date(w.eps[0].date), false);
+  if (a === b) return a;
+  const [ad, ...am] = a.split(' '), [bd, ...bm] = b.split(' ');
+  return am.join(' ') === bm.join(' ') ? ad + '–' + bd + ' ' + bm.join(' ') : a + '–' + b;
+}
+// The day's letter: "יום ב׳" -> ב, "ליל שישי" -> ו
+function dayLetter(e) {
+  const h = hebrewTitle(e.title, e.full), r = h ? h.rest : '';
+  const m = r.match(/יום\s+([א-ז])/); if (m) return m[1];
+  if (/שישי/.test(r)) return 'ו'; if (/שבת/.test(r)) return 'ז';
+  return '★';
+}
+function libRow(e) {
+  const fin = isDone(e), pos = posOf(e), dur = durOf(e), cur = vid ? vid.e.id === e.id : st.id === e.id;
+  const h = hebrewTitle(e.title, e.full), wd = YI_DAYS[new Date(e.date).getDay()];
+  const title = h && h.rest ? `<span class="he" dir="rtl">${esc(h.rest)}</span> · ${wd}` : showTitle(e);
+  let sub = [e.ep ? 'שיעור ' + e.ep : '', dur ? long(dur) : ''].filter(Boolean).join(' · ');
+  if (!fin && dur && (pos > 30000 || cur)) sub += ` · <b class="left">נאך ${long(dur - pos)}</b>`;
+  const p = !fin && dur ? Math.min(100, pos / dur * 100) : 0;
+  return `<div class="ep lib${fin ? ' finished' : ''}${cur ? ' current' : ''}" data-id="${esc(e.id)}">
+    <button class="num" data-act="play" aria-label="שפילן">${dayLetter(e)}</button>
+    <button class="ep-main" data-act="play"><div class="ep-title">${title}</div><div class="ep-sub">${sub}</div></button>
+    ${isToday(e) ? '<span class="today-tag">היינט</span>' : ''}
+    <button class="check${fin ? ' on' : ''}" data-act="check" aria-label="${fin ? 'פארטיג' : 'צייכענען פארטיג'}">${fin ? '✓' : ''}</button>
+    ${p > 0 ? `<i class="pline" style="width:${p}%"></i>` : ''}
+  </div>`;
+}
+function renderLib() {
+  if (!eps.length) { $('rows').innerHTML = '<div class="empty">מ׳ברענגט די שיעורים…</div>'; $('wk-list').innerHTML = ''; return; }
+  const weeks = weeksOf(eps), w = weeks.find(x => wkKey(x) === selWeek) || weeks[0];
+  const list = $('wk-list'), keep = list.scrollTop;
+  list.innerHTML = weeks.map(x => `<button class="wk-row${x === w ? ' on' : ''}" data-wk="${esc(wkKey(x))}">${weekRing(x)}<span class="wk-t"><span class="wk-n serif">${weekName(x)}</span><span class="wk-d">${weekRange(x)}</span></span></button>`).join('');
+  list.scrollTop = keep;
+  const now = new Date(), wd = now.getDay(), dayNo = wd === 6 ? 'שבת קודש' : 'יום ' + HE_DAY[wd + 1];
+  const nDone = w.eps.filter(isDone).length, first = w === weeks[0];
+  let heb = ''; try { heb = heDate(now, true); } catch (e) {}
+  const html = `<div class="lib-title">
+      <div class="lt-day serif">${YI_DAYS[wd]}</div>
+      <div class="lt-week"><span class="serif">פרשת ${weekName(w)}</span> · ${first ? dayNo : weekLabel(w)}</div>
+      <div class="lt-date">${heb ? `<span dir="rtl">${heb}</span> · ` : ''}${now.getDate()} ${YI_MONTHS[now.getMonth()]} ${now.getFullYear()} · ${nDone} פון ${w.eps.length} פארטיג</div>
+    </div>` + w.eps.map(libRow).join('');
+  $('rows').innerHTML = html;
+}
+$('wk-list').onclick = ev => { const b = ev.target.closest('[data-wk]'); if (!b) return; selWeek = b.dataset.wk; renderLib(); $('list').scrollTop = 0; };
 const moreWatch = new IntersectionObserver(list => {
   if (list.some(x => x.isIntersecting)) { moreWatch.disconnect(); prevCount += 6; renderList(); }
 }, { rootMargin: '300px' });
 $('tabs').onclick = ev => { const b = ev.target.closest('button'); if (b) { tab = b.dataset.tab; renderList(); window.scrollTo({ top: 0 }); } };
 
 // ---- Actions ----
-function playEp(e) {
+function playEp(e, audioOnly) {
+  // Tablet: opens the way you used last time (video or audio).
+  if (!audioOnly && !vid && !phone() && !document.hidden && store.get('shiur-mode', 'audio') === 'video') {
+    if (st.playing) S.toggle();
+    shown = { id: e.id }; picked = { id: e.id, at: Date.now() }; startVideo().then(ok => { if (!ok) playEp(e, true); }); return;
+  }
   // A video is open and another day is picked: switch the video to that day (audio only if it has no video).
-  if (vid && vid.e.id !== e.id && !document.hidden) { stopVideo(false); shown = { id: e.id }; picked = { id: e.id, at: Date.now() }; startVideo().then(ok => { if (!ok) playEp(e); }); return; }
+  if (vid && vid.e.id !== e.id && !document.hidden) { stopVideo(false); shown = { id: e.id }; picked = { id: e.id, at: Date.now() }; startVideo().then(ok => { if (!ok) playEp(e, true); }); return; }
   S.play(e.id, e.url, plainTitle(e), (e.ep ? 'שיעור ' + e.ep + ' · ' : '') + 'חק לרבי יואל'); S.setSpeed(speed); picked = { id: e.id, at: Date.now() }; miniClosed = false; if (playerMode === 'page' && phone()) openPlayer(true); poll(); }
 $('p-play').onclick = () => {
   const e = byId(shown && shown.id); if (!e) return;
@@ -400,6 +457,15 @@ $('m-play').onclick = () => { S.toggle(); setTimeout(poll, 150); };
 $('m-fwd').onclick = () => { S.skip(15); setTimeout(poll, 100); };
 $('m-open').onclick = () => openPlayer(true);
 $('m-close').onclick = () => { miniClosed = true; renderMini(); };
+function setSpeed(x) { speed = x; store.set('shiur-speed', speed); S.setSpeed(speed); vidSpeed(); render(); }
+$('p-speedbtn').onclick = ev => {
+  ev.stopPropagation(); const pop = $('speed-pop');
+  if (!pop.hidden) { pop.hidden = true; return; }
+  pop.innerHTML = '<div class="sp-h">גיכקייט</div>' + SPEED_LIST.map(x => `<button data-s="${x}" class="${x === speed ? 'on' : ''}">${x}x${x === speed ? '<span>✓</span>' : ''}</button>`).join('');
+  pop.hidden = false;
+};
+$('speed-pop').onclick = ev => { ev.stopPropagation(); const b = ev.target.closest('button'); if (!b) return; setSpeed(+b.dataset.s); $('speed-pop').hidden = true; };
+document.addEventListener('click', () => { $('speed-pop').hidden = true; });
 $('p-speedchip').onclick = () => { speed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]; store.set('shiur-speed', speed); S.setSpeed(speed); vidSpeed(); render(); };
 function setDone(e, on) {
   S.setDone(e.id, on); cheered(e.id); refreshMarks();
@@ -413,6 +479,7 @@ $('rows').onclick = ev => {
   const b = ev.target.closest('[data-act]'); if (!b) return;
   const e = byId(b.closest('.ep').dataset.id); if (!e) return;
   if (b.dataset.act === 'check') setDone(e, !isDone(e));
+  else if (vid && vid.e.id === e.id) vidToggle();
   else if (st.id === e.id) { if (playerMode === 'page' && phone() && b.classList.contains('ep-main')) openPlayer(true); else S.toggle(); setTimeout(poll, 150); }
   else { playEp(e); setTimeout(poll, 150); }
 };
@@ -440,7 +507,7 @@ $('start-none').onclick = () => { store.set('shiur-started', true); $('start').h
 $('set-start').onclick = () => { $('settings').hidden = true; openStart(); };
 
 // ---- Settings ----
-$('gear').onclick = () => { loadReminder(); $('settings').hidden = false; };
+$('gear').onclick = $('gear2').onclick = () => { loadReminder(); $('settings').hidden = false; };
 document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => { b.closest('.sheet-bg').hidden = true; store.set('shiur-started', true); });
 document.querySelectorAll('.sheet-bg').forEach(bg => bg.addEventListener('click', ev => { if (ev.target === bg && bg.id !== 'ask') { bg.hidden = true; store.set('shiur-started', true); } }));
 function loadReminder() {
@@ -621,7 +688,7 @@ async function startVideo() {
   try { st = JSON.parse(S.state()); } catch (err) {}
   if (st.id === e.id && st.playing) S.toggle();
   const from = (st.id === e.id ? st.pos : posOf(e)) || 0;
-  vid = { e, id }; lastPlayed = e.id; store.set('shiur-last', e.id);
+  vid = { e, id }; lastPlayed = e.id; store.set('shiur-mode', 'video'); store.set('shiur-last', e.id);
   document.body.classList.add('video-on'); $('p-video').hidden = false; $('p-video').innerHTML = '<div id="yt"></div>';   // YouTube's own look and buttons (Su prefers it)
   $('p-vid').hidden = true; $('p-novid').hidden = false;
   if (phone()) openPlayer(true);
@@ -647,9 +714,9 @@ function stopVideo(ended) {
 $('p-vid').onclick = startVideo;
 // Audio only: the audio goes on from the same spot without stopping.
 $('p-novid').onclick = () => {
-  if (!vid) return; const e = vid.e, t = vidTime(), on = vidPlaying();
+  if (!vid) return; const e = vid.e, t = vidTime(), on = vidPlaying(); store.set('shiur-mode', 'audio');
   stopVideo(false);
-  if (on) { S.seekTo(Math.round(t)); playEp(e); }
+  if (on) { S.seekTo(Math.round(t)); playEp(e, true); }
 };
 // The video's place is saved every few seconds, so the audio can go on from the same spot.
 // Watchdog: when YouTube starts, buffers or comes back after the screen was off, it may drop to 1x by itself; put our speed back.
@@ -673,7 +740,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
     if (!vidPlaying()) return;
     const t = vidTime(); try { ytPlayer.pauseVideo(); } catch (e) {}
-    savePos(vid.e.id, t); S.seekTo(Math.round(t)); playEp(vid.e); vidResume = true;
+    savePos(vid.e.id, t); S.seekTo(Math.round(t)); playEp(vid.e, true); vidResume = true;
   } else if (vidResume) {
     vidResume = false; vidBack = Date.now();
     try { st = JSON.parse(S.state()); } catch (e) {}
@@ -704,6 +771,6 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) { re
 // ---- Start ----
 setMode(playerMode); $('player').classList.toggle('slim', !!store.get('shiur-slim', false));
 const setTop = () => document.documentElement.style.setProperty('--hdr', document.querySelector('.top').offsetHeight + 'px');
-setTop(); addEventListener('resize', setTop);
-$('ver').textContent = 'v' + VERSION.replace(/\.0$/, '');
+setTop(); addEventListener('resize', () => { setTop(); render(); });
+$('ver').textContent = $('ver2').textContent = 'v' + VERSION.replace(/\.0$/, '');
 refreshMarks(); render(); checkFeed(true);
