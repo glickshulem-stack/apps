@@ -168,14 +168,14 @@
       "name": "Chok L'Reb Yoel",
       "icon": "📖",
       "package": "com.glickshulem.shiur",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "iconUrl": "apps/shiur/icon.png",
       "tagline": "Keep up with the daily shiur",
       "category": "Learning",
       "description": "Reb Yoel Lebovits' daily Chok L'Yisrael shiur: today's shiur on top, a catch-up list with checkmarks, your spot saved, speed control, screen-off listening and a daily reminder.",
       "beta": {
-        "version": "0.3.0",
-        "note": "Hebrew parsha names, Up next (oldest not finished), phone player choice in Settings",
+        "version": "0.4.0",
+        "note": "Big Today heading, top player stays while scrolling, congratulations when you finish a shiur",
         "date": "2026-12-01"
       }
     }
