@@ -30,7 +30,7 @@ import org.json.JSONObject;
 /** Plays the shiur audio. Runs as a media service, so it keeps playing with the screen off,
  *  shows lock-screen / notification controls, and saves the spot every few seconds. */
 public class PlayerService extends Service {
-    static final String PLAY = "play", TOGGLE = "toggle", BACK = "back", FWD = "fwd", SEEK = "seek", SPEED = "speed", STOP = "stop";
+    static final String PLAY = "play", TOGGLE = "toggle", BACK = "back", FWD = "fwd", SEEK = "seek", SPEED = "speed", STOP = "stop", PREP = "prep";
     private static final String CH = "player";
     private static final int NOTE = 1;
 
@@ -95,6 +95,7 @@ public class PlayerService extends Service {
         else if (FWD.equals(a)) skip(15);
         else if (SEEK.equals(a)) seek(in.getLongExtra("ms", 0));
         else if (SPEED.equals(a)) applySpeed();
+        else if (PREP.equals(a)) prep(in.getStringExtra("id"), in.getStringExtra("url"), in.getStringExtra("title"), in.getStringExtra("sub"), in.getLongExtra("ms", 0));
         else if (STOP.equals(a)) { pause(); stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(); }
         if (id == null) { stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(); }
         else if (!isPlaying() && !wantPlay) stopForeground(STOP_FOREGROUND_DETACH);
@@ -129,6 +130,15 @@ public class PlayerService extends Service {
         try { mp.setDataSource(url); mp.prepareAsync(); }
         catch (Exception e) { error = "מ׳קען נישט עפענען דעם שיעור."; release(); }
         update();
+    }
+
+    /** While the video plays: have the audio loaded and waiting (paused) at the video's spot, so the screen-off switch is quick. */
+    private void prep(String newId, String newUrl, String t, String s, long ms) {
+        if (newId == null || newUrl == null) return;
+        if (newId.equals(id) && mp != null) { if (!isPlaying() && prepared) seek(ms); return; }
+        Store.savePos(this, newId, ms, 0);
+        load(newId, newUrl, t, s);
+        wantPlay = false;
     }
 
     private boolean isPlaying() { try { return mp != null && prepared && mp.isPlaying(); } catch (Exception e) { return false; } }
