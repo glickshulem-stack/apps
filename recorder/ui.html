@@ -74,6 +74,12 @@
 
 <div id="jobs"></div>
 
+<div class="card" id="logCard" style="display:none">
+  <div class="row" style="justify-content:space-between"><b>Log</b><span class="muted" id="logMsg" style="font-size:13px"></span></div>
+  <textarea id="logText" rows="8" readonly style="margin-top:8px;font:12px Consolas,monospace"></textarea>
+  <div class="row" style="margin-top:8px"><button class="plain" onclick="closeLog()">Close</button><button class="plain" onclick="clearLog()">Clear the log</button></div>
+</div>
+
 <footer><span>Books are saved in <a onclick="post('/open',{})" id="out"></a></span><a onclick="copyLog()">Copy log</a></footer>
 
 <script>
@@ -112,9 +118,14 @@ async function tryVoice(){
 }
 async function copyLog(){
   const t = await (await fetch('/log')).text();
-  try{ await navigator.clipboard.writeText(t); alert('Log copied. Paste it in the chat with Claude.'); }
-  catch(e){ const w = window.open(); w.document.body.innerText = t; }
+  $('logText').value = t || '(The log is empty.)'; $('logCard').style.display = '';
+  $('logText').select();
+  let ok = false;
+  try{ await navigator.clipboard.writeText(t); ok = true; }catch(e){ try{ ok = document.execCommand('copy'); }catch(e2){} }
+  $('logMsg').textContent = ok ? 'Copied. Paste it in the chat with Claude.' : 'Press Ctrl+C to copy, then paste it in the chat with Claude.';
 }
+function closeLog(){ $('logCard').style.display = 'none'; }
+async function clearLog(){ await post('/clearlog',{}); $('logText').value = ''; closeLog(); }
 let newAudio = null;
 async function setEngine(e){
   if (state && state.engine===e) return;
@@ -166,6 +177,7 @@ function render(s){
     else if (j.status==='done') { line='<span class="done">✓ Done · '+j.chapters+' chapters</span>'; btn='<a onclick="post(\'/open\',{id:\''+j.id+'\'})">Open folder</a>'; }
     else if (j.status==='cancelled') line='Stopped. Drop it again to continue where it stopped.';
     else if (j.status==='failed') { line='<span class="err">Failed: '+esc(j.error)+'</span>'; btn='<a onclick="copyLog()">Copy log</a>'; }
+    if (j.skipped && j.skipped.length) line += '<div class="err" style="margin-top:4px">⚠ '+j.skipped.length+(j.skipped.length>1?' lines':' line')+' could not be read and were skipped:</div>' + j.skipped.map(k=>'<div class="err" style="font-size:12px">• '+esc(k.chapter)+': “'+esc(k.text)+'”</div>').join('');
     const bar = (j.status==='recording'||j.status==='waiting') ? '<div class="bar"><i style="width:'+(j.pct||0)+'%"></i></div>' : '';
     return '<div class="job"><div class="top"><b>'+esc(j.title)+'</b>'+btn+'</div><div class="muted" style="font-size:13px">'+esc(nice(j.voice||''))+' · '+line+'</div>'+bar+'</div>';
   }).join('');
