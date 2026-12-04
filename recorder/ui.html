@@ -90,6 +90,8 @@
 </div>
 
 <div id="drop" class="off">Drop a book here<small>EPUB, PDF or Word · or click to pick a file</small></div>
+<div id="addMsg" style="display:none"></div>
+<div id="toast" onclick="this.style.display='none'" style="display:none;position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#2a3753;color:#f1f3f8;border:1px solid #d4a64a;border-radius:10px;padding:12px 18px;z-index:50;max-width:80%;font-size:14px"></div>
 <input type="file" id="pick" accept=".epub,.pdf,.docx" multiple style="display:none">
 <div class="card" id="gpuCard" style="font-size:13px">
   <div class="row" style="justify-content:space-between"><b style="color:var(--goldhi)">Graphics card</b>
@@ -136,7 +138,7 @@ function pubMode(id,m){ post('/jobact',{id,action:'live',on:m==='live'}).then(()
 document.addEventListener('click',()=>document.querySelectorAll('.vdrop.open').forEach(x=>x.classList.remove('open')));
 async function startJob(id){
   const j=state.jobs.find(x=>x.id===id); const vs=(pickedV[id]||[j.voice]).filter(Boolean);
-  if(!vs.length){ alert('Tick at least one voice.'); return; }
+  if(!vs.length){ say('Tick at least one voice.'); return; }
   event.target.textContent='…'; event.target.disabled=true;
   await post('/jobact',{id, action:'start', voices:vs}); refresh();
 }
@@ -151,18 +153,26 @@ async function loadGpu(){ try{ const g = await (await fetch('/gpu')).json();
 setInterval(()=>{ if(tab==='books') loadGpu(); }, 3000);
 async function jobAct(id, action, voice){ if(event && event.target && event.target.tagName==='BUTTON'){ event.target.textContent='…'; event.target.disabled=true; } await post('/jobact',{id, action, voice}); refresh(); }
 async function checkUpd(){ $('updInfo').textContent='Checking…'; await post('/checkupdate',{}); refresh(); }
-async function doUpdate(){ if(state && state.jobs.some(j=>['recording','waiting','paused'].includes(j.status)) && !confirm('A book is recording. Update now? It pauses and carries on by itself after the update (finished chapters are kept).')) return; const r = await post('/update',{}); if(!r.ok) alert(r.error); }
+async function doUpdate(){ if(state && state.jobs.some(j=>['recording','waiting','paused'].includes(j.status)) && !confirm('A book is recording. Update now? It pauses and carries on by itself after the update (finished chapters are kept).')) return; const r = await post('/update',{}); if(!r.ok) say(r.error); }
 function post(path, body){ return fetch(path,{method:'POST',body:JSON.stringify(body)}).then(r=>r.json()); }
 function esc(s){ return String(s||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 function eta(s){ if(s==null) return ''; if(s<90) return 'under 2 min left'; const h=Math.floor(s/3600), m=Math.round(s%3600/60); return (h? h+' h ':'')+m+' min left'; }
 
 async function addFiles(files){
+  const box=$('addMsg');
   for (const f of files){
-    const r = await fetch('/add?name='+encodeURIComponent(f.name),{method:'POST',body:await f.arrayBuffer()});
-    if(!r.ok){ const j = await r.json(); alert(f.name+': '+j.error); }
+    const mb=(f.size/1048576).toFixed(1);
+    box.className='card'; box.style.display=''; box.innerHTML='⏳ Reading <b>'+esc(f.name)+'</b> ('+mb+' MB)… big books can take a minute or two.';
+    try{
+      const r = await fetch('/add?name='+encodeURIComponent(f.name),{method:'POST',body:await f.arrayBuffer()});
+      const j = await r.json().catch(()=>({}));
+      if(!r.ok){ box.innerHTML='<span class="err">⚠ Could not read '+esc(f.name)+': '+esc(j.error||('error '+r.status))+'</span> <button class="plain" onclick="copyLog()">Copy log for Claude</button>'; continue; }
+      box.innerHTML='<span class="done">✓ '+esc(f.name)+' added'+(j.books>1?' as '+j.books+' books':'')+'. Pick the voice and press Start below.</span>';
+    }catch(e){ box.innerHTML='<span class="err">⚠ Could not send '+esc(f.name)+' to the Recorder: '+esc(String(e))+'</span>'; }
+    refresh();
   }
-  refresh();
 }
+function say(msg){ const t=$('toast'); t.textContent=msg; t.style.display='block'; clearTimeout(t._h); t._h=setTimeout(()=>t.style.display='none', 6000); }
 const drop = $('drop');
 drop.ondragover = e => { e.preventDefault(); drop.classList.add('over'); };
 drop.ondragleave = () => drop.classList.remove('over');
@@ -249,13 +259,13 @@ function drawLists(){
     const n = Q.filter(x=>x.status==='new').length; $('dotQ').textContent = n || '';
   }
 }
-async function setR(id, st){ const r = await post('/reader',{id, status:st}); if(r.error) alert(r.error); loadList('readers'); }
+async function setR(id, st){ const r = await post('/reader',{id, status:st}); if(r.error) say(r.error); loadList('readers'); }
 async function recordReq(id){
   const x = (lists.requests||[]).find(r=>r.id===id); if(!x) return;
-  const r = await post('/recordreq', x); if (r.error) return alert(r.error);
-  alert('Added to the recording line on the Books tab. When it is on the website, the request is marked Done by itself.'); showTab('books');
+  const r = await post('/recordreq', x); if (r.error) return say(r.error);
+  say('Added to the recording line on the Books tab. When it is on the website, the request is marked Done by itself.'); showTab('books');
 }
-async function setQ(id, st){ const r = await post('/request',{id, status:st}); if(r.error) alert(r.error); loadList('requests'); }
+async function setQ(id, st){ const r = await post('/request',{id, status:st}); if(r.error) say(r.error); loadList('requests'); }
 async function loadBooks(){
   const B = await (await fetch('/books')).json(); const on = state && state.signedIn;
   const html = B.length ? B.map(b => {
@@ -288,7 +298,7 @@ let vAudio = null;
 function playVoice(n){ if(vAudio) vAudio.pause(); vAudio = new Audio('/voicefile?name='+encodeURIComponent(n)); vAudio.play(); }
 async function renameVoice(name){
   const to = prompt('New name for '+nice(name)+':', nice(name)); if(!to || to.trim()===nice(name)) return;
-  const r = await post('/voiceact',{name, action:'rename', to}); if(r.error) alert(r.error); refresh(); setTimeout(loadVoices, 400);
+  const r = await post('/voiceact',{name, action:'rename', to}); if(r.error) say(r.error); refresh(); setTimeout(loadVoices, 400);
 }
 async function voiceAct(name, action){ await post('/voiceact',{name, action}); refresh(); setTimeout(loadVoices, 400); }
 setInterval(() => { if (tab==='books') loadBooks(); if (tab==='voices') loadVoices(); }, 3000);
@@ -296,7 +306,7 @@ setInterval(() => { if (state && state.signedIn) { loadList('readers'); loadList
 let newAudio = null;
 async function setEngine(e){
   if (state && state.engine===e) return;
-  const r = await post('/engine',{engine:e}); if (r.error) alert(r.error); refresh();
+  const r = await post('/engine',{engine:e}); if (r.error) say(r.error); refresh();
 }
 async function makeVoice(){
   const d = $('desc').value.trim(); if(!d){ $('desc').focus(); return; }
