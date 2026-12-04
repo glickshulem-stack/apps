@@ -26,7 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import books
 import cloud
 
-VERSION = "0.5.3"
+VERSION = "0.6.0"
 
 HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
@@ -257,28 +257,30 @@ ATTEST = {"consent_attestation": "Designed voice made with Breeze voice design, 
 
 
 class Engine:
-    def __init__(self):
+    def __init__(self, port=None, logname="engine-log.txt", test_env="QR_ENGINE_URL"):
         self.proc = None
         self.kind = None
-        self.url = os.environ.get("QR_ENGINE_URL")  # tests point this at a pretend engine
+        self.port, self.logname, self.test_env = port or ENGINE_PORT, logname, test_env
+        self.url = os.environ.get(test_env)  # tests point this at a pretend engine
 
     def start(self, exe, kind, model=None, accept=False):
         self.kind = kind
-        if os.environ.get("QR_ENGINE_URL"):
+        if os.environ.get(self.test_env):
+            self.url = os.environ.get(self.test_env)
             return
         self.stop()
         os.makedirs(VOICE_DIR, exist_ok=True)
-        logf = open(os.path.join(HOME, "engine-log.txt"), "w", encoding="utf-8", errors="replace")
+        logf = open(os.path.join(HOME, self.logname), "w", encoding="utf-8", errors="replace")
         backend = {"breeze": "bt2-tts", "voxtral": "voxtral-tts"}[kind]
         cmd = [exe, "--server", "--backend", backend, "-m", model or "auto:q8_0", "--cache-dir", MODEL_DIR,
-               "--host", "127.0.0.1", "--port", str(ENGINE_PORT), "--tts-max-input-chars", "0",
+               "--host", "127.0.0.1", "--port", str(self.port), "--tts-max-input-chars", "0",
                "--voice-dir", VOICE_DIR, "--no-spoken-disclaimer", "--accept-marking-responsibility"]
         if accept:
             cmd += ["--accept-license", "other"]  # Su pressed "I accept" in the window
         log("engine start:", " ".join(cmd))
         flags = 0x08000000 if os.name == "nt" else 0  # no black console window
         self.proc = subprocess.Popen(cmd, cwd=os.path.dirname(exe), stdout=logf, stderr=subprocess.STDOUT, creationflags=flags)
-        url = "http://127.0.0.1:%d" % ENGINE_PORT
+        url = "http://127.0.0.1:%d" % self.port
         t0 = time.time()
         base = folder_size(MODEL_DIR)
         expect = {"breeze": 3.4e9, "voxtral": 4.4e9}[kind]
@@ -311,7 +313,7 @@ class Engine:
             except Exception:
                 self.proc.kill()
         self.proc = None
-        if not os.environ.get("QR_ENGINE_URL"):
+        if not os.environ.get(self.test_env):
             self.url = None
 
     def say(self, text, voice=None, design=None):
@@ -353,16 +355,17 @@ class Engine:
 
 
 ENGINE = Engine()
+ENGINE2 = Engine(ENGINE_PORT + 1, "engine2-log.txt", "QR_ENGINE_URL2")  # a second copy of Breeze: two books at once
 
 
-def say_robust(text, voice):
+def say_robust(text, voice, eng=None):
     """Voices sometimes give empty audio for a sentence. Try a few harmless rewordings, then give up (None)."""
     tries = [text, text.rstrip(".!?\"'\u201d ") + "...", "And " + text[0].lower() + text[1:] if text else text,
              '"' + text + '"', text.replace(",", "")]
     last = None
     for t in tries:
         try:
-            r, pcm = ENGINE.say(t, voice)
+            r, pcm = (eng or ENGINE).say(t, voice)
             if len(pcm) > r * 2 * 0.15:  # at least 0.15 s of sound
                 if t != text:
                     log("said with rewording:", repr(t))
@@ -433,6 +436,24 @@ LICENSE_TEXT = ("Breeze TTS 2 is free for non-commercial use only (BreezeBlue Re
                 "charging, is non-commercial. Selling the audio or offering it as a paid service is not allowed.")
 
 
+def start_second(s=None):
+    """Start a second Breeze next to the first. If the graphics card has no room, say so and go on with one."""
+    s = s or load_settings()
+    STATE["engine2"] = "starting"
+    try:
+        exe = None if os.environ.get("QR_ENGINE_URL2") else ensure_engine()
+        ENGINE2.start(exe, "breeze", accept=s.get("breeze_license"))
+        ENGINE2.say("Hi.", STATE["voice"]) if STATE.get("voice") else None
+        STATE["engine2"] = "ready"
+        log("second engine ready")
+    except Exception as e:
+        log("second engine failed:", traceback.format_exc())
+        ENGINE2.stop()
+        STATE["engine2"] = "failed"
+        STATE["engine2Err"] = ("Your graphics card had no room for a second copy of Breeze, so it records one book at a time. (%s)"
+                               % str(e)[:120])
+
+
 def setup_thread():
     with SETUP_LOCK:  # one start at a time, even if the engine buttons are tapped quickly
         _setup()
@@ -441,7 +462,7 @@ def setup_thread():
 def _setup():
     try:
         s = load_settings()
-        kind = s.get("engine", "breeze")
+        kind = "breeze"  # Su: Breeze only (Voxtral removed in 0.6.0)
         with LOCK:
             STATE["engine"] = kind
             STATE["voices"] = []
@@ -459,6 +480,8 @@ def _setup():
             ENGINE.start(exe, kind, accept=s.get("breeze_license"))
         else:
             ENGINE.kind = kind
+        if int(s.get("engines", 1)) == 2:
+            threading.Thread(target=start_second, args=(s,), daemon=True).start()
         set_setup("loading", "Checking the voices…", 100)
         voices = find_voices()
         if not voices and kind == "voxtral":
@@ -566,11 +589,11 @@ def record(job):
         futs, nxt = {}, [0]
 
         def next_clip():
-            ahead = POWER.get(load_settings().get("power", "normal"), 2)  # sentences made at the same time; can change mid-book
+            ahead = 2  # the next sentence is asked for while this one is saved
             k = nxt[0]
             for j in range(k, min(k + ahead, len(flat))):
                 if j not in futs:
-                    futs[j] = pool.submit(say_robust, books.speakable(flat[j]), voice)
+                    futs[j] = pool.submit(say_robust, books.speakable(flat[j]), voice, job.get("_eng"))
             nxt[0] += 1
             return futs.pop(k).result()
 
@@ -652,14 +675,20 @@ def adopt_old_chapters(top, folder, voice):
         pass
 
 
-def worker():
+def worker(eng=None, need=None):
+    eng = eng or ENGINE
     while True:
+        while need and not need():
+            time.sleep(2)
         job = JOBQ.get()
+        if need and not need():  # the second engine went away: hand the book back
+            JOBQ.put(job)
+            continue
         if job.get("cancel") or job["status"] != "waiting":
             continue
         while STATE["setup"] != "ready":
             time.sleep(1)
-        job["status"], job["_running"] = "recording", True
+        job["status"], job["_running"], job["_eng"] = "recording", True, eng
         try:
             record(job)
             job["status"], job["pct"] = "done", 100
@@ -908,7 +937,7 @@ def public_jobs():
     out = []
     for j in STATE["jobs"]:
         out.append({k: j.get(k) for k in ("id", "name", "title", "status", "pct", "eta", "chapter", "chapters", "error", "voice", "folder", "skipped")}
-                    | {"publish": j.get("publish", True)})
+                    | {"publish": j.get("publish", True), "eng2": j.get("_eng") is ENGINE2})
     return out
 
 
@@ -949,7 +978,7 @@ class Handler(BaseHTTPRequestHandler):
                 s = dict(STATE)
                 s["jobs"] = public_jobs()
                 s["signedIn"] = CLOUD.signed_in()
-                s["power"] = load_settings().get("power", "normal")
+                s["engines"] = int(load_settings().get("engines", 1))
                 s["email"] = CLOUD.email()
             return self.send(200, s)
         if self.path.startswith("/sample"):
@@ -1176,10 +1205,16 @@ class Handler(BaseHTTPRequestHandler):
             log("Breeze license accepted by the user")
             threading.Thread(target=setup_thread, daemon=True).start()
             return self.send(200, {"ok": True})
-        if self.path == "/speed":
+        if self.path == "/engines":
             st = load_settings()
-            st["power"] = body.get("power") if body.get("power") in POWER else "normal"
+            st["engines"] = 2 if int(body.get("n", 1)) == 2 else 1
             save_settings(st)
+            if st["engines"] == 2 and STATE.get("engine2") not in ("ready", "starting") and STATE["setup"] == "ready":
+                STATE.pop("engine2Err", None)
+                threading.Thread(target=start_second, daemon=True).start()
+            elif st["engines"] == 1:
+                STATE["engine2"] = None  # a book already on it finishes first
+                threading.Thread(target=lambda: (time.sleep(1), not any(j.get("_eng") is ENGINE2 and j["status"] in ("recording", "paused") for j in STATE["jobs"]) and ENGINE2.stop()), daemon=True).start()
             return self.send(200, {"ok": True})
         if self.path == "/checkupdate":
             check_update(once=True)
@@ -1232,6 +1267,7 @@ def watchdog():
         if not busy and time.time() - LAST_POLL[0] > 45:
             log("window closed, quitting")
             ENGINE.stop()
+            ENGINE2.stop()
             os._exit(0)
 
 
@@ -1267,7 +1303,7 @@ def newest_from_raw():
     """Backup way (GitHub's API can refuse: it allows only 60 checks an hour per home connection)."""
     req = urllib.request.Request(RAW_VERSION + "?t=%d" % time.time(), headers={"User-Agent": "QuillsongRecorder/" + VERSION})
     with urllib.request.urlopen(req, timeout=30) as r:
-        m = re.search(r'^VERSION = "([0-9.]+)"', r.read(4000).decode("utf-8", "replace"), re.M)
+        m = re.search(r'^VERSION\s=\s"([0-9.]+)"', r.read(4000).decode("utf-8", "replace"), re.M)
     if not m:
         return None
     url = DL % m.group(1)
@@ -1322,6 +1358,7 @@ def install_update():
         subprocess.Popen(["cmd", "/c", bat], creationflags=0x08000000, env=clean_env())
         time.sleep(1.5)
         ENGINE.stop()
+        ENGINE2.stop()
         os._exit(0)
     except Exception as e:
         log("update failed:", traceback.format_exc())
@@ -1431,6 +1468,7 @@ def main():
     load_queue()
     threading.Thread(target=queue_saver, daemon=True).start()
     threading.Thread(target=worker, daemon=True).start()
+    threading.Thread(target=worker, args=(ENGINE2, lambda: STATE.get("engine2") == "ready" and ENGINE2.url), daemon=True).start()
     threading.Thread(target=check_update, daemon=True).start()
     url = "http://127.0.0.1:%d/" % port
     log("window at", url)
@@ -1439,6 +1477,7 @@ def main():
             srv.serve_forever()
         finally:
             ENGINE.stop()
+            ENGINE2.stop()
         return
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     try:
@@ -1471,6 +1510,7 @@ def main():
         while True:
             time.sleep(3600)
     ENGINE.stop()
+    ENGINE2.stop()
     os._exit(0)
 
 
