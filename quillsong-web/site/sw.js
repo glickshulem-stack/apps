@@ -2,10 +2,10 @@
 // - Book files saved with "Save on this phone" live in cache 'qs-books-v1' under /f/<book>/<file> (no key).
 //   Audio needs byte ranges (iPhone asks for them), so ranges are cut from the saved file here.
 // - The page itself is kept in 'qs-shell' so the app opens without internet.
-const BOOKS = 'qs-books-v1', SHELL = 'qs-shell-v1';
-const SHELL_FILES = ['/', '/index.html', '/manifest.webmanifest', '/icon.svg', '/icon-180.png', '/icon-512.png'];
+const BOOKS = 'qs-books-v1', SHELL = 'qs-shell-v2';
+const SHELL_FILES = ['/', '/index.html', '/page-flip.browser.js', '/manifest.webmanifest', '/icon.svg', '/icon-180.png', '/icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(SHELL).then(c => c.addAll(SHELL_FILES)).catch(() => {})); self.skipWaiting(); });
-self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
+self.addEventListener('activate', e => e.waitUntil(caches.delete('qs-shell-v1').catch(() => {}).then(() => self.clients.claim())));
 
 async function fromSaved(req) {
   const url = new URL(req.url);

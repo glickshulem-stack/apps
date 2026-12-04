@@ -35,3 +35,10 @@ An invite-only website where approved readers read Su's books with the audio the
 ## 0.7.0: books go live while recording
 - Recorder re-uploads book.json after each chapter. Unrecorded chapters: {title, pending:true, ready:<epoch ms>}; top level recording:true + eta while any are pending.
 - Worker index passes pending/ready/recording/eta through. Site: "Recording" ribbon and "N of M chapters ready · done in about X" in the library, a "being recorded, ready in about X min" page for pending chapters (checks every 45 s and starts by itself), dimmed chapters in ☰, Save is off until recording finishes.
+
+## 0.8.0: real book pages, drafts, series, per-book settings
+- Page turn = StPageFlip 2.0.7 (MIT, site/page-flip.browser.js). paginate() cuts the chapter into page divs sentence by sentence, splitting sentences by words at page ends (split parts share data-i; cur.els[i] is an array). Upright = one page, sideways = two-page spread (usePortrait false), compact one-row player when sideways. Taps/edge swipes via pointer events (StPageFlip blocks touch clicks).
+- Pending chapters with "draft": "chNNN.draft.json" show their text with a "being recorded" note; when audio arrives it starts at the first sentence of the page being read.
+- Books with "series": {id,title,number,of} group into one stack on the shelf -> series screen (partName() strips the omnibus title).
+- Speed + text size saved per book in localStorage qs-bookPrefs; new books start at the defaults.
+- Voices + "Message or request a book" moved to Settings › More. A message = bookRequests doc with title "💬 Message", text in note (no rules change).
