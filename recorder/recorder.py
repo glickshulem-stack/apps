@@ -24,7 +24,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import books
 import cloud
 
-VERSION = "0.4.0"
+VERSION = "0.4.1"
 
 HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
@@ -911,6 +911,13 @@ class Handler(BaseHTTPRequestHandler):
             log("Breeze license accepted by the user")
             threading.Thread(target=setup_thread, daemon=True).start()
             return self.send(200, {"ok": True})
+        if self.path == "/update":
+            if any(j["status"] in ("waiting", "recording") for j in STATE["jobs"]):
+                return self.send(200, {"ok": False, "error": "Wait until the books finish recording."})
+            if not STATE.get("update"):
+                return self.send(200, {"ok": False, "error": "No update."})
+            threading.Thread(target=install_update, daemon=True).start()
+            return self.send(200, {"ok": True})
         if self.path == "/clearlog":
             for f in (LOG, os.path.join(HOME, "engine-log.txt")):
                 try:
@@ -957,6 +964,61 @@ def watchdog():
             os._exit(0)
 
 
+# ---------------------------------------------------------------- self-update
+RELEASES = os.environ.get("QR_RELEASES", "https://api.github.com/repos/glickshulem-stack/apps/releases?per_page=30")
+
+
+def vtuple(v):
+    return tuple(int(x) for x in re.findall(r"\d+", v)[:3])
+
+
+def check_update():
+    while True:
+        try:
+            req = urllib.request.Request(RELEASES, headers={"User-Agent": "QuillsongRecorder/" + VERSION})
+            with urllib.request.urlopen(req, timeout=30) as r:
+                rels = json.load(r)
+            best = None
+            for rel in rels:
+                tag = rel.get("tag_name", "")
+                if not tag.startswith("recorder-v") or rel.get("draft") or rel.get("prerelease"):
+                    continue
+                asset = next((a for a in rel.get("assets", []) if a["name"] == "QuillsongRecorder.exe"), None)
+                if asset and (not best or vtuple(tag) > vtuple(best[0])):
+                    best = (tag, asset["browser_download_url"])
+            if best and vtuple(best[0]) > vtuple(VERSION):
+                STATE["update"] = {"version": best[0][len("recorder-v"):], "url": best[1]}
+                log("update available:", best[0])
+        except Exception as e:
+            log("update check failed:", e)
+        time.sleep(6 * 3600)
+
+
+def install_update():
+    up = STATE.get("update") or {}
+    try:
+        STATE["updating"] = "Downloading the new version…"
+        new = os.path.join(HOME, "QuillsongRecorder-new.exe")
+        download(up["url"], new, "update")
+        if not getattr(sys, "frozen", False):
+            STATE["updating"] = "Downloaded (not the .exe, so not installed)."
+            return
+        exe = sys.executable
+        bat = os.path.join(HOME, "update.bat")
+        with open(bat, "w") as f:
+            f.write('@echo off\r\n:wait\r\ntimeout /t 2 /nobreak >nul\r\n'
+                    'move /y "%s" "%s" >nul 2>&1 || goto wait\r\nstart "" "%s"\r\ndel "%%~f0"\r\n' % (new, exe, exe))
+        log("installing update", up.get("version"))
+        STATE["updating"] = "Restarting…"
+        subprocess.Popen(["cmd", "/c", bat], creationflags=0x08000000)
+        time.sleep(1.5)
+        ENGINE.stop()
+        os._exit(0)
+    except Exception as e:
+        log("update failed:", traceback.format_exc())
+        STATE["updating"] = "Update failed: %s" % e
+
+
 def already_running():
     try:
         with open(PORT_FILE) as f:
@@ -980,6 +1042,7 @@ def main():
     srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     threading.Thread(target=setup_thread, daemon=True).start()
     threading.Thread(target=worker, daemon=True).start()
+    threading.Thread(target=check_update, daemon=True).start()
     url = "http://127.0.0.1:%d/" % port
     log("window at", url)
     if os.environ.get("QR_NO_WINDOW"):
