@@ -103,11 +103,16 @@ input,textarea{font:inherit}
 #reader .top small{font-size:12px;color:var(--muted)}
 .page{flex:1;overflow:hidden;position:relative;touch-action:pan-y;user-select:none;-webkit-user-select:none}
 .txt{position:absolute;left:0;top:0;padding:18px 24px 0;font:400 var(--fs)/1.65 Literata,Georgia,serif;column-fill:auto;will-change:transform}
-.txt.anim{transition:transform .32s cubic-bezier(.2,.7,.2,1)}
+.lay{position:absolute;inset:0;overflow:hidden;background:var(--paper);border-radius:inherit}
+#layT{z-index:2}#layU{z-index:1}
+#fold{position:absolute;top:0;bottom:0;z-index:4;display:none;pointer-events:none;
+  background:linear-gradient(to right,var(--paper2) 0%,var(--paper) 55%,var(--paper3) 100%);
+  box-shadow:calc(10px + 30px * var(--k,0)) 0 calc(20px + 40px * var(--k,0)) rgba(0,0,0,calc(.18 + .25 * var(--k,0))),-2px 0 6px rgba(0,0,0,.12)}
+#fold::after{content:'';position:absolute;inset:0;background:linear-gradient(to left,rgba(0,0,0,.18),transparent 30%)}
 .coverpg{break-after:column;-webkit-column-break-after:always;height:calc(100% - 4px);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:14px}
 .coverpg img{max-width:72%;max-height:72%;border-radius:6px;box-shadow:0 10px 30px #0007}
 .coverpg b{font:600 1.1em Literata,serif}.coverpg small{opacity:.7;font:400 .8em Inter,sans-serif}
-.pgno{position:absolute;left:0;right:0;bottom:8px;text-align:center;font:600 12px Inter,sans-serif;color:var(--muted);pointer-events:none}
+.pgno{z-index:5;position:absolute;left:0;right:0;bottom:8px;text-align:center;font:600 12px Inter,sans-serif;color:var(--muted);pointer-events:none}
 #reader[data-look=paper] .pgno{color:#8a7650}
 .txt h3{font:600 1.15em Literata,serif;margin:.4em 0 1em;text-align:center}
 .txt p{margin:0 0 .8em}
@@ -148,18 +153,20 @@ input,textarea{font:inherit}
 .req small{color:var(--muted)}.req .stt{float:right;font-weight:600;font-size:12px;color:var(--gold2)}
 
 /* reading looks (only the reader screen changes) */
+#reader{--paper:var(--bg);--paper2:#1a2438;--paper3:#243250}
 #reader[data-look=navy]{background:var(--bg)}
 #reader[data-look=navy] .top{border-bottom:1px solid var(--line)}
 #reader[data-look=navy] .txt{color:var(--text)}
 #reader[data-look=navy] .s.cur{background:#d4a64a33}
 #reader[data-look=navy] .pl{background:var(--card);border-top:1px solid var(--line)}
 
-#reader[data-look=paper]{background:var(--bg)}
-#reader[data-look=paper] .page{background:#f6efe0;margin:0 12px;border-radius:14px;box-shadow:inset 0 0 30px #d9c8a3}
+#reader[data-look=paper]{background:var(--bg);--paper:#f6efe0;--paper2:#e6dcc4;--paper3:#fffaf0}
+#reader[data-look=paper] .page{background:#f6efe0;margin:0 12px;border-radius:14px}
+#reader[data-look=paper] .lay{box-shadow:inset 0 0 30px #d9c8a3}
 #reader[data-look=paper] .txt{color:#2b2418}
 #reader[data-look=paper] .s.cur{background:#efd9a6}
 
-#reader[data-look=night]{background:#07090f}
+#reader[data-look=night]{background:#07090f;--paper:#07090f;--paper2:#10141f;--paper3:#1a2030}
 #reader[data-look=night] .txt{color:#9aa3b5;font-size:calc(var(--fs) * 1.12)}
 #reader[data-look=night] .s.cur{color:#fff8e6;text-shadow:0 0 14px #d4a64a66}
 #reader[data-look=night] .pl{margin:0 12px calc(10px + var(--safe-b));padding:12px 16px 14px;background:#141a28;border:1px solid #d4a64a55;border-radius:22px}
@@ -201,7 +208,7 @@ input,textarea{font:inherit}
 
 <!-- library -->
 <section id="lib" class="screen">
-  <div class="hd wrap"><h1>Quillsong</h1><button class="ic" id="openSet" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button></div>
+  <div class="hd wrap"><h1>Quillsong</h1><button class="ic" id="reload" aria-label="Reload" title="Reload"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-2.6-6.4L21 8"/><path d="M21 3v5h-5"/></svg></button><button class="ic" id="openSet" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button></div>
   <div class="scroll"><div class="wrap" id="libBody"></div></div>
 </section>
 
@@ -255,11 +262,12 @@ input,textarea{font:inherit}
   <div class="hd top wrap" style="max-width:none">
     <button class="ic" id="rBack" aria-label="Library">‹</button>
     <div class="t"><h1 id="rTitle"></h1><small id="rChap"></small></div>
-    <button class="ic" id="rAa" aria-label="Text size and speed" style="font:600 15px Literata,serif">Aa</button>
+    <button class="ic" id="rAa" aria-label="Text size" style="font:600 15px Literata,serif">Aa</button>
+    <button class="ic" id="rSpd" aria-label="Reading speed" style="font:600 13px Inter,sans-serif;width:auto;padding:0 9px">1×</button>
     <button class="ic" id="rToc" aria-label="Chapters"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
     <button class="ic" id="rSave" aria-label="Save on this phone"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 20h14"/></svg></button>
   </div>
-  <div class="page" id="page"><div class="txt" id="txt"></div><div class="pgno" id="pgno"></div></div>
+  <div class="page" id="page"><div class="lay" id="layU" aria-hidden="true"><div class="txt" id="txtU"></div></div><div class="lay" id="layT"><div class="txt" id="txt"></div></div><div id="fold"></div><div class="pgno" id="pgno"></div></div>
   <div class="pl"><div class="in">
     <div class="bar" id="bar"><div class="tr"></div><div class="fi" id="fill"></div><div class="kn" id="knob"></div></div>
     <div class="tm"><span id="tNow">0:00</span><span id="tLeft">-0:00</span></div>
@@ -279,13 +287,15 @@ input,textarea{font:inherit}
 <div class="sheet" id="sheetAa">
   <h4>Text size</h4>
   <div class="seg" id="segSize"><button data-v="16" style="font-size:12px">A</button><button data-v="19" style="font-size:15px">A</button><button data-v="22" style="font-size:18px">A</button><button data-v="26" style="font-size:22px">A</button></div>
-  <h4 style="margin-top:18px">Reading speed</h4>
+</div>
+<div class="sheet" id="sheetSpd">
+  <h4>Reading speed</h4>
   <div class="seg" id="segSpeed"><button data-v="0.8">0.8×</button><button data-v="1">1×</button><button data-v="1.2">1.2×</button><button data-v="1.5">1.5×</button><button data-v="2">2×</button></div>
 </div>
 <div class="toast" id="toast"></div>
 
 <script type="module">
-const VERSION = '0.4.0';
+const VERSION = '0.5.0';
 const FB_CONFIG = { apiKey:'AIzaSyC9HRHjPw7WebTY-6OaRipAcC5rtNMH8dA', authDomain:'app-vault-962b9.firebaseapp.com', projectId:'app-vault-962b9' };
 const FB_SDK = 'https://www.gstatic.com/firebasejs/10.14.1/';
 const DEV = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && new URLSearchParams(location.search).has('dev');
@@ -315,6 +325,7 @@ function applyPrefs() {
   $('audio').playbackRate = prefs.speed;
   for (const [seg, val] of [['segLook', prefs.look], ['segLib', prefs.lib], ['segSize', String(prefs.size)], ['segSpeed', String(prefs.speed)]])
     $(seg).querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === val));
+  $('rSpd').textContent = prefs.speed + '×';
   const m = document.querySelector('meta[name=theme-color]');
   m.content = prefs.look === 'night' ? '#07090f' : '#0f1626';
 }
@@ -323,6 +334,7 @@ function segHandler(seg, key, num) {
     const b = e.target.closest('button'); if (!b) return;
     prefs[key] = num ? +b.dataset.v : b.dataset.v; store.set('prefs', prefs); applyPrefs();
     if (key === 'lib') renderLib();
+    if (key === 'speed') setTimeout(() => sheet(null), 250);
     if ((key === 'size' || key === 'look') && cur.book) requestAnimationFrame(keepPlace);
   });
 }
@@ -473,6 +485,12 @@ $('libBody').addEventListener('click', e => {
   if (e.target.closest('#goReq')) return openRequest();
   const b = e.target.closest('[data-open]'); if (b) openBook(b.dataset.open);
 });
+$('reload').onclick = async () => {   // fresh page + fresh book list (saved books stay)
+  toast('Reloading…');
+  try { const r = await navigator.serviceWorker?.getRegistration(); await r?.update(); } catch {}
+  try { await caches.delete('qs-shell-v1'); } catch {}
+  location.reload();
+};
 $('openSet').onclick = () => { renderSaved(); $('whoAmI').textContent = admin ? 'Owner' : (store.get('name', '') || 'Reader'); show('set'); };
 $('setBack').onclick = () => { show('lib'); renderLib(); };
 
@@ -672,34 +690,84 @@ function highlight(i, force) {
 }
 function keepPlace() { layout(); if (cur.idx >= 0) highlight(cur.idx, true); else goPage(0, false); }
 
-// ---------- pages (swipe like a real book) ----------
-const pager = { page: 0, pages: 1, w: 0 };
+// ---------- pages: turn like a real paper page (0.5.0) ----------
+// Two layers: #layT (the real text) and #layU (a copy). During a turn the top layer is cut at the fold line,
+// the folded-over back of the page (#fold) sits left of the fold, and the page underneath shows on the right.
+const pager = { page: 0, pages: 1, w: 0, busy: false };
 function layout() {
-  const pg = $('page'), tx = $('txt');
-  const W = pg.clientWidth, H = pg.clientHeight - 30;
+  const pg = $('page'), W = pg.clientWidth, H = pg.clientHeight - 30;
   pager.w = W;
-  tx.style.width = W + 'px'; tx.style.height = H + 'px';
-  tx.style.columnWidth = (W - 48) + 'px'; tx.style.columnGap = '48px';
-  const last = tx.lastElementChild;
+  for (const tx of [$('txt'), $('txtU')]) {
+    tx.style.width = W + 'px'; tx.style.height = H + 'px';
+    tx.style.columnWidth = (W - 48) + 'px'; tx.style.columnGap = '48px';
+  }
+  const tx = $('txt'), last = tx.lastElementChild;
   let right = 0;
   if (last) for (const r of last.getClientRects()) right = Math.max(right, r.right);
-  const off = -pager.page * W;
-  pager.pages = Math.max(1, Math.ceil((right - (tx.getBoundingClientRect().left - off) - 24) / W));
+  const left0 = tx.getBoundingClientRect().left + pager.page * W;
+  pager.pages = Math.max(1, Math.ceil((right - left0 - 24) / W));
   if (pager.page >= pager.pages) pager.page = pager.pages - 1;
-  setPage(false);
+  setPage();
 }
 function pageOf(el) {
-  const tx = $('txt'), r = el.getClientRects()[0]; if (!r) return pager.page;
-  const x = r.left - tx.getBoundingClientRect().left;
+  const r = el.getClientRects()[0]; if (!r) return pager.page;
+  const x = r.left - $('txt').getBoundingClientRect().left;
   return Math.max(0, Math.min(pager.pages - 1, Math.floor(x / pager.w)));
 }
-function setPage(anim, dx = 0) {
-  const tx = $('txt');
-  tx.classList.toggle('anim', !!anim);
-  tx.style.transform = `translateX(${-pager.page * pager.w + dx}px)`;
+const showAt = (tx, n) => tx.style.transform = `translateX(${-n * pager.w}px)`;
+function setPage() {
+  showAt($('txt'), pager.page);
   $('pgno').textContent = `Page ${pager.page + 1} of ${pager.pages}`;
 }
-function goPage(n, anim = true) { pager.page = Math.max(0, Math.min(pager.pages - 1, n)); setPage(anim); }
+// f = where the fold is, 0..W. Top layer shows [0,f], the back of the page covers [2f-W, f], the page below shows [f, W].
+function drawFold(f) {
+  const W = pager.w, top = curl.dir > 0 ? $('layT') : $('layU');
+  top.style.clipPath = `inset(0 ${Math.max(0, W - f)}px 0 0)`;
+  const fold = $('fold'), bw = Math.max(0, W - f);
+  fold.style.display = bw > 1 && f > 0 ? 'block' : 'none';
+  fold.style.left = (f - Math.min(bw, f)) + 'px'; fold.style.width = Math.min(bw, f) + 'px';
+  fold.style.setProperty('--k', Math.min(1, bw / W * 2).toFixed(3));
+}
+const curl = { dir: 0, f: 0 };
+function startCurl(dir) {
+  // copy the text into the second layer; forward: copy shows the NEXT page under the real one;
+  // backward: copy shows the PREVIOUS page lying down on top of the real one.
+  curl.dir = dir;
+  const U = $('txtU');
+  U.innerHTML = $('txt').innerHTML;
+  showAt(U, pager.page + dir);
+  $('layU').style.zIndex = dir > 0 ? 1 : 3; $('layT').style.zIndex = 2;
+  curl.f = dir > 0 ? pager.w : 0;
+  drawFold(curl.f);
+}
+function endCurl() {
+  $('layT').style.clipPath = $('layU').style.clipPath = '';
+  $('fold').style.display = 'none';
+  $('layU').style.zIndex = 1; $('txtU').innerHTML = '';
+  curl.dir = 0;
+}
+function animFold(to, ms) {
+  return new Promise(res => {
+    const from = curl.f, t0 = performance.now();
+    const step = now => {
+      const k = Math.min(1, (now - t0) / ms), e = 1 - Math.pow(1 - k, 3);
+      curl.f = from + (to - from) * e; drawFold(curl.f);
+      if (k < 1) requestAnimationFrame(step); else res();
+    };
+    requestAnimationFrame(step);
+  });
+}
+async function goPage(n, anim = true) {
+  n = Math.max(0, Math.min(pager.pages - 1, n));
+  if (n === pager.page) return setPage();
+  if (!anim || Math.abs(n - pager.page) > 1 || pager.busy || !pager.w) { pager.page = n; endCurl(); return setPage(); }
+  pager.busy = true;
+  const dir = n > pager.page ? 1 : -1;
+  startCurl(dir);
+  await animFold(dir > 0 ? 0 : pager.w, 650);
+  pager.page = n; setPage(); endCurl();
+  pager.busy = false;
+}
 async function turn(dir) {
   userScrollAt = Date.now();
   if (dir > 0 && pager.page >= pager.pages - 1) {
@@ -707,28 +775,45 @@ async function turn(dir) {
     return;
   }
   if (dir < 0 && pager.page <= 0) {
-    if (cur.ch > 0) { const playing = !audio.paused; await loadChapter(cur.ch - 1, 0, false); goPage(pager.pages - 1, false); userScrollAt = Date.now(); if (playing) audio.play().catch(() => {}); }
+    if (cur.ch > 0) { const playing = !audio.paused; await loadChapter(cur.ch - 1, 0, false); pager.page = pager.pages - 1; setPage(); userScrollAt = Date.now(); if (playing) audio.play().catch(() => {}); }
     return;
   }
-  goPage(pager.page + dir);
+  await goPage(pager.page + dir);
 }
 (() => {
   const pg = $('page');
   pg.addEventListener('scroll', () => { pg.scrollLeft = 0; pg.scrollTop = 0; });   // the page never scrolls; it only turns
-  let x0 = null, y0 = 0, dx = 0, swiping = false;
-  pg.addEventListener('pointerdown', e => { x0 = e.clientX; y0 = e.clientY; dx = 0; swiping = false; });
+  let x0 = null, y0 = 0, dx = 0, swiping = false, left0 = 0;
+  pg.addEventListener('pointerdown', e => { if (pager.busy) return; x0 = e.clientX; y0 = e.clientY; dx = 0; swiping = false; left0 = pg.getBoundingClientRect().left; });
   pg.addEventListener('pointermove', e => {
     if (x0 === null) return;
     dx = e.clientX - x0;
-    if (!swiping && Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(e.clientY - y0)) { swiping = true; try { pg.setPointerCapture(e.pointerId); } catch {} }
-    if (swiping) setPage(false, dx);
+    if (!swiping && Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(e.clientY - y0)) {
+      const dir = dx < 0 ? 1 : -1;
+      if ((dir > 0 && pager.page >= pager.pages - 1) || (dir < 0 && pager.page <= 0)) { swiping = 'edge'; return; }
+      swiping = true; try { pg.setPointerCapture(e.pointerId); } catch {}
+      startCurl(dir);
+    }
+    if (swiping === true) {   // the fold follows the finger
+      const x = Math.max(0, Math.min(pager.w, e.clientX - left0));
+      curl.f = curl.dir > 0 ? Math.min(pager.w, x + (pager.w - (x0 - left0)) * 0) : x;
+      if (curl.dir > 0) curl.f = Math.max(0, Math.min(pager.w, pager.w + dx * 1.2));
+      else curl.f = Math.max(0, Math.min(pager.w, dx * 1.2));
+      drawFold(curl.f);
+    }
   });
-  const end = () => {
+  const end = async () => {
     if (x0 === null) return;
     x0 = null;
     if (!swiping) return;
     turn.blockClick = Date.now();
-    if (dx < -50) turn(1); else if (dx > 50) turn(-1); else setPage(true);
+    if (swiping === 'edge') { swiping = false; return turn(dx < 0 ? 1 : -1); }
+    swiping = false;
+    const dir = curl.dir, done = dir > 0 ? dx < -50 : dx > 50;
+    pager.busy = true; userScrollAt = Date.now();
+    await animFold(done === (dir > 0) ? 0 : pager.w, done ? 420 : 260);
+    if (done) { pager.page += dir; setPage(); }
+    endCurl(); pager.busy = false;
   };
   pg.addEventListener('pointerup', end); pg.addEventListener('pointercancel', end);
   addEventListener('keydown', e => {
@@ -810,6 +895,7 @@ function sheet(id) {
 }
 $('dim').onclick = () => sheet(null);
 $('rAa').onclick = () => sheet('sheetAa');
+$('rSpd').onclick = () => sheet('sheetSpd');
 $('rToc').onclick = () => {
   $('tocList').innerHTML = cur.book.chapters.map((c, i) => `<button class="chap${i === cur.ch ? ' on' : ''}" data-ch="${i}"><span>${esc(c.title || 'Chapter ' + (i + 1))}</span><small>${fmt(c.duration)}</small></button>`).join('');
   sheet('sheetToc');
