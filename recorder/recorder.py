@@ -23,7 +23,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import books
 
-VERSION = "0.3.1"
+VERSION = "0.3.2"
 
 HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
@@ -143,6 +143,17 @@ def ensure_ffmpeg():
     return os.path.join(FFMPEG_DIR, "ffmpeg.exe")
 
 
+def folder_size(root):
+    total = 0
+    for d, _, files in os.walk(root):
+        for f in files:
+            try:
+                total += os.path.getsize(os.path.join(d, f))
+            except OSError:
+                pass
+    return total
+
+
 def find_file(root, name):
     for d, _, files in os.walk(root):
         if name in files:
@@ -188,7 +199,16 @@ class Engine:
         self.proc = subprocess.Popen(cmd, cwd=os.path.dirname(exe), stdout=logf, stderr=subprocess.STDOUT, creationflags=flags)
         url = "http://127.0.0.1:%d" % ENGINE_PORT
         t0 = time.time()
+        base = folder_size(MODEL_DIR)
+        expect = {"breeze": 3.4e9, "voxtral": 4.4e9}[kind]
+        last_check = 0
         while time.time() - t0 < 3600:  # the first start also downloads the voice (a few GB)
+            if time.time() - last_check > 1.5:
+                last_check = time.time()
+                got = folder_size(MODEL_DIR) - base
+                if got > 5e6:  # the engine is downloading the voice: show how far it is
+                    set_setup("download", "Downloading the %s voice (one time): %.1f of about %.1f GB"
+                              % (kind.title(), got / 1e9, expect / 1e9), min(99, int(got * 100 / expect)))
             if self.proc.poll() is not None:
                 raise RuntimeError("The voice engine stopped while loading (code %s). See engine-log.txt" % self.proc.returncode)
             try:
@@ -344,8 +364,7 @@ def _setup():
             exe = ensure_engine()
             set_setup("download", "Getting sound tools…", 0)
             ensure_ffmpeg()
-            set_setup("loading", "Starting %s on your graphics card… The first time it downloads the voice (about 3 GB), "
-                      "so this can take a while." % kind.title(), 100)
+            set_setup("loading", "Starting %s on your graphics card…" % kind.title(), 0)
             if kind == "breeze" and not s.get("breeze_license"):
                 with LOCK:
                     STATE["license"] = LICENSE_TEXT
