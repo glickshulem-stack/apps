@@ -138,6 +138,17 @@ input,textarea{font:inherit}
 .chap.on{color:var(--gold3)}
 .chap small{color:var(--muted);flex:none}
 .loading{color:var(--muted);text-align:center;padding:60px 20px}
+.rec{font-weight:600;font-size:11px;color:var(--gold2)}
+.rec::before{content:'';display:inline-block;width:7px;height:7px;border-radius:50%;background:#e2564a;margin-right:5px;vertical-align:1px;animation:recb 1.6s infinite}
+@keyframes recb{50%{opacity:.25}}
+.cv .ribbon{position:absolute;left:0;right:0;bottom:0;padding:4px 2px;background:#0f1626e6;color:var(--gold3);font:600 10px Inter,sans-serif;text-align:center}
+.cv .ribbon::before{content:'';display:inline-block;width:6px;height:6px;border-radius:50%;background:#e2564a;margin-right:4px;vertical-align:1px;animation:recb 1.6s infinite}
+.pendpg{margin:30px auto;max-width:300px;text-align:center;border:1px solid var(--line);border-radius:14px;padding:26px 18px;display:flex;flex-direction:column;gap:10px;align-items:center;break-inside:avoid}
+.pendpg .mic{font-size:34px}
+.pendpg b{font-size:18px}
+.pendpg .eta{color:var(--gold2);font-weight:600}
+.pendpg small{color:var(--muted)}
+.chap.wait span,.chap.wait small{opacity:.55}
 
 /* voices + requests */
 .acts{display:flex;gap:10px;padding:0 16px}
@@ -300,7 +311,7 @@ input,textarea{font:inherit}
 <div class="toast" id="toast"></div>
 
 <script type="module">
-const VERSION = '0.6.0';
+const VERSION = '0.7.0';
 const FB_CONFIG = { apiKey:'AIzaSyC9HRHjPw7WebTY-6OaRipAcC5rtNMH8dA', authDomain:'app-vault-962b9.firebaseapp.com', projectId:'app-vault-962b9' };
 const FB_SDK = 'https://www.gstatic.com/firebasejs/10.14.1/';
 const DEV = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && new URLSearchParams(location.search).has('dev');
@@ -318,6 +329,13 @@ let toastT;
 function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 2600); }
 function show(id) { document.querySelectorAll('.screen').forEach(s => s.classList.toggle('on', s.id === id)); }
 const fmt = s => { s = Math.max(0, Math.floor(s || 0)); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = s % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); };
+const soon = ms => {   // 'about 12 min' from an epoch-ms estimate
+  if (!ms) return 'soon';
+  const m = Math.ceil((ms - Date.now()) / 60000);
+  if (m <= 1) return 'in a minute or so';
+  return m < 60 ? `in about ${m} min` : `in about ${Math.floor(m / 60)} h ${m % 60} min`;
+};
+const readyCount = b => (b.chapters || []).filter(c => !c.pending).length;
 const fmtLong = s => { s = Math.round((s || 0) / 60); const h = Math.floor(s / 60), m = s % 60; return h ? `${h} h ${m} m` : `${m} m`; };
 const ICON_PLAY = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4v16l13-8z"/></svg>';
 const ICON_PAUSE = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg>';
@@ -456,7 +474,8 @@ function coverHTML(b, w, h, fs) {
   const hue = [...b.id].reduce((a, c) => a + c.charCodeAt(0), 0);
   const cols = ['#5a1f2b', '#1d3557', '#6b3e1e', '#3b2350', '#2a4a5e', '#2b1a1a', '#4a3a1a', '#1f3a4a'];
   const img = b.cover ? `<img src="${fileUrl(b.id, b.cover)}" alt="" onerror="this.remove()">` : '';
-  return `<div class="cv" style="${st};background:linear-gradient(160deg,${cols[hue % cols.length]},#0b0f1a)">${img ? '' : `<div class="cvb"><b style="font-size:${fs || 13}px">${esc(b.title)}</b><i>${esc(b.author)}</i></div>`}${img}</div>`;
+  const rib = b.recording ? '<div class="ribbon">Recording</div>' : '';
+  return `<div class="cv" style="${st};background:linear-gradient(160deg,${cols[hue % cols.length]},#0b0f1a)">${img ? '' : `<div class="cvb"><b style="font-size:${fs || 13}px">${esc(b.title)}</b><i>${esc(b.author)}</i></div>`}${img}${rib}</div>`;
 }
 const progress = () => store.get('progress', {});
 function pct(b) {
@@ -476,7 +495,7 @@ function renderLib() {
   }
   const saved = store.get('saved', {});
   if (!books.length) {} else if (prefs.lib === 'list') {
-    html += `<div class="sec">All books</div>` + books.map(b => `<button class="row" data-open="${esc(b.id)}">${coverHTML(b, 54, 80, 8)}<div class="in"><h3>${esc(b.title)}</h3><p>${esc(b.author)}${b.author ? ' · ' : ''}${fmtLong(b.duration)}</p><div class="pb"><i style="width:${pct(b)}%"></i></div></div>${saved[b.id] ? '<span class="tag">✓ Saved</span>' : ''}</button>`).join('');
+    html += `<div class="sec">All books</div>` + books.map(b => `<button class="row" data-open="${esc(b.id)}">${coverHTML(b, 54, 80, 8)}<div class="in"><h3>${esc(b.title)}</h3><p>${esc(b.author)}${b.author ? ' · ' : ''}${b.recording ? `<span class="rec">Recording</span> · ${readyCount(b)} of ${b.chapters.length} chapters ready · done ${soon(b.eta)}` : fmtLong(b.duration)}</p><div class="pb"><i style="width:${pct(b)}%"></i></div></div>${saved[b.id] ? '<span class="tag">✓ Saved</span>' : ''}</button>`).join('');
   } else {
     html += `<div class="sec">My shelf</div>`;
     for (let i = 0; i < books.length; i += 3)
@@ -580,7 +599,7 @@ async function renderMyReqs() {
 // ---------- saving whole books on the phone ----------
 function bookFiles(b) {   // the files of the voice being listened to
   const v = cur.book === b ? cv() : voicesOf(b)[0];
-  return [...(b.cover ? [b.cover] : []), v.path + 'book.json', ...v.chapters.flatMap(c => [v.path + c.text, v.path + c.audio])];
+  return [...(b.cover ? [b.cover] : []), v.path + 'book.json', ...v.chapters.filter(c => !c.pending).flatMap(c => [v.path + c.text, v.path + c.audio])];
 }
 async function saveBook(b) {
   if (!('caches' in window)) { toast('This browser cannot save books.'); return; }
@@ -664,6 +683,8 @@ async function loadChapter(ch, t, play) {
   const b = cur.book, v = cv(), c = v.chapters[ch];
   cur.ch = ch; cur.idx = -1;
   $('rChap').textContent = `Chapter ${ch + 1} of ${v.chapters.length}`;
+  clearTimeout(cur.waitT); cur.waiting = false;
+  if (c.pending) return showPending(ch, play);
   $('txt').innerHTML = '<div class="loading">Loading…</div>';
   try { cur.data = await getJSON(fileUrl(b.id, v.path + c.text)); }
   catch { $('txt').innerHTML = '<div class="loading">Could not open this chapter. Check the internet.</div>'; return; }
@@ -684,6 +705,35 @@ async function loadChapter(ch, t, play) {
   setMedia();
   if (play) audio.play().catch(() => {});
   updatePlay();
+}
+// a chapter the Recorder hasn't finished yet: say when it'll be ready, check every 45 s, start by itself
+function showPending(ch, play) {
+  const b = cur.book, v = cv(), c = v.chapters[ch];
+  cur.waiting = true; cur.waitPlay = !!play; cur.data = null; cur.sents = []; cur.els = [];
+  audio.pause(); audio.removeAttribute('src'); audio.load();
+  let html = ch === 0 && b.cover ? `<div class="coverpg"><img src="${fileUrl(b.id, b.cover)}" alt=""><b>${esc(b.title)}</b><small>${esc(b.author || '')}</small></div>` : '';
+  html += c.title ? `<h3>${esc(c.title)}</h3>` : '';
+  html += `<div class="pendpg"><div class="mic">🎙</div><b>This chapter is being recorded</b><div class="eta">Ready ${soon(c.ready)}</div><small>${readyCount(v)} of ${v.chapters.length} chapters are ready. ${play ? 'It will start by itself when it\'s ready.' : 'Press play when it\'s ready.'}</small></div>`;
+  $('txt').innerHTML = html;
+  layout(); goPage(ch === 0 && b.cover ? 1 : 0, false);
+  const im = $('txt').querySelector('.coverpg img'); if (im) im.onload = im.onerror = () => layout();
+  setMedia(); updatePlay();
+  cur.waitT = setTimeout(checkPending, 45000);
+}
+async function checkPending() {
+  if (!cur.waiting || !cur.book) return;
+  try {
+    const j = await getJSON('/api/books?k=' + encodeURIComponent(key || '')); books = j.books || []; store.set('books', books);
+    const nb = books.find(x => x.id === cur.book.id);
+    if (nb) {
+      const name = cv().name; cur.book = nb; cur.voices = voicesOf(nb);
+      cur.vi = Math.max(0, cur.voices.findIndex(v => v.name === name)); setVoiceChip();
+      const c = cv().chapters[cur.ch];
+      if (c && !c.pending) { const p = cur.waitPlay; await loadChapter(cur.ch, 0, p); if (p) toast('Ready: ' + (c.title || 'Chapter ' + (cur.ch + 1))); return; }
+      if (cur.waiting) return showPending(cur.ch, cur.waitPlay);
+    }
+  } catch {}
+  if (cur.waiting) cur.waitT = setTimeout(checkPending, 45000);
 }
 function sentAt(t) {
   const s = cur.sents; let lo = 0, hi = s.length - 1, ans = -1;
@@ -867,7 +917,7 @@ audio.addEventListener('error', async () => {
   toast('The audio could not play. Check the internet, or save the book on this phone.');
 });
 audio.addEventListener('playing', () => { delete audio.dataset.retried; });
-$('bPlay').onclick = () => { if (audio.paused) audio.play().catch(() => toast('Tap play again.')); else audio.pause(); };
+$('bPlay').onclick = () => { if (cur.waiting) { const c = cv().chapters[cur.ch]; cur.waitPlay = true; return toast('Not ready yet. It starts by itself ' + soon(c && c.ready).replace(/^in /, 'in ') + '.'); } if (audio.paused) audio.play().catch(() => toast('Tap play again.')); else audio.pause(); };
 const seek = t => { audio.currentTime = Math.max(0, Math.min((audio.duration || 1e9) - 0.1, t)); tick(true); };
 $('bBack15').onclick = () => seek(audio.currentTime - 15);
 $('bFwd15').onclick = () => seek(audio.currentTime + 15);
@@ -932,7 +982,7 @@ $('voicePick').addEventListener('click', async e => {
 });
 $('rSpd').onclick = () => sheet('sheetSpd');
 $('rToc').onclick = () => {
-  $('tocList').innerHTML = cv().chapters.map((c, i) => `<button class="chap${i === cur.ch ? ' on' : ''}" data-ch="${i}"><span>${esc(c.title || 'Chapter ' + (i + 1))}</span><small>${fmt(c.duration)}</small></button>`).join('');
+  $('tocList').innerHTML = cv().chapters.map((c, i) => `<button class="chap${i === cur.ch ? ' on' : ''}${c.pending ? ' wait' : ''}" data-ch="${i}"><span>${esc(c.title || 'Chapter ' + (i + 1))}</span><small>${c.pending ? '🎙 ready ' + soon(c.ready) : fmt(c.duration)}</small></button>`).join('');
   sheet('sheetToc');
   const on = $('tocList').querySelector('.on'); if (on) on.scrollIntoView({ block: 'center' });
 };
@@ -943,6 +993,7 @@ $('rSave').onclick = async () => {
     if (confirm('This book is saved on this phone. Remove it from the phone?')) { await removeSaved(b.id); toast('Removed from this phone.'); }
     return;
   }
+  if (b.recording) return toast('This book is still being recorded. You can save it once it\'s finished.');
   toast('Saving the whole book on this phone…');
   if (await saveBook(b)) toast('Saved. It now plays without internet.');
   setSaveIcon();
