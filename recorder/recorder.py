@@ -15,6 +15,7 @@ import threading
 import time
 import traceback
 import urllib.error
+import urllib.parse
 import urllib.request
 import wave
 import webbrowser
@@ -25,7 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import books
 import cloud
 
-VERSION = "0.4.9"
+VERSION = "0.5.0"
 
 HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
@@ -89,7 +90,7 @@ def keep_source(job, data):
 
 
 def save_queue():
-    items = [{k: j.get(k) for k in ("id", "name", "src", "voice", "status", "req", "pct")}
+    items = [{k: j.get(k) for k in ("id", "name", "src", "voice", "status", "req", "pct", "publish")}
              for j in list(STATE["jobs"]) if j["status"] not in ("done",) and j.get("src")]
     try:
         os.makedirs(QUEUE_DIR, exist_ok=True)
@@ -110,9 +111,20 @@ def save_queue():
             pass
 
 
+def keep_awake(on):
+    """While a book records, Windows must not go to sleep (the screen may still turn off)."""
+    if os.name == "nt":
+        import ctypes
+        ctypes.windll.kernel32.SetThreadExecutionState(0x80000000 | (0x00000001 if on else 0))
+
+
 def queue_saver():
-    last = None
+    last, awake = None, False
     while True:
+        busy = any(j["status"] in ("waiting", "recording") for j in STATE["jobs"])
+        if busy != awake:
+            keep_awake(busy)
+            awake = busy
         snap = json.dumps([(j["id"], j["status"], j.get("voice")) for j in STATE["jobs"]])
         if snap != last:
             save_queue()
@@ -135,7 +147,7 @@ def load_queue():
             continue
         was = it.get("status")
         job = {"id": it["id"], "name": it["name"], "title": book["title"], "book": book, "src": it["src"],
-               "pct": it.get("pct") or 0, "chapters": len(book["chapters"]), "voice": it.get("voice"), "req": it.get("req"),
+               "pct": it.get("pct") or 0, "chapters": len(book["chapters"]), "voice": it.get("voice"), "req": it.get("req"), "publish": it.get("publish", True),
                "status": "waiting" if was in ("waiting", "recording", "paused") else (was or "ready")}
         if job["status"] == "cancelled":
             job["status"] = "stopped"
@@ -507,12 +519,13 @@ def encode(ffmpeg, wav_path, m4a_path):
 def record(job):
     book = job["book"]
     voice = job["voice"]
-    folder = os.path.join(OUT, slug(book["title"]))
+    top = os.path.join(OUT, slug(book["title"]))
+    folder = os.path.join(top, "v", voice)  # each voice of a book in its own folder
     os.makedirs(folder, exist_ok=True)
     job["folder"] = folder
     ffmpeg = ensure_ffmpeg()
     if book.get("cover"):
-        with open(os.path.join(folder, "cover.jpg"), "wb") as f:
+        with open(os.path.join(top, "cover.jpg"), "wb") as f:
             f.write(book["cover"])
     chapters = []
     for ci, ch in enumerate(book["chapters"]):
@@ -628,7 +641,7 @@ def worker():
         try:
             record(job)
             job["status"], job["pct"] = "done", 100
-            if CLOUD.signed_in():  # put it on the website in the background; the next book can start recording
+            if CLOUD.signed_in() and job.get("publish", True):  # put it on the website in the background
                 threading.Thread(target=upload_then, args=(job,), daemon=True).start()
         except InterruptedError:
             if job.get("_pool"):
@@ -665,27 +678,41 @@ def mark_online(key, bid, on):
     save_settings(s)
 
 
+def entry_of(folder):
+    """'Book' (old single-voice folder) or 'Book/v/Voice'."""
+    rel = os.path.relpath(folder, OUT).replace(os.sep, "/")
+    return rel
+
+
 def upload_folder(folder):
-    bid = os.path.basename(folder)
-    UPLOADS[bid] = {"status": "uploading", "pct": 0}
+    eid = entry_of(folder)
+    parts = eid.split("/")
+    bid, voice = parts[0], (parts[2] if len(parts) == 3 else None)
+    UPLOADS[eid] = {"status": "uploading", "pct": 0}
 
     def prog(i, n):
-        UPLOADS[bid]["pct"] = int(i * 100 / n)
-        UPLOADS[bid]["files"] = "%d of %d files" % (i, n)
+        UPLOADS[eid]["pct"] = int(i * 100 / n)
+        UPLOADS[eid]["files"] = "%d of %d files" % (i, n)
     try:
-        CLOUD.upload_book(folder, bid, prog)
-        UPLOADS[bid] = {"status": "online", "pct": 100}
-        mark_online("online_books", bid, True)
-        log("uploaded book", bid)
+        if voice:
+            cover = os.path.join(OUT, bid, "cover.jpg")
+            if os.path.exists(cover):
+                with open(cover, "rb") as f:
+                    CLOUD.put_file(bid, "cover.jpg", f.read(), "image/jpeg")
+            CLOUD.upload_book(folder, bid, prog, prefix="v/%s/" % voice)
+        else:
+            CLOUD.upload_book(folder, bid, prog)
+        UPLOADS[eid] = {"status": "online", "pct": 100}
+        mark_online("online_books", eid, True)
+        log("uploaded book", eid)
     except Exception as e:
         log("upload failed:", traceback.format_exc())
-        UPLOADS[bid] = {"status": "failed", "error": str(e)[:300]}
+        UPLOADS[eid] = {"status": "failed", "error": str(e)[:300]}
 
 
 def upload_then(job):
     upload_folder(job["folder"])
-    bid = os.path.basename(job["folder"])
-    if job.get("req") and UPLOADS.get(bid, {}).get("status") == "online":
+    if job.get("req") and UPLOADS.get(entry_of(job["folder"]), {}).get("status") == "online":
         safe(CLOUD.set_status, "bookRequests", job["req"], "done")  # the reader's request is answered
         log("request done:", job["req"])
 
@@ -708,23 +735,29 @@ def record_request(req):
     add_job(req.get("fileName") or os.path.basename(req["file"]).split("-", 1)[-1], data, voice, req["id"])
 
 
-def remove_book(bid):
-    UPLOADS[bid] = {"status": "removing"}
+def remove_book(eid):
+    UPLOADS[eid] = {"status": "removing"}
     try:
-        CLOUD.delete_book(bid)
-        mark_online("online_books", bid, False)
-        UPLOADS.pop(bid, None)
+        CLOUD.delete_book(eid)  # 'Book' removes all of it, 'Book/v/Voice' only that voice
+        mark_online("online_books", eid, False)
+        UPLOADS.pop(eid, None)
     except Exception as e:
         log("remove failed:", traceback.format_exc())
-        UPLOADS[bid] = {"status": "failed", "error": str(e)[:300]}
+        UPLOADS[eid] = {"status": "failed", "error": str(e)[:300]}
 
 
 def local_books():
     out = []
     online = load_settings().get("online_books", {})
-    if os.path.isdir(OUT):
-        for d in sorted(os.listdir(OUT)):
-            bj = os.path.join(OUT, d, "book.json")
+    if not os.path.isdir(OUT):
+        return out
+    for d in sorted(os.listdir(OUT)):
+        cands = [d]
+        vdir = os.path.join(OUT, d, "v")
+        if os.path.isdir(vdir):
+            cands += [d + "/v/" + v for v in sorted(os.listdir(vdir))]
+        for eid in cands:
+            bj = os.path.join(OUT, *eid.split("/"), "book.json")
             if not os.path.exists(bj):
                 continue
             try:
@@ -732,11 +765,17 @@ def local_books():
                     m = json.load(f)
             except Exception:
                 continue
-            u = UPLOADS.get(d, {})
-            out.append({"id": d, "title": m.get("title") or d, "voice": m.get("voice"), "chapters": len(m.get("chapters", [])),
-                        "hours": round(m.get("duration", 0) / 3600, 1), "online": d in online,
+            u = UPLOADS.get(eid, {})
+            out.append({"id": eid, "title": m.get("title") or d, "voice": m.get("voice"),
+                        "chapters": [c.get("title") for c in m.get("chapters", [])],
+                        "hours": round(m.get("duration", 0) / 3600, 1), "online": eid in online,
                         "up": u.get("status"), "pct": u.get("pct"), "files": u.get("files"), "error": u.get("error")})
     return out
+
+
+def entry_folder(eid):
+    parts = [os.path.basename(x) for x in (eid or "").split("/") if x not in ("", ".", "..")]
+    return os.path.join(OUT, *parts) if parts else None
 
 
 def sample_line(name):
@@ -846,7 +885,8 @@ def voices_info():
 def public_jobs():
     out = []
     for j in STATE["jobs"]:
-        out.append({k: j.get(k) for k in ("id", "name", "title", "status", "pct", "eta", "chapter", "chapters", "error", "voice", "folder", "skipped")})
+        out.append({k: j.get(k) for k in ("id", "name", "title", "status", "pct", "eta", "chapter", "chapters", "error", "voice", "folder", "skipped")}
+                    | {"publish": j.get("publish", True)})
     return out
 
 
@@ -902,6 +942,15 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, local_books())
         if self.path == "/voicelist":
             return self.send(200, voices_info())
+        if self.path.startswith("/bookfile?"):
+            q = urllib.parse.parse_qs(self.path.split("?", 1)[1])
+            folder = entry_folder(q.get("id", [""])[0])
+            f = os.path.basename(q.get("f", [""])[0])
+            p = os.path.join(folder or "", f)
+            if folder and f.endswith(".m4a") and os.path.exists(p):
+                with open(p, "rb") as fh:
+                    return self.send(200, fh.read(), "audio/mp4")
+            return self.send(404, {"error": "no file"})
         if self.path.startswith("/voicefile"):
             n = urllib.request.unquote(self.path.split("name=")[-1])
             p = os.path.join(VOICE_DIR, os.path.basename(n) + ".wav")
@@ -988,9 +1037,19 @@ class Handler(BaseHTTPRequestHandler):
             for j in list(STATE["jobs"]):
                 if j["id"] != body.get("id"):
                     continue
-                if act == "start" and j["status"] in ("ready", "stopped", "failed"):
-                    if body.get("voice"):
-                        j["voice"] = body["voice"]
+                if act == "publish":
+                    j["publish"] = bool(body.get("on"))
+                elif act == "start" and j["status"] in ("ready", "stopped", "failed"):
+                    vs = [v for v in (body.get("voices") or []) if v in STATE["voices"]]
+                    if vs:
+                        j["voice"] = vs[0]
+                        for v in vs[1:]:  # the same book in more voices: one more job each, in line
+                            k = dict(j, id=j["id"] + "-" + v, voice=v, status="waiting", pct=0)
+                            for x in ("cancel", "paused", "error", "folder", "_running", "skipped"):
+                                k.pop(x, None)
+                            with LOCK:
+                                STATE["jobs"].append(k)
+                            JOBQ.put(k)
                     j.pop("cancel", None), j.pop("paused", None), j.pop("error", None)
                     j["status"] = "waiting"
                     JOBQ.put(j)
@@ -1045,7 +1104,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, {"ok": True})
         if self.path == "/book":
             bid, act = body.get("id"), body.get("action")
-            folder = os.path.join(OUT, os.path.basename(bid or ""))
+            folder = entry_folder(bid) or OUT
             if act == "upload" and os.path.isdir(folder):
                 threading.Thread(target=upload_folder, args=(folder,), daemon=True).start()
             elif act == "remove":

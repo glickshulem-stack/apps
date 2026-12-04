@@ -119,6 +119,17 @@
 <script>
 const $ = id => document.getElementById(id);
 let state = null, audio = null;
+async function startJob(id){
+  const vs=[...document.querySelectorAll('input[name="v'+id+'"]:checked')].map(x=>x.value);
+  if(!vs.length){ alert('Tick at least one voice.'); return; }
+  event.target.textContent='…'; event.target.disabled=true;
+  await post('/jobact',{id, action:'start', voices:vs}); refresh();
+}
+let lAudio=null; const openLs={};
+function lsId(id){ return 'ls-'+id.replace(/[^A-Za-z0-9]/g,'_'); }
+function listen(id, i){ const box=$(lsId(id)); if(i===undefined){ openLs[id]=!openLs[id]; box.style.display = openLs[id]?'':'none'; return; }
+  if(lAudio) lAudio.pause(); lAudio=new Audio('/bookfile?id='+encodeURIComponent(id)+'&f=ch'+String(i+1).padStart(3,'0')+'.m4a'); lAudio.controls=true; lAudio.dataset.box=lsId(id);
+  const p=box.querySelector('.pl'); p.innerHTML=''; p.appendChild(lAudio); lAudio.play(); }
 async function setSpeed(power){ await post('/speed',{power}); refresh(); }
 async function loadGpu(){ try{ const g = await (await fetch('/gpu')).json();
   $('gpu').innerHTML = g.error ? 'Could not read the graphics card.' : esc(g.name)+' · working <b>'+g.use+'%</b> · '+g.temp+'°C · fan '+g.fan+'% · memory '+(g.mem/1024).toFixed(1)+' of '+(g.memTotal/1024).toFixed(0)+' GB · '+Math.round(g.power)+' W'; }catch(e){} }
@@ -232,16 +243,18 @@ async function recordReq(id){
 async function setQ(id, st){ const r = await post('/request',{id, status:st}); if(r.error) alert(r.error); loadList('requests'); }
 async function loadBooks(){
   const B = await (await fetch('/books')).json(); const on = state && state.signedIn;
-  $('books').innerHTML = B.length ? B.map(b => {
-    let st = '', acts = '<button class="plain" onclick="post(\'/book\',{id:\''+esc(b.id)+'\',action:\'open\'})">Folder</button>';
+  const html = B.length ? B.map(b => {
+    let st = '', acts = '<button class="plain" onclick="listen(\''+esc(b.id)+'\')">▶ Listen</button><button class="plain" onclick="post(\'/book\',{id:\''+esc(b.id)+'\',action:\'open\'})">Folder</button>';
     if (b.up==='uploading') st = 'Uploading to the website… '+(b.files||'');
     else if (b.up==='removing') st = 'Taking it off the website…';
     else if (b.up==='failed') { st = '<span class="err">Website: '+esc(b.error)+'</span>'; if(on) acts = '<button onclick="bookAct(\''+esc(b.id)+'\',\'upload\')">Try again</button>'+acts; }
     else if (b.online) { st = '<span class="done">✓ On the website</span>'; if(on) acts = '<button class="plain" onclick="if(confirm(\'Take this book off the website?\'))bookAct(\''+esc(b.id)+'\',\'remove\')">Remove from website</button>'+acts; }
     else { st = 'Only on this PC'; if(on) acts = '<button onclick="bookAct(\''+esc(b.id)+'\',\'upload\')">Put on website</button>'+acts; }
     const bar = b.up==='uploading' ? '<div class="bar"><i style="width:'+(b.pct||0)+'%"></i></div>' : '';
-    return '<div class="item" style="display:block"><div class="row" style="justify-content:space-between"><b>'+esc(b.title)+'</b><div class="acts">'+acts+'</div></div><div class="m">'+esc(nice(b.voice||''))+' · '+b.chapters+' chapters · '+b.hours+' h · '+st+'</div>'+bar+'</div>';
+    return '<div class="item" style="display:block"><div class="row" style="justify-content:space-between"><b>'+esc(b.title)+'</b><div class="acts">'+acts+'</div></div><div class="m">'+esc(nice(b.voice||''))+' · '+b.chapters.length+' chapters · '+b.hours+' h · '+st+'</div>'+bar+'<div id="'+lsId(b.id)+'" style="display:'+(openLs[b.id]?'':'none')+';margin-top:6px"><div class="pl"></div>'+b.chapters.map((c,i)=>'<a style="display:block;font-size:13px;cursor:pointer" onclick="listen(\''+esc(b.id)+'\','+i+')">▶ '+esc(c||('Chapter '+(i+1)))+'</a>').join('')+'</div></div>';
   }).join('') : '<div class="muted">No recorded books yet.</div>';
+  const bx=$('books'); if (bx.dataset.h===html) return; bx.dataset.h=html; bx.innerHTML=html;
+  if (lAudio && lAudio.dataset.box && $(lAudio.dataset.box)) $(lAudio.dataset.box).querySelector('.pl').appendChild(lAudio);
 }
 async function bookAct(id, action){ await post('/book',{id, action}); setTimeout(loadBooks, 300); }
 async function loadVoices(){
@@ -325,9 +338,11 @@ function render(s){
     const id=j.id, A=(a,label,cls,ask)=>'<button class="'+(cls||'plain')+'" onclick="'+(ask?'if(confirm(\''+ask+'\'))':'')+'jobAct(\''+id+'\',\''+a+'\')">'+label+'</button>';
     const rm = A('remove','Remove','plain','Remove this book from the list? Half-made recordings are deleted.');
     const vsel = '<select onchange="jobAct(\''+id+'\',\'voice\',this.value)">'+state.voices.map(v=>'<option value="'+esc(v)+'"'+(v===j.voice?' selected':'')+'>'+esc(nice(v))+'</option>').join('')+'</select>';
-    if (j.status==='ready') { line='Pick the voice, then press Start: '+vsel; btn=A('start','▶ Start','gold')+rm; }
+    const pub = '<label style="margin-left:8px;white-space:nowrap"><input type="checkbox" '+(j.publish?'checked':'')+' onchange="post(\'/jobact\',{id:\''+id+'\',action:\'publish\',on:this.checked})"> Publish when done</label>';
+    const vchk = state.voices.map(v=>'<label style="margin-right:10px;white-space:nowrap"><input type="checkbox" name="v'+id+'" value="'+esc(v)+'"'+(v===j.voice?' checked':'')+'> '+esc(nice(v))+'</label>').join('');
+    if (j.status==='ready') { line='Pick one or more voices, then press Start:<div style="margin-top:4px">'+vchk+'</div>'+pub; btn='<button class="gold" onclick="startJob(\''+id+'\')">▶ Start</button>'+rm; }
     else if (j.status==='waiting') { place++; line = (!firstRec && place===1) ? 'Starting…' : 'Waiting in line ('+(place+(firstRec?1:0))+(place+(firstRec?1:0)===2?'nd':place+(firstRec?1:0)===3?'rd':'th')+'), starts when the book before it is done'; btn=A('pause','Pause')+A('stop','Stop')+rm; }
-    else if (j.status==='recording') { line='Recording chapter '+esc(j.chapter||'1')+' · '+(j.pct||0)+'% · '+eta(j.eta); btn=A('pause','⏸ Pause')+A('stop','Stop','plain','Stop this book? What is done so far is kept, and Start goes on from there.')+rm; }
+    else if (j.status==='recording') { line='Recording chapter '+esc(j.chapter||'1')+' · '+(j.pct||0)+'% · '+eta(j.eta)+pub; btn=A('pause','⏸ Pause')+A('stop','Stop','plain','Stop this book? What is done so far is kept, and Start goes on from there.')+rm; }
     else if (j.status==='paused') { line='Paused at '+(j.pct||0)+'%'; btn=A('resume','▶ Resume','gold')+A('stop','Stop')+rm; }
     else if (j.status==='stopped' || j.status==='cancelled') { line='Stopped at '+(j.pct||0)+'%. Start goes on from where it stopped. Voice: '+vsel; btn=A('start','▶ Start','gold')+rm; }
     else if (j.status==='failed') { line='<span class="err">Failed: '+esc(j.error)+'</span>'; btn=A('start','Try again','gold')+'<button class="plain" onclick="copyLog()">Copy log</button>'+rm; }
