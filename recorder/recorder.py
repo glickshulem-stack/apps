@@ -23,7 +23,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import books
 
-VERSION = "0.3.0"
+VERSION = "0.3.1"
 
 HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
@@ -170,7 +170,7 @@ class Engine:
         self.kind = None
         self.url = os.environ.get("QR_ENGINE_URL")  # tests point this at a pretend engine
 
-    def start(self, exe, kind, model=None):
+    def start(self, exe, kind, model=None, accept=False):
         self.kind = kind
         if os.environ.get("QR_ENGINE_URL"):
             return
@@ -181,6 +181,8 @@ class Engine:
         cmd = [exe, "--server", "--backend", backend, "-m", model or "auto:q8_0", "--cache-dir", MODEL_DIR,
                "--host", "127.0.0.1", "--port", str(ENGINE_PORT), "--tts-max-input-chars", "0",
                "--voice-dir", VOICE_DIR, "--no-spoken-disclaimer", "--accept-marking-responsibility"]
+        if accept:
+            cmd += ["--accept-license", "other"]  # Su pressed "I accept" in the window
         log("engine start:", " ".join(cmd))
         flags = 0x08000000 if os.name == "nt" else 0  # no black console window
         self.proc = subprocess.Popen(cmd, cwd=os.path.dirname(exe), stdout=logf, stderr=subprocess.STDOUT, creationflags=flags)
@@ -319,7 +321,18 @@ def keep_voice(name):
     return name
 
 
+SETUP_LOCK = threading.Lock()
+LICENSE_TEXT = ("Breeze TTS 2 is free for non-commercial use only (BreezeBlue Research and Non-Commercial License v1.1). "
+                "Recording your own books for yourself and for people you share them with privately, without "
+                "charging, is non-commercial. Selling the audio or offering it as a paid service is not allowed.")
+
+
 def setup_thread():
+    with SETUP_LOCK:  # one start at a time, even if the engine buttons are tapped quickly
+        _setup()
+
+
+def _setup():
     try:
         s = load_settings()
         kind = s.get("engine", "breeze")
@@ -333,7 +346,12 @@ def setup_thread():
             ensure_ffmpeg()
             set_setup("loading", "Starting %s on your graphics card… The first time it downloads the voice (about 3 GB), "
                       "so this can take a while." % kind.title(), 100)
-            ENGINE.start(exe, kind)
+            if kind == "breeze" and not s.get("breeze_license"):
+                with LOCK:
+                    STATE["license"] = LICENSE_TEXT
+                set_setup("license", "Breeze needs you to accept its license first.", 0)
+                return
+            ENGINE.start(exe, kind, accept=s.get("breeze_license"))
         else:
             ENGINE.kind = kind
         set_setup("loading", "Checking the voices…", 100)
@@ -619,6 +637,13 @@ class Handler(BaseHTTPRequestHandler):
             os.makedirs(path, exist_ok=True)
             if os.name == "nt":
                 os.startfile(path)
+            return self.send(200, {"ok": True})
+        if self.path == "/accept":
+            s = load_settings()
+            s["breeze_license"] = time.strftime("%Y-%m-%d %H:%M")
+            save_settings(s)
+            log("Breeze license accepted by the user")
+            threading.Thread(target=setup_thread, daemon=True).start()
             return self.send(200, {"ok": True})
         if self.path == "/clearlog":
             for f in (LOG, os.path.join(HOME, "engine-log.txt")):
