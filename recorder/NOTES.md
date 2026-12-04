@@ -3,6 +3,7 @@
 ## What it does
 A Windows program for Su's PC. Su drops in a book (EPUB, PDF or Word) and it records the whole book with a natural AI voice on Su's graphics card (RTX 5070), plus the time of every sentence and word. It is step 1 of the Quillsong reading website: the website will play this audio and light up the words.
 
+- Fish S2 Pro and Higgs are not in CrispASR, so they can't be added this way.
 - Download: https://github.com/glickshulem-stack/apps/releases/latest (file `QuillsongRecorder.exe`, tag `recorder-v<ver>`), built by `.github/workflows/build-recorder.yml` on Windows when `recorder/` changes on main.
 - First run downloads into `%LOCALAPPDATA%\QuillsongRecorder`: the CrispASR engine (Windows CUDA zip from github.com/CrispStrobe/CrispASR releases), ffmpeg (BtbN build) and the Voxtral voice (`cstr/voxtral-4b-tts-GGUF`, Q8_0 4.3 GB).
 - The engine runs as a local server (`crispasr --server --backend voxtral-tts`, port 18765); the window is a local page opened in Edge app mode.
@@ -16,7 +17,8 @@ A Windows program for Su's PC. Su drops in a book (EPUB, PDF or Word) and it rec
 - Licenses are non-commercial (fine for private sharing).
 
 ## Status
-0.1.0: built and tested here with a pretend voice only (no graphics card here). Su is the first real test.
+0.1.0: Voxtral only. Su found the Voxtral voices bad ("so stupid").
+0.2.0: two engines, switch at the top: **Breeze TTS 2** (default, `bt2-tts`, Q8 auto-download into %LOCALAPPDATA%\QuillsongRecorder\models) and Voxtral. Breeze has no ready voices: Su makes one from a description (Make a new voice, 4 ideas), it plays a sample, Keep saves it as voices/<Name>.wav + .txt, and every sentence is then cloned from that sample so the voice stays the same all book long. Text is made speakable first (books.speakable: Mr. → Mister, years, numbers, %, $). Tested here with a stand-in voice only.
 
 ## To-do
 - Su tests 0.1.0: setup, voices, one chapter.
