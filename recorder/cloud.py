@@ -107,7 +107,7 @@ class Cloud:
 
     # ---------------------------------------------------------------- website files
     def put_file(self, book_id, name, data, ctype):
-        url = SITE + "/api/upload/" + urllib.parse.quote(book_id, safe="") + "/" + urllib.parse.quote(name, safe="")
+        url = SITE + "/api/upload/" + urllib.parse.quote(book_id, safe="") + "/" + "/".join(urllib.parse.quote(x, safe="") for x in name.split("/"))
         for attempt in range(4):
             try:
                 h = self.bearer()
@@ -118,7 +118,7 @@ class Cloud:
                     raise
                 time.sleep(3 * (attempt + 1))
 
-    def upload_book(self, folder, book_id, progress=None):
+    def upload_book(self, folder, book_id, progress=None, prefix=""):
         if not NAME_OK.match(book_id):
             raise CloudError("Book name has characters the website can't use: " + book_id)
         files = sorted(f for f in os.listdir(folder) if f.endswith((".m4a", ".json", ".jpg")) and f != "book.json")
@@ -127,12 +127,12 @@ class Cloud:
             with open(os.path.join(folder, f), "rb") as fh:
                 data = fh.read()
             ctype = {"m4a": "audio/mp4", "json": "application/json", "jpg": "image/jpeg"}[f.rsplit(".", 1)[1]]
-            self.put_file(book_id, f, data, ctype)
+            self.put_file(book_id, prefix + f, data, ctype)
             if progress:
                 progress(i + 1, len(files))
 
     def delete_book(self, book_id):
-        _req("DELETE", SITE + "/api/book/" + urllib.parse.quote(book_id, safe=""), None, self.bearer())
+        _req("DELETE", SITE + "/api/book/" + "/".join(urllib.parse.quote(x, safe="") for x in book_id.split("/")), None, self.bearer())
 
     def put_voice(self, name, m4a_bytes):
         self.put_file("_voices", name + ".m4a", m4a_bytes, "audio/mp4")
