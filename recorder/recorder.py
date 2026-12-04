@@ -26,7 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import books
 import cloud
 
-VERSION = "0.6.0"
+VERSION = "0.6.1"
 
 HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
@@ -90,7 +90,7 @@ def keep_source(job, data):
 
 
 def save_queue():
-    items = [{k: j.get(k) for k in ("id", "name", "src", "voice", "status", "req", "pct", "publish")}
+    items = [{k: j.get(k) for k in ("id", "name", "src", "voice", "status", "req", "pct", "publish", "live")}
              for j in list(STATE["jobs"]) if j["status"] not in ("done",) and j.get("src")]
     try:
         os.makedirs(QUEUE_DIR, exist_ok=True)
@@ -147,7 +147,7 @@ def load_queue():
             continue
         was = it.get("status")
         job = {"id": it["id"], "name": it["name"], "title": book["title"], "book": book, "src": it["src"],
-               "pct": it.get("pct") or 0, "chapters": len(book["chapters"]), "voice": it.get("voice"), "req": it.get("req"), "publish": it.get("publish", True),
+               "pct": it.get("pct") or 0, "chapters": len(book["chapters"]), "voice": it.get("voice"), "req": it.get("req"), "publish": it.get("publish", True), "live": it.get("live"),
                "status": "waiting" if was in ("waiting", "recording", "paused") else (was or "ready")}
         if job["status"] == "cancelled":
             job["status"] = "stopped"
@@ -559,6 +559,11 @@ def record(job):
     t_start = time.time()
     meta = {"format": 1, "title": book["title"], "author": book["author"], "voice": voice, "engine": ENGINE.kind,
             "recorder": VERSION, "cover": "cover.jpg" if book.get("cover") else None, "chapters": []}
+    live = Live(job, top, folder, voice, meta, [c["title"] for c in chapters],
+                [sum(len(s) for p in c["paras"] for s in p) for c in chapters]) \
+        if job.get("publish", True) and job.get("live") and CLOUD.signed_in() else None
+    if live:
+        live.start()
     for ci, ch in enumerate(chapters):
         if job.get("cancel"):
             raise InterruptedError()
@@ -573,6 +578,8 @@ def record(job):
                 meta["chapters"].append({"title": ch["title"], "audio": name + ".m4a", "text": name + ".json",
                                          "duration": info["duration"]})
                 done += chars
+                if live:
+                    live.chapter_done(ci, name, 0)
                 continue
         job["chapter"] = "%d of %d" % (ci + 1, len(chapters))
         rate, pcm, t = None, bytearray(), 0.0
@@ -641,9 +648,13 @@ def record(job):
             json.dump(info, f, ensure_ascii=False, separators=(",", ":"))
         meta["chapters"].append({"title": ch["title"], "audio": name + ".m4a", "text": name + ".json", "duration": round(t, 2)})
         log("chapter done", book["title"], name, "%.0fs audio" % t)
+        if live:
+            live.chapter_done(ci, name, time.time() - t_start)
     meta["duration"] = round(sum(c["duration"] for c in meta["chapters"]), 2)
     with open(os.path.join(folder, "book.json"), "w", encoding="utf-8") as f:
         json.dump(meta, f, ensure_ascii=False, indent=1)
+    if live:
+        live.finish()
 
 
 def remove_job_files(job):
@@ -652,6 +663,85 @@ def remove_job_files(job):
     if os.path.isdir(folder) and not os.path.exists(os.path.join(folder, "book.json")):
         shutil.rmtree(folder, ignore_errors=True)
         log("removed unfinished book", job["title"])
+
+
+class Live:
+    """'Publish each chapter as it's done': the book goes on the website at once and fills in chapter by chapter."""
+
+    def __init__(self, job, top, folder, voice, meta, titles, chars):
+        self.job, self.top, self.folder, self.voice = job, top, folder, voice
+        self.meta, self.titles, self.chars = meta, titles, chars
+        self.bid = os.path.basename(top)
+        self.prefix = "v/%s/" % voice
+        self.done = {}  # chapter index -> meta entry
+        self.work_chars, self.work_secs = 0, 0.0
+        self.pool = ThreadPoolExecutor(max_workers=1)  # uploads one after another, never holding up the recording
+
+    def _put(self, name, path, ctype):
+        with open(path, "rb") as f:
+            CLOUD.put_file(self.bid, name, f.read(), ctype)
+
+    def _book_json(self, final=False):
+        m = dict(self.meta)
+        now = time.time()
+        rate = self.work_secs / self.work_chars if self.work_chars else None  # seconds of work per letter
+        chs, ahead = [], 0
+        for i, t in enumerate(self.titles):
+            if i in self.done:
+                chs.append(self.done[i])
+                continue
+            ahead += self.chars[i]
+            e = {"title": t, "pending": True}
+            if rate:
+                e["ready"] = int((now + rate * ahead) * 1000)
+            chs.append(e)
+        m["chapters"] = chs
+        m["duration"] = round(sum(c.get("duration", 0) for c in chs), 2)
+        if not final:
+            m["recording"] = True
+            if rate:
+                m["eta"] = int((now + rate * ahead) * 1000)
+        self.job["uploadEta"] = m.get("eta")
+        return json.dumps(m, ensure_ascii=False).encode()
+
+    def _send_book(self, final=False):
+        data = self._book_json(final)
+        CLOUD.put_file(self.bid, self.prefix + "book.json", data, "application/json")
+
+    def start(self):
+        def go():
+            cover = os.path.join(self.top, "cover.jpg")
+            if os.path.exists(cover):
+                self._put("cover.jpg", cover, "image/jpeg")
+            self._send_book()
+            log("live: book is on the website, chapters follow")
+        self.pool.submit(safe, go)
+
+    def chapter_done(self, ci, name, secs_so_far):
+        with open(os.path.join(self.folder, name + ".json"), encoding="utf-8") as f:
+            dur = json.load(f).get("duration", 0)
+        if secs_so_far:
+            self.work_secs = secs_so_far
+            self.work_chars += self.chars[ci]
+        entry = {"title": self.titles[ci], "audio": name + ".m4a", "text": name + ".json", "duration": dur}
+
+        def go():
+            self._put(self.prefix + name + ".m4a", os.path.join(self.folder, name + ".m4a"), "audio/mp4")
+            self._put(self.prefix + name + ".json", os.path.join(self.folder, name + ".json"), "application/json")
+            self.done[ci] = entry
+            self._send_book()
+            self.job["uploaded"] = len(self.done)
+        self.pool.submit(safe, go)
+
+    def finish(self):
+        def go():
+            self._send_book(final=True)
+            eid = entry_of(self.folder)
+            UPLOADS[eid] = {"status": "online", "pct": 100}
+            mark_online("online_books", eid, True)
+            log("live: book finished on the website", eid)
+        self.pool.submit(safe, go)
+        self.pool.shutdown(wait=True)
 
 
 def adopt_old_chapters(top, folder, voice):
@@ -688,11 +778,15 @@ def worker(eng=None, need=None):
             continue
         while STATE["setup"] != "ready":
             time.sleep(1)
-        job["status"], job["_running"], job["_eng"] = "recording", True, eng
+        with LOCK:
+            if job["status"] != "waiting" or job.get("_running"):
+                continue  # already taken by the other engine
+            job["status"], job["_running"], job["_eng"] = "recording", True, eng
+        log("recording", job["title"], "on engine", 2 if eng is ENGINE2 else 1)
         try:
             record(job)
             job["status"], job["pct"] = "done", 100
-            if CLOUD.signed_in() and job.get("publish", True):  # put it on the website in the background
+            if CLOUD.signed_in() and job.get("publish", True) and not job.get("live"):  # put it on the website in the background
                 threading.Thread(target=upload_then, args=(job,), daemon=True).start()
         except InterruptedError:
             if job.get("_pool"):
@@ -937,7 +1031,8 @@ def public_jobs():
     out = []
     for j in STATE["jobs"]:
         out.append({k: j.get(k) for k in ("id", "name", "title", "status", "pct", "eta", "chapter", "chapters", "error", "voice", "folder", "skipped")}
-                    | {"publish": j.get("publish", True), "eng2": j.get("_eng") is ENGINE2})
+                    | {"publish": j.get("publish", True), "live": j.get("live"), "uploaded": j.get("uploaded"), "uploadEta": j.get("uploadEta"),
+                       "eng2": j.get("_eng") is ENGINE2})
     return out
 
 
@@ -1090,6 +1185,10 @@ class Handler(BaseHTTPRequestHandler):
                     continue
                 if act == "publish":
                     j["publish"] = bool(body.get("on"))
+                elif act == "live":
+                    j["live"] = bool(body.get("on"))
+                    if j["live"]:
+                        j["publish"] = True
                 elif act == "start" and j["status"] in ("ready", "stopped", "failed"):
                     vs = [v for v in (body.get("voices") or []) if v in STATE["voices"]]
                     if vs:
