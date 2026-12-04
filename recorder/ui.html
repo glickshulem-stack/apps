@@ -81,6 +81,11 @@
 
 <div id="drop" class="off">Drop a book here<small>EPUB, PDF or Word · or click to pick a file</small></div>
 <input type="file" id="pick" accept=".epub,.pdf,.docx" multiple style="display:none">
+<div class="card" id="gpuCard" style="font-size:13px">
+  <div class="row" style="justify-content:space-between"><b style="color:var(--goldhi)">Graphics card</b>
+  <span>Power: <span class="seg" style="display:inline-flex"><button id="sp-gentle" onclick="setSpeed('gentle')" title="Slower; the PC stays free for other things">Gentle</button><button id="sp-normal" onclick="setSpeed('normal')">Normal</button><button id="sp-full" onclick="setSpeed('full')" title="Fastest; when nobody is using the PC">Full speed</button></span></span></div>
+  <div id="gpu" class="muted" style="margin-top:6px">…</div>
+</div>
 <div id="jobs"></div>
 <h3 class="sec">Your books</h3>
 <div id="books"></div>
@@ -114,7 +119,11 @@
 <script>
 const $ = id => document.getElementById(id);
 let state = null, audio = null;
-async function jobAct(id, action, voice){ await post('/jobact',{id, action, voice}); refresh(); }
+async function setSpeed(power){ await post('/speed',{power}); refresh(); }
+async function loadGpu(){ try{ const g = await (await fetch('/gpu')).json();
+  $('gpu').innerHTML = g.error ? 'Could not read the graphics card.' : esc(g.name)+' · working <b>'+g.use+'%</b> · '+g.temp+'°C · fan '+g.fan+'% · memory '+(g.mem/1024).toFixed(1)+' of '+(g.memTotal/1024).toFixed(0)+' GB · '+Math.round(g.power)+' W'; }catch(e){} }
+setInterval(()=>{ if(tab==='books') loadGpu(); }, 3000);
+async function jobAct(id, action, voice){ if(event && event.target && event.target.tagName==='BUTTON'){ event.target.textContent='…'; event.target.disabled=true; } await post('/jobact',{id, action, voice}); refresh(); }
 async function checkUpd(){ $('ver').textContent='checking…'; const r = await post('/checkupdate',{}); if(r.error) alert(r.error); else if(!r.update) alert('You have the newest version.'); refresh(); }
 async function doUpdate(){ const r = await post('/update',{}); if(!r.ok) alert(r.error); }
 function post(path, body){ return fetch(path,{method:'POST',body:JSON.stringify(body)}).then(r=>r.json()); }
@@ -298,6 +307,7 @@ function render(s){
   $('licBox').style.display = s.setup==='license' ? '' : 'none'; $('licText').textContent = s.license||'';
   $('setupBar').parentNode.style.display = s.setup==='license' ? 'none' : '';
   $('setupNote').style.display = s.setup==='license' ? 'none' : '';
+  ['gentle','normal','full'].forEach(n=>$('sp-'+n).classList.toggle('on', (s.power||'normal')===n));
   $('voiceCard').style.display = ready && s.voices.length ? 'flex' : 'none';
   $('eng-breeze').classList.toggle('on', s.engine==='breeze'); $('eng-voxtral').classList.toggle('on', s.engine==='voxtral');
   $('designCard').style.display = ready && s.engine==='breeze' ? '' : 'none';
@@ -309,13 +319,14 @@ function render(s){
     sel.innerHTML = s.voices.map(v=>'<option value="'+esc(v)+'">'+esc(nice(v))+'</option>').join('');
   }
   if (s.voice && document.activeElement !== sel) sel.value = s.voice;
-  if (!(document.activeElement && document.activeElement.closest && document.activeElement.closest('#jobs'))) $('jobs').innerHTML = s.jobs.filter(j=>j.status!=='done').map(j=>{
+  let place = 0; const firstRec = s.jobs.some(j=>j.status==='recording');
+  const jobsHtml = s.jobs.filter(j=>j.status!=='done').map(j=>{
     let line='', btn='';
     const id=j.id, A=(a,label,cls,ask)=>'<button class="'+(cls||'plain')+'" onclick="'+(ask?'if(confirm(\''+ask+'\'))':'')+'jobAct(\''+id+'\',\''+a+'\')">'+label+'</button>';
     const rm = A('remove','Remove','plain','Remove this book from the list? Half-made recordings are deleted.');
     const vsel = '<select onchange="jobAct(\''+id+'\',\'voice\',this.value)">'+state.voices.map(v=>'<option value="'+esc(v)+'"'+(v===j.voice?' selected':'')+'>'+esc(nice(v))+'</option>').join('')+'</select>';
     if (j.status==='ready') { line='Pick the voice, then press Start: '+vsel; btn=A('start','▶ Start','gold')+rm; }
-    else if (j.status==='waiting') { line='Waiting for the book before it'; btn=A('pause','Pause')+A('stop','Stop')+rm; }
+    else if (j.status==='waiting') { place++; line = (!firstRec && place===1) ? 'Starting…' : 'Waiting in line ('+(place+(firstRec?1:0))+(place+(firstRec?1:0)===2?'nd':place+(firstRec?1:0)===3?'rd':'th')+'), starts when the book before it is done'; btn=A('pause','Pause')+A('stop','Stop')+rm; }
     else if (j.status==='recording') { line='Recording chapter '+esc(j.chapter||'1')+' · '+(j.pct||0)+'% · '+eta(j.eta); btn=A('pause','⏸ Pause')+A('stop','Stop','plain','Stop this book? What is done so far is kept, and Start goes on from there.')+rm; }
     else if (j.status==='paused') { line='Paused at '+(j.pct||0)+'%'; btn=A('resume','▶ Resume','gold')+A('stop','Stop')+rm; }
     else if (j.status==='stopped' || j.status==='cancelled') { line='Stopped at '+(j.pct||0)+'%. Start goes on from where it stopped. Voice: '+vsel; btn=A('start','▶ Start','gold')+rm; }
@@ -324,6 +335,8 @@ function render(s){
     const bar = (j.status==='recording'||j.status==='waiting'||j.status==='paused') ? '<div class="bar"><i style="width:'+(j.pct||0)+'%"></i></div>' : '';
     return '<div class="job"><div class="top"><b>'+esc(j.title)+'</b><span class="acts">'+btn+'</span></div><div class="muted" style="font-size:13px">'+esc(nice(j.voice||''))+' · '+line+'</div>'+bar+'</div>';
   }).join('');
+  const jb=$('jobs'), focus=document.activeElement && document.activeElement.closest && document.activeElement.closest('#jobs');
+  if (jb.dataset.h !== jobsHtml && !focus){ jb.dataset.h = jobsHtml; jb.innerHTML = jobsHtml; }
 }
 async function refresh(){
   try{ state = await (await fetch('/state')).json(); render(state); }catch(e){}
