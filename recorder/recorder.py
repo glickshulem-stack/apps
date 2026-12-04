@@ -26,7 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import books
 import cloud
 
-VERSION = "0.5.1"
+VERSION = "0.5.2"
 
 HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
@@ -523,6 +523,7 @@ def record(job):
     folder = os.path.join(top, "v", voice)  # each voice of a book in its own folder
     os.makedirs(folder, exist_ok=True)
     job["folder"] = folder
+    adopt_old_chapters(top, folder, voice)
     ffmpeg = ensure_ffmpeg()
     if book.get("cover"):
         with open(os.path.join(top, "cover.jpg"), "wb") as f:
@@ -628,6 +629,27 @@ def remove_job_files(job):
     if os.path.isdir(folder) and not os.path.exists(os.path.join(folder, "book.json")):
         shutil.rmtree(folder, ignore_errors=True)
         log("removed unfinished book", job["title"])
+
+
+def adopt_old_chapters(top, folder, voice):
+    """Before 0.5.0 chapters were saved straight in the book folder. Move those made in this voice
+    into the voice folder, so a book started on an older version carries on instead of starting over."""
+    try:
+        for f in sorted(os.listdir(top)):
+            m = re.match(r"^(ch\d{3})\.json$", f)
+            if not m or os.path.exists(os.path.join(top, "book.json")):
+                continue
+            a, j = os.path.join(top, m.group(1) + ".m4a"), os.path.join(top, f)
+            if not os.path.exists(a) or os.path.exists(os.path.join(folder, f)):
+                continue
+            with open(j, encoding="utf-8") as fh:
+                if json.load(fh).get("voice") != voice:
+                    continue
+            os.replace(a, os.path.join(folder, m.group(1) + ".m4a"))
+            os.replace(j, os.path.join(folder, f))
+            log("kept chapter from before the update:", m.group(1))
+    except OSError:
+        pass
 
 
 def worker():
@@ -1163,8 +1185,6 @@ class Handler(BaseHTTPRequestHandler):
             check_update(once=True)
             return self.send(200, {"ok": True, "update": STATE.get("update"), "error": STATE.get("updateErr")})
         if self.path == "/update":
-            if any(j["status"] in ("waiting", "recording", "paused") for j in STATE["jobs"]):
-                return self.send(200, {"ok": False, "error": "Wait until the books finish recording."})
             if not STATE.get("update"):
                 return self.send(200, {"ok": False, "error": "No update."})
             threading.Thread(target=install_update, daemon=True).start()
@@ -1268,6 +1288,7 @@ def install_update():
                     'move /y "%s" "%s" >nul 2>&1 || goto wait\r\nstart "" "%s"\r\ndel "%%~f0"\r\n' % (new, exe, exe))
         log("installing update", up.get("version"))
         STATE["updating"] = "Restarting…"
+        save_queue()  # books being recorded carry on after the restart
         subprocess.Popen(["cmd", "/c", bat], creationflags=0x08000000, env=clean_env())
         time.sleep(1.5)
         ENGINE.stop()

@@ -136,7 +136,7 @@ async function loadGpu(){ try{ const g = await (await fetch('/gpu')).json();
 setInterval(()=>{ if(tab==='books') loadGpu(); }, 3000);
 async function jobAct(id, action, voice){ if(event && event.target && event.target.tagName==='BUTTON'){ event.target.textContent='…'; event.target.disabled=true; } await post('/jobact',{id, action, voice}); refresh(); }
 async function checkUpd(){ $('ver').textContent='checking…'; const r = await post('/checkupdate',{}); if(r.error) alert(r.error); else if(!r.update) alert('You have the newest version.'); refresh(); }
-async function doUpdate(){ const r = await post('/update',{}); if(!r.ok) alert(r.error); }
+async function doUpdate(){ if(state && state.jobs.some(j=>['recording','waiting','paused'].includes(j.status)) && !confirm('A book is recording. Update now? It pauses and carries on by itself after the update (finished chapters are kept).')) return; const r = await post('/update',{}); if(!r.ok) alert(r.error); }
 function post(path, body){ return fetch(path,{method:'POST',body:JSON.stringify(body)}).then(r=>r.json()); }
 function esc(s){ return String(s||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 function eta(s){ if(s==null) return ''; if(s<90) return 'under 2 min left'; const h=Math.floor(s/3600), m=Math.round(s%3600/60); return (h? h+' h ':'')+m+' min left'; }
