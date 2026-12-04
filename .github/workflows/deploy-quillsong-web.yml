@@ -36,12 +36,13 @@ jobs:
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          wranglerVersion: '4.60.0'
           workingDirectory: quillsong-web
           command: deploy
       - name: Check the site answers
         run: |
-          sleep 10
           url=https://read.$SUB.workers.dev
           echo "Website: $url"
-          curl -s $url/api/ping
+          # A brand-new workers.dev address can take a few minutes to get its certificate.
+          for i in 1 2 3 4 5 6 7 8 9 10; do curl -sf $url/api/ping && break; sleep 30; done || true
           echo "## Website: $url" >> $GITHUB_STEP_SUMMARY

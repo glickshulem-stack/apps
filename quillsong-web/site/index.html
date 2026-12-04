@@ -1,3 +1,743 @@
-<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Quillsong</title><style>body{background:#0f1626;color:#e2bc6a;font:20px Georgia,serif;display:grid;place-items:center;height:100vh;margin:0}</style>
-<p>Quillsong is getting ready… <small style="color:#a8b2c7">0.0.1</small></p>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Quillsong</title>
+<meta name="theme-color" content="#0f1626">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Quillsong">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600&family=Literata:opsz,wght@7..72,400;7..72,600&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#0f1626;--card:#172136;--inp:#1f2b43;--line:#2a3753;--text:#f1f3f8;--muted:#a8b2c7;--faint:#6f7a90;
+  --gold:#d4a64a;--gold2:#e2bc6a;--gold3:#f3d58f;--btn1:#f6dc9c;--btn2:#c9993f;--btntext:#2a1d10;
+  --safe-t:env(safe-area-inset-top,0px);--safe-b:env(safe-area-inset-bottom,0px);
+  --fs:19px;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font-family:Inter,system-ui,sans-serif}
+body{overflow:hidden}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+input,textarea{font:inherit}
+.screen{position:fixed;inset:0;display:none;flex-direction:column}
+.screen.on{display:flex}
+.hidden{display:none!important}
+.ic{width:38px;height:38px;border-radius:11px;background:var(--inp);color:var(--gold2);display:flex;align-items:center;justify-content:center;font-size:18px;flex:none}
+.ic svg{width:20px;height:20px}
+.gbtn{width:100%;padding:16px;border-radius:14px;background:linear-gradient(var(--btn1),var(--btn2));color:var(--btntext);font-weight:600;font-size:17px}
+.gbtn:disabled{opacity:.6}
+.sbtn{width:100%;padding:15px;border-radius:14px;background:var(--inp);color:var(--gold2);font-weight:600;font-size:16px;border:1px solid var(--line)}
+.ver{color:var(--faint);font-size:12px;text-align:center}
+.toast{position:fixed;left:50%;bottom:calc(30px + var(--safe-b));transform:translateX(-50%);background:#24304a;color:var(--text);border:1px solid var(--line);padding:12px 18px;border-radius:12px;font-size:14px;z-index:99;max-width:90vw;text-align:center;opacity:0;transition:opacity .25s;pointer-events:none}
+.toast.on{opacity:1}
+
+/* ---------- join ---------- */
+#join .ctr,#wait .ctr,#boot .ctr{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px 28px calc(24px + var(--safe-b));text-align:center;max-width:460px;margin:0 auto;width:100%;overflow:auto}
+.logo{width:92px;height:92px;border-radius:24px;background:linear-gradient(160deg,#1f2b43,#0f1626);border:2px solid var(--gold);display:flex;align-items:center;justify-content:center;font:600 46px Cinzel,serif;color:var(--gold2);margin-bottom:18px;flex:none}
+.big{font:600 30px Cinzel,serif;color:var(--gold2);letter-spacing:1px;margin:0}
+.sub{color:var(--muted);font-size:15px;line-height:1.5;margin:10px 0 24px}
+.fld{width:100%;text-align:left;margin-bottom:14px}
+.fld label{font-weight:600;font-size:13px;color:var(--muted);display:block;margin-bottom:6px}
+.fld input{width:100%;background:var(--inp);border:1px solid var(--line);border-radius:12px;padding:14px;font-size:16px;color:var(--text);outline:none}
+.fld input:focus{border-color:var(--gold)}
+.hint{font-size:12px;color:var(--faint);margin-top:16px;line-height:1.5}
+.link{color:var(--muted);font-size:13px;margin-top:22px;text-decoration:underline;text-underline-offset:3px}
+.err{color:#f0a3a3;font-size:14px;margin-top:10px;min-height:1em}
+.hour{font-size:54px;margin-bottom:14px}
+
+/* ---------- top bars ---------- */
+.hd{padding:calc(14px + var(--safe-t)) 18px 8px;display:flex;align-items:center;gap:10px;flex:none}
+.hd h1{flex:1;margin:0;font:600 24px Cinzel,serif;color:var(--gold2);letter-spacing:1px}
+.hd h2{margin:0;font:600 20px Cinzel,serif;color:var(--gold2)}
+.scroll{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding-bottom:calc(24px + var(--safe-b))}
+.wrap{max-width:760px;margin:0 auto;width:100%}
+.sec{font-weight:600;font-size:12px;letter-spacing:1.5px;color:var(--muted);padding:16px 20px 8px;text-transform:uppercase}
+
+/* ---------- covers ---------- */
+.cv{border-radius:6px;position:relative;box-shadow:0 4px 12px #0008;flex:none;overflow:hidden;background:#222}
+.cv img{width:100%;height:100%;object-fit:cover;display:block}
+.cvb{position:absolute;inset:6px;border:1px solid #d4a64a88;border-radius:3px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:6px;color:var(--gold3);font-family:Cinzel,serif;overflow:hidden}
+.cvb b{font-weight:600;line-height:1.2}
+.cvb i{font:400 9px Inter,sans-serif;color:#f1f3f8aa;margin-top:6px;font-style:normal}
+
+/* ---------- library ---------- */
+.cont{margin:0 16px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px;display:flex;gap:14px;align-items:center;text-align:left;width:calc(100% - 32px)}
+.cont .in{flex:1;min-width:0}
+.cont h3,.row h3{margin:0;font:600 16px Literata,serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cont p,.row p{margin:3px 0 8px;font-size:12px;color:var(--muted)}
+.pb{height:4px;background:var(--line);border-radius:2px;overflow:hidden}
+.pb i{display:block;height:100%;background:var(--gold2);border-radius:2px}
+.playc{width:48px;height:48px;border-radius:50%;background:linear-gradient(var(--btn1),var(--btn2));color:var(--btntext);display:flex;align-items:center;justify-content:center;flex:none}
+.playc svg{width:20px;height:20px}
+.row{display:flex;gap:14px;align-items:center;padding:10px 20px;border-bottom:1px solid var(--line);width:100%;text-align:left}
+.row .in{flex:1;min-width:0}
+.row .tag{font-weight:600;font-size:11px;color:var(--gold2);flex:none}
+.shelf{padding:18px 20px 0;display:flex;gap:4%;align-items:flex-end}
+.shelf .cv{width:30%;aspect-ratio:2/3;cursor:pointer}
+.plank{height:14px;margin:0 10px 4px;background:linear-gradient(#a0703f,#6b4423);border-radius:2px;box-shadow:0 6px 10px #0009;border-top:2px solid var(--gold)}
+.empty{color:var(--muted);text-align:center;padding:50px 30px;line-height:1.6}
+
+/* ---------- settings ---------- */
+.st{padding:0 16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px}
+.seg{display:flex;gap:8px}
+.seg button{flex:1;text-align:center;padding:10px 4px;border-radius:10px;background:var(--inp);font-weight:600;font-size:13px;color:var(--muted);border:1px solid var(--line)}
+.seg button.on{background:#d4a64a22;border-color:var(--gold);color:var(--gold3)}
+.sw{display:block;width:26px;height:36px;border-radius:5px;margin:0 auto 6px}
+.saved{display:flex;align-items:center;gap:10px;padding:8px 2px;border-bottom:1px solid var(--line);font-size:15px}
+.saved:last-child{border-bottom:0}
+.saved span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.saved small{color:var(--muted)}
+.del{color:#f0a3a3;font-size:13px;font-weight:600;padding:6px 8px}
+
+/* ---------- reader ---------- */
+#reader .top .t{flex:1;min-width:0}
+#reader .top h1{font:600 16px Cinzel,serif;letter-spacing:.5px;color:var(--gold2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:0}
+#reader .top small{font-size:12px;color:var(--muted)}
+.page{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;position:relative}
+.txt{padding:12px 24px 40vh;font:400 var(--fs)/1.65 Literata,Georgia,serif;max-width:720px;margin:0 auto}
+.txt h3{font:600 1.15em Literata,serif;margin:.4em 0 1em;text-align:center}
+.txt p{margin:0 0 .8em}
+.s{border-radius:5px;transition:background .2s,color .2s;cursor:pointer;-webkit-box-decoration-break:clone;box-decoration-break:clone;padding:1px 0}
+.pl{padding:12px 20px calc(14px + var(--safe-b));flex:none}
+.pl .in{max-width:620px;margin:0 auto}
+.bar{height:22px;position:relative;cursor:pointer;touch-action:none}
+.bar .tr{position:absolute;left:0;right:0;top:9px;height:5px;border-radius:3px;background:var(--line)}
+.bar .fi{position:absolute;left:0;top:9px;height:5px;border-radius:3px;background:var(--gold2);width:0}
+.bar .kn{position:absolute;top:4px;width:15px;height:15px;border-radius:50%;background:var(--gold2);transform:translateX(-50%);left:0}
+.tm{display:flex;justify-content:space-between;font-size:12px;color:var(--muted)}
+.btns{display:flex;justify-content:space-between;align-items:center;margin-top:8px;padding:0 4px}
+.sb{font-weight:600;font-size:12px;display:flex;flex-direction:column;align-items:center;gap:2px;width:58px;color:var(--gold2)}
+.sb svg{width:24px;height:24px}
+.pp{width:66px;height:66px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:linear-gradient(var(--btn1),var(--btn2));color:var(--btntext)}
+.pp svg{width:28px;height:28px}
+.sheet{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);border-radius:20px 20px 0 0;padding:18px 18px calc(20px + var(--safe-b));z-index:20;transform:translateY(105%);transition:transform .25s;max-height:80vh;overflow-y:auto}
+.sheet.on{transform:none}
+.sheet h4{margin:4px 4px 10px;font-weight:600;font-size:12px;letter-spacing:1.5px;color:var(--muted);text-transform:uppercase}
+.dim{position:fixed;inset:0;background:#0008;z-index:19;display:none}
+.dim.on{display:block}
+.chap{display:flex;justify-content:space-between;width:100%;padding:13px 6px;border-bottom:1px solid var(--line);text-align:left;font-size:15px;gap:10px}
+.chap.on{color:var(--gold3)}
+.chap small{color:var(--muted);flex:none}
+.loading{color:var(--muted);text-align:center;padding:60px 20px}
+
+/* voices + requests */
+.acts{display:flex;gap:10px;padding:0 16px}
+.act{flex:1;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:13px 10px;color:var(--gold2);font-weight:600;font-size:14px;display:flex;align-items:center;justify-content:center;gap:8px}
+.voice{display:flex;align-items:center;gap:12px;padding:12px 4px;border-bottom:1px solid var(--line)}
+.voice:last-child{border-bottom:0}
+.voice .in{flex:1;min-width:0}.voice b{font:600 17px Literata,serif;display:block}.voice small{color:var(--muted);font-size:13px}
+.vplay{width:44px;height:44px;border-radius:50%;background:linear-gradient(var(--btn1),var(--btn2));color:var(--btntext);display:flex;align-items:center;justify-content:center;flex:none}
+.vplay svg{width:18px;height:18px}
+.fld select,.fld textarea{width:100%;background:var(--inp);border:1px solid var(--line);border-radius:12px;padding:13px;font-size:16px;color:var(--text);outline:none}
+.fld textarea{resize:none;height:80px}
+.req{padding:10px 4px;border-bottom:1px solid var(--line);font-size:14px}.req:last-child{border-bottom:0}
+.req small{color:var(--muted)}.req .stt{float:right;font-weight:600;font-size:12px;color:var(--gold2)}
+
+/* reading looks (only the reader screen changes) */
+#reader[data-look=navy]{background:var(--bg)}
+#reader[data-look=navy] .top{border-bottom:1px solid var(--line)}
+#reader[data-look=navy] .txt{color:var(--text)}
+#reader[data-look=navy] .s.cur{background:#d4a64a33}
+#reader[data-look=navy] .pl{background:var(--card);border-top:1px solid var(--line)}
+
+#reader[data-look=paper]{background:var(--bg)}
+#reader[data-look=paper] .page{background:#f6efe0;margin:0 12px;border-radius:14px;box-shadow:inset 0 0 30px #d9c8a3}
+#reader[data-look=paper] .txt{color:#2b2418}
+#reader[data-look=paper] .s.cur{background:#efd9a6}
+
+#reader[data-look=night]{background:#07090f}
+#reader[data-look=night] .txt{color:#9aa3b5;font-size:calc(var(--fs) * 1.12)}
+#reader[data-look=night] .s.cur{color:#fff8e6;text-shadow:0 0 14px #d4a64a66}
+#reader[data-look=night] .pl{margin:0 12px calc(10px + var(--safe-b));padding:12px 16px 14px;background:#141a28;border:1px solid #d4a64a55;border-radius:22px}
+#reader[data-look=night] .pp{background:transparent;border:2px solid var(--gold2);color:var(--gold2);width:58px;height:58px}
+</style>
+</head>
+<body>
+
+<!-- starting -->
+<section id="boot" class="screen on"><div class="ctr"><div class="logo">Q</div><h1 class="big">Quillsong</h1><p class="sub" id="bootMsg">Opening…</p></div></section>
+
+<!-- ask to join -->
+<section id="join" class="screen"><div class="ctr">
+  <div class="logo">Q</div><h1 class="big">Quillsong</h1>
+  <p class="sub">Books to read and listen to.<br>Ask to join, and you'll be let in soon.</p>
+  <div id="joinForm" style="width:100%">
+    <div class="fld"><label for="jName">Your name</label><input id="jName" maxlength="40" autocomplete="name" placeholder="e.g. Moshe"></div>
+    <div class="fld"><label for="jNote">Note (optional)</label><input id="jNote" maxlength="200" placeholder="Who are you?"></div>
+    <button class="gbtn" id="jGo">Ask to join</button>
+    <div class="err" id="jErr"></div>
+    <div class="hint" id="iosHint">On iPhone: first tap Share → Add to Home Screen,<br>then open Quillsong from there and ask.</div>
+  </div>
+  <div id="ownerForm" class="hidden" style="width:100%">
+    <div class="fld"><label for="oMail">Email</label><input id="oMail" type="email" autocomplete="username"></div>
+    <div class="fld"><label for="oPass">Password</label><input id="oPass" type="password" autocomplete="current-password"></div>
+    <button class="gbtn" id="oGo">Sign in</button>
+    <div class="err" id="oErr"></div>
+  </div>
+  <button class="link" id="ownerToggle">I'm the owner</button>
+  <div class="ver" style="margin-top:18px" data-ver></div>
+</div></section>
+
+<!-- waiting for approval -->
+<section id="wait" class="screen"><div class="ctr">
+  <div class="hour">⏳</div><h1 class="big" style="font-size:24px" id="wTitle">Request sent</h1>
+  <p class="sub" id="wText"></p>
+  <button class="sbtn" id="wCheck">Check again</button>
+</div></section>
+
+<!-- library -->
+<section id="lib" class="screen">
+  <div class="hd wrap"><h1>Quillsong</h1><button class="ic" id="openSet" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button></div>
+  <div class="scroll"><div class="wrap" id="libBody"></div></div>
+</section>
+
+<!-- settings -->
+<section id="set" class="screen">
+  <div class="hd wrap"><button class="ic" id="setBack" aria-label="Back">‹</button><h2>Settings</h2></div>
+  <div class="scroll"><div class="wrap st">
+    <div class="sec" style="padding-left:4px">Reading look</div>
+    <div class="card"><div class="seg" id="segLook">
+      <button data-v="navy"><i class="sw" style="background:#0f1626;border:1px solid #d4a64a"></i>Navy &amp; Gold</button>
+      <button data-v="paper"><i class="sw" style="background:#f6efe0"></i>Paper page</button>
+      <button data-v="night"><i class="sw" style="background:#07090f;border:1px solid #444"></i>Night glow</button>
+    </div></div>
+    <div class="sec" style="padding-left:4px">Library</div>
+    <div class="card"><div class="seg" id="segLib"><button data-v="list">☰ List</button><button data-v="shelves">▥ Wood shelves</button></div></div>
+    <div class="sec" style="padding-left:4px">Saved on this phone</div>
+    <div class="card" id="savedList"></div>
+    <div class="sec" style="padding-left:4px">Account</div>
+    <div class="card"><div class="saved"><span id="whoAmI"></span><button class="del" id="signOut">Sign out</button></div></div>
+    <div class="ver" style="margin-top:20px" data-ver></div>
+  </div></div>
+</section>
+
+<!-- voices -->
+<section id="voices" class="screen">
+  <div class="hd wrap"><button class="ic" data-back aria-label="Back">‹</button><h2>Voices</h2></div>
+  <div class="scroll"><div class="wrap st"><p class="sub" style="text-align:left;margin:4px 4px 14px">Tap ▶ to hear each voice. You can ask for a book in the voice you like.</p><div class="card" id="voiceList"></div>
+  <button class="gbtn" style="margin-top:18px" id="vReq">＋ Request a book</button></div></div>
+</section>
+
+<!-- request a book -->
+<section id="request" class="screen">
+  <div class="hd wrap"><button class="ic" data-back aria-label="Back">‹</button><h2>Request a book</h2></div>
+  <div class="scroll"><div class="wrap st">
+    <div class="fld" style="margin-top:8px"><label for="qBook">Book</label><select id="qBook"></select></div>
+    <div class="fld" id="qTitleBox"><label for="qTitle">Book title (and author)</label><input id="qTitle" maxlength="200" placeholder="e.g. Little Women, Louisa May Alcott"></div>
+    <div class="fld"><label for="qVoice">Voice</label><select id="qVoice"></select></div>
+    <div class="fld"><label for="qNote">Note (optional)</label><textarea id="qNote" maxlength="500"></textarea></div>
+    <button class="gbtn" id="qSend">Send request</button>
+    <div class="err" id="qErr"></div>
+    <div class="sec" style="padding-left:4px">My requests</div>
+    <div class="card" id="myReqs"></div>
+  </div></div>
+</section>
+
+<!-- reader -->
+<section id="reader" class="screen" data-look="paper">
+  <div class="hd top wrap" style="max-width:none">
+    <button class="ic" id="rBack" aria-label="Library">‹</button>
+    <div class="t"><h1 id="rTitle"></h1><small id="rChap"></small></div>
+    <button class="ic" id="rAa" aria-label="Text size and speed" style="font:600 15px Literata,serif">Aa</button>
+    <button class="ic" id="rToc" aria-label="Chapters"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+    <button class="ic" id="rSave" aria-label="Save on this phone"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 20h14"/></svg></button>
+  </div>
+  <div class="page" id="page"><div class="txt" id="txt"></div></div>
+  <div class="pl"><div class="in">
+    <div class="bar" id="bar"><div class="tr"></div><div class="fi" id="fill"></div><div class="kn" id="knob"></div></div>
+    <div class="tm"><span id="tNow">0:00</span><span id="tLeft">-0:00</span></div>
+    <div class="btns">
+      <button class="sb" id="bBack15"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>15</button>
+      <button class="sb" id="bPrev"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg>Sentence</button>
+      <button class="pp" id="bPlay" aria-label="Play"></button>
+      <button class="sb" id="bNext"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg>Sentence</button>
+      <button class="sb" id="bFwd15"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>15</button>
+    </div>
+  </div></div>
+  <audio id="audio" preload="auto" playsinline></audio>
+</section>
+
+<div class="dim" id="dim"></div>
+<div class="sheet" id="sheetToc"><h4>Chapters</h4><div id="tocList"></div></div>
+<div class="sheet" id="sheetAa">
+  <h4>Text size</h4>
+  <div class="seg" id="segSize"><button data-v="16" style="font-size:12px">A</button><button data-v="19" style="font-size:15px">A</button><button data-v="22" style="font-size:18px">A</button><button data-v="26" style="font-size:22px">A</button></div>
+  <h4 style="margin-top:18px">Reading speed</h4>
+  <div class="seg" id="segSpeed"><button data-v="0.8">0.8×</button><button data-v="1">1×</button><button data-v="1.2">1.2×</button><button data-v="1.5">1.5×</button><button data-v="2">2×</button></div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script type="module">
+const VERSION = '0.2.0';
+const FB_CONFIG = { apiKey:'AIzaSyC9HRHjPw7WebTY-6OaRipAcC5rtNMH8dA', authDomain:'app-vault-962b9.firebaseapp.com', projectId:'app-vault-962b9' };
+const FB_SDK = 'https://www.gstatic.com/firebasejs/10.14.1/';
+const DEV = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && new URLSearchParams(location.search).has('dev');
+const CACHE = 'qs-books-v1';
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+document.querySelectorAll('[data-ver]').forEach(e => e.textContent = 'Quillsong ' + VERSION);
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('qs-' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('qs-' + k, JSON.stringify(v)); } catch {} },
+  del(k) { try { localStorage.removeItem('qs-' + k); } catch {} },
+};
+let toastT;
+function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 2600); }
+function show(id) { document.querySelectorAll('.screen').forEach(s => s.classList.toggle('on', s.id === id)); }
+const fmt = s => { s = Math.max(0, Math.floor(s || 0)); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = s % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); };
+const fmtLong = s => { s = Math.round((s || 0) / 60); const h = Math.floor(s / 60), m = s % 60; return h ? `${h} h ${m} m` : `${m} m`; };
+const ICON_PLAY = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4v16l13-8z"/></svg>';
+const ICON_PAUSE = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg>';
+
+// ---------- settings ----------
+const prefs = Object.assign({ look: 'paper', lib: 'shelves', size: 19, speed: 1 }, store.get('prefs', {}));
+function applyPrefs() {
+  $('reader').dataset.look = prefs.look;
+  document.documentElement.style.setProperty('--fs', prefs.size + 'px');
+  $('audio').playbackRate = prefs.speed;
+  for (const [seg, val] of [['segLook', prefs.look], ['segLib', prefs.lib], ['segSize', String(prefs.size)], ['segSpeed', String(prefs.speed)]])
+    $(seg).querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === val));
+  const m = document.querySelector('meta[name=theme-color]');
+  m.content = prefs.look === 'night' ? '#07090f' : '#0f1626';
+}
+function segHandler(seg, key, num) {
+  $(seg).addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    prefs[key] = num ? +b.dataset.v : b.dataset.v; store.set('prefs', prefs); applyPrefs();
+    if (key === 'lib') renderLib();
+    if (key === 'size' && cur.book) keepPlace();
+  });
+}
+segHandler('segLook', 'look'); segHandler('segLib', 'lib'); segHandler('segSize', 'size', true); segHandler('segSpeed', 'speed', true);
+applyPrefs();
+
+// ---------- sign-in ----------
+let fb = null, auth = null, db = null, user = null, admin = false;
+let key = store.get('key', null);
+async function loadFirebase() {
+  if (fb) return fb;
+  const [app, a, f] = await Promise.all([import(FB_SDK + 'firebase-app.js'), import(FB_SDK + 'firebase-auth.js'), import(FB_SDK + 'firebase-firestore.js')]);
+  const inst = app.initializeApp(FB_CONFIG);
+  auth = a.getAuth(inst); db = f.getFirestore(inst);
+  fb = { a, f };
+  return fb;
+}
+function deviceName() {
+  const u = navigator.userAgent;
+  if (/iPhone/.test(u)) return 'iPhone'; if (/iPad/.test(u)) return 'iPad';
+  const m = /Android [\d.]+; ([^;)]+)/.exec(u); if (m) return m[1].slice(0, 60);
+  if (/Windows/.test(u)) return 'Windows computer'; if (/Mac OS/.test(u)) return 'Mac';
+  return 'Web browser';
+}
+async function newSession() {
+  if (DEV) { key = 'dev'; admin = true; return 'approved'; }
+  const tok = await user.getIdToken();
+  const r = await fetch('/api/session', { method: 'POST', headers: { authorization: 'Bearer ' + tok } });
+  const j = await r.json().catch(() => ({}));
+  if (j.key) { key = j.key; admin = !!j.admin; store.set('key', key); store.set('admin', admin); }
+  else { key = null; store.del('key'); }
+  return j.status || 'none';
+}
+let waitUnsub = null;
+async function route() {
+  if (DEV) { await newSession(); return openLibrary(); }
+  if (!user) { show('join'); return; }
+  let status;
+  try { status = await newSession(); }
+  catch { if (key) return openLibrary(); $('bootMsg').textContent = 'No internet. Saved books still open.'; return openLibrary(); }
+  if (status === 'approved') return openLibrary();
+  if (status === 'none') { show('join'); return; }
+  showWait(status);
+}
+function showWait(status) {
+  const name = store.get('name', '');
+  if (status === 'pending') { $('wTitle').textContent = 'Request sent'; $('wText').innerHTML = `Thanks${name ? ', ' + esc(name) : ''}. You'll get in as soon as you're approved.<br>This page opens the library by itself.`; }
+  else { $('wTitle').textContent = 'No access'; $('wText').textContent = 'Your request was not approved, or your access was removed.'; }
+  show('wait');
+  if (waitUnsub || !fb) return;
+  waitUnsub = fb.f.onSnapshot(fb.f.doc(db, 'readers', user.uid), snap => {
+    const st = snap.exists() ? snap.data().status : 'none';
+    if (st === 'approved') { waitUnsub(); waitUnsub = null; route(); }
+  }, () => {});
+}
+$('wCheck').onclick = () => route();
+$('ownerToggle').onclick = () => {
+  const o = $('ownerForm').classList.toggle('hidden');
+  $('joinForm').classList.toggle('hidden', !o);
+  $('ownerToggle').textContent = o ? "I'm the owner" : 'Ask to join instead';
+};
+$('jGo').onclick = async () => {
+  const name = $('jName').value.trim(), note = $('jNote').value.trim();
+  if (!name) { $('jErr').textContent = 'Please type your name.'; return; }
+  $('jGo').disabled = true; $('jErr').textContent = '';
+  try {
+    await loadFirebase();
+    if (!auth.currentUser) await fb.a.signInAnonymously(auth);
+    user = auth.currentUser;
+    await fb.f.setDoc(fb.f.doc(db, 'readers', user.uid), { name, note, device: deviceName(), status: 'pending', created: fb.f.serverTimestamp() });
+    store.set('name', name);
+    showWait('pending');
+  } catch (e) { $('jErr').textContent = 'Could not send. Check the internet and try again.'; console.error(e); }
+  $('jGo').disabled = false;
+};
+$('oGo').onclick = async () => {
+  $('oGo').disabled = true; $('oErr').textContent = '';
+  try {
+    await loadFirebase();
+    const c = await fb.a.signInWithEmailAndPassword(auth, $('oMail').value.trim(), $('oPass').value);
+    user = c.user; await route();
+  } catch (e) { $('oErr').textContent = 'Wrong email or password.'; }
+  $('oGo').disabled = false;
+};
+$('signOut').onclick = async () => {
+  if (!confirm('Sign out of Quillsong on this device?')) return;
+  store.del('key'); key = null;
+  if (auth) await fb.a.signOut(auth);
+  location.reload();
+};
+if (!/iPhone|iPad/.test(navigator.userAgent) || navigator.standalone) $('iosHint').classList.add('hidden');
+
+// ---------- files (online or saved) ----------
+const fileUrl = (id, name) => `/f/${encodeURIComponent(id)}/${encodeURIComponent(name)}?k=${encodeURIComponent(key || '')}`;
+async function getJSON(url) {
+  let r = await fetch(url);
+  if (r.status === 401 && user) { await newSession(); r = await fetch(url.replace(/k=[^&]*/, 'k=' + encodeURIComponent(key || ''))); }
+  if (!r.ok) throw new Error(r.status);
+  return r.json();
+}
+let books = store.get('books', []);
+async function openLibrary() {
+  show('lib'); renderLib();
+  try { const j = await getJSON('/api/books?k=' + encodeURIComponent(key || '')); books = j.books || []; store.set('books', books); }
+  catch { if (!books.length) toast('Could not load the library. Check the internet.'); }
+  renderLib();
+}
+function coverHTML(b, w, h, fs) {
+  const st = w ? `width:${w}px;height:${h}px` : '';
+  const hue = [...b.id].reduce((a, c) => a + c.charCodeAt(0), 0);
+  const cols = ['#5a1f2b', '#1d3557', '#6b3e1e', '#3b2350', '#2a4a5e', '#2b1a1a', '#4a3a1a', '#1f3a4a'];
+  const img = b.cover ? `<img src="${fileUrl(b.id, b.cover)}" alt="" onerror="this.remove()">` : '';
+  return `<div class="cv" style="${st};background:linear-gradient(160deg,${cols[hue % cols.length]},#0b0f1a)">${img ? '' : `<div class="cvb"><b style="font-size:${fs || 13}px">${esc(b.title)}</b><i>${esc(b.author)}</i></div>`}${img}</div>`;
+}
+const progress = () => store.get('progress', {});
+function pct(b) {
+  const p = progress()[b.id]; if (!p || !b.duration) return 0;
+  const before = b.chapters.slice(0, p.ch).reduce((a, c) => a + (c.duration || 0), 0);
+  return Math.min(100, Math.round((before + (p.t || 0)) * 100 / b.duration));
+}
+function renderLib() {
+  const el = $('libBody');
+  let html = '';
+  if (!books.length) html += `<div class="empty">No books yet.<br>New books show up here as soon as they're added.</div>`;
+  const last = store.get('last', null), lb = books.find(b => b.id === last);
+  if (lb) {
+    const p = progress()[lb.id] || { ch: 0, t: 0 };
+    const before = lb.chapters.slice(0, p.ch).reduce((a, c) => a + (c.duration || 0), 0);
+    html += `<div class="sec">Continue</div><button class="cont" data-open="${esc(lb.id)}">${coverHTML(lb, 56, 84, 9)}<div class="in"><h3>${esc(lb.title)}</h3><p>Chapter ${p.ch + 1} of ${lb.chapters.length} · ${fmtLong(lb.duration - before - (p.t || 0))} left</p><div class="pb"><i style="width:${pct(lb)}%"></i></div></div><div class="playc">${ICON_PLAY}</div></button>`;
+  }
+  const saved = store.get('saved', {});
+  if (!books.length) {} else if (prefs.lib === 'list') {
+    html += `<div class="sec">All books</div>` + books.map(b => `<button class="row" data-open="${esc(b.id)}">${coverHTML(b, 54, 80, 8)}<div class="in"><h3>${esc(b.title)}</h3><p>${esc(b.author)}${b.author ? ' · ' : ''}${fmtLong(b.duration)}</p><div class="pb"><i style="width:${pct(b)}%"></i></div></div>${saved[b.id] ? '<span class="tag">✓ Saved</span>' : ''}</button>`).join('');
+  } else {
+    html += `<div class="sec">My shelf</div>`;
+    for (let i = 0; i < books.length; i += 3)
+      html += `<div class="shelf">` + books.slice(i, i + 3).map(b => `<div data-open="${esc(b.id)}" style="width:30%" title="${esc(b.title)}">${coverHTML(b, 0, 0).replace('class="cv" style="', 'class="cv" style="width:100%;aspect-ratio:2/3;')}</div>`).join('') + `</div><div class="plank"></div>`;
+  }
+  html += `<div class="sec">More</div><div class="acts"><button class="act" id="goVoices">🎙 Voices</button><button class="act" id="goReq">＋ Request a book</button></div>`;
+  el.innerHTML = html;
+}
+$('libBody').addEventListener('click', e => {
+  if (e.target.closest('#goVoices')) return openVoices();
+  if (e.target.closest('#goReq')) return openRequest();
+  const b = e.target.closest('[data-open]'); if (b) openBook(b.dataset.open);
+});
+$('openSet').onclick = () => { renderSaved(); $('whoAmI').textContent = admin ? 'Owner' : (store.get('name', '') || 'Reader'); show('set'); };
+$('setBack').onclick = () => { show('lib'); renderLib(); };
+
+// ---------- voices + requests ----------
+let voices = store.get('voices', []);
+const vAudio = new Audio();
+async function loadVoices() {
+  try { voices = await getJSON(fileUrl('_voices', 'voices.json')); if (!Array.isArray(voices)) voices = voices.voices || []; store.set('voices', voices); } catch {}
+  return voices;
+}
+async function openVoices() {
+  show('voices');
+  const el = $('voiceList');
+  el.innerHTML = '<div class="loading" style="padding:20px">Loading…</div>';
+  await loadVoices();
+  el.innerHTML = voices.length ? voices.map((v, i) => `<div class="voice"><button class="vplay" data-v="${i}">${ICON_PLAY}</button><div class="in"><b>${esc(v.name)}</b><small>${esc(v.note || '')}</small></div></div>`).join('')
+    : '<div class="saved"><small>No voice samples yet.</small></div>';
+}
+$('voiceList').addEventListener('click', e => {
+  const b = e.target.closest('[data-v]'); if (!b) return;
+  const v = voices[+b.dataset.v];
+  const playing = !vAudio.paused && vAudio.dataset.i === b.dataset.v;
+  $('voiceList').querySelectorAll('.vplay').forEach(x => x.innerHTML = ICON_PLAY);
+  if (playing) { vAudio.pause(); return; }
+  vAudio.src = fileUrl('_voices', v.sample); vAudio.dataset.i = b.dataset.v;
+  vAudio.play().then(() => b.innerHTML = ICON_PAUSE).catch(() => toast('Could not play the sample.'));
+});
+vAudio.addEventListener('ended', () => $('voiceList').querySelectorAll('.vplay').forEach(x => x.innerHTML = ICON_PLAY));
+$('vReq').onclick = () => { vAudio.pause(); openRequest(); };
+document.querySelectorAll('[data-back]').forEach(b => b.onclick = () => { vAudio.pause(); openLibrary(); });
+async function openRequest() {
+  show('request');
+  $('qBook').innerHTML = `<option value="">A new book (type the title)</option>` + books.map(b => `<option value="${esc(b.id)}">${esc(b.title)} (in another voice)</option>`).join('');
+  $('qTitleBox').classList.remove('hidden');
+  await loadVoices();
+  $('qVoice').innerHTML = `<option value="">Any voice</option>` + voices.map(v => `<option>${esc(v.name)}</option>`).join('');
+  renderMyReqs();
+}
+$('qBook').onchange = () => $('qTitleBox').classList.toggle('hidden', !!$('qBook').value);
+$('qSend').onclick = async () => {
+  const bookId = $('qBook').value, b = books.find(x => x.id === bookId);
+  const title = b ? b.title : $('qTitle').value.trim();
+  if (!title) { $('qErr').textContent = 'Please type the book title.'; return; }
+  if (DEV || !user || !fb) { $('qErr').textContent = 'Please sign in first.'; return; }
+  $('qSend').disabled = true; $('qErr').textContent = '';
+  try {
+    await fb.f.addDoc(fb.f.collection(db, 'bookRequests'), { uid: user.uid, name: store.get('name', '') || (admin ? 'Owner' : 'Reader'), title, bookId: bookId || '', voice: $('qVoice').value, note: $('qNote').value.trim(), status: 'new', created: fb.f.serverTimestamp() });
+    $('qTitle').value = ''; $('qNote').value = '';
+    toast('Request sent. Thank you!');
+    renderMyReqs();
+  } catch (e) { $('qErr').textContent = 'Could not send. Check the internet and try again.'; console.error(e); }
+  $('qSend').disabled = false;
+};
+async function renderMyReqs() {
+  const el = $('myReqs');
+  if (DEV || !user || !fb) { el.innerHTML = '<div class="req"><small>None yet.</small></div>'; return; }
+  try {
+    const q = fb.f.query(fb.f.collection(db, 'bookRequests'), fb.f.where('uid', '==', user.uid));
+    const snap = await fb.f.getDocs(q);
+    const rows = snap.docs.map(d => d.data()).sort((a, b) => (b.created?.seconds || 0) - (a.created?.seconds || 0));
+    const word = { new: 'Waiting', done: 'Done ✓', declined: 'Not this time' };
+    el.innerHTML = rows.length ? rows.map(r => `<div class="req"><span class="stt">${word[r.status] || esc(r.status)}</span>${esc(r.title)}<br><small>${r.voice ? 'Voice: ' + esc(r.voice) : 'Any voice'}</small></div>`).join('') : '<div class="req"><small>None yet.</small></div>';
+  } catch { el.innerHTML = '<div class="req"><small>Could not load.</small></div>'; }
+}
+
+// ---------- saving whole books on the phone ----------
+function bookFiles(b) { return ['book.json', ...(b.cover ? [b.cover] : []), ...b.chapters.flatMap(c => [c.text, c.audio])]; }
+async function saveBook(b) {
+  if (!('caches' in window)) { toast('This browser cannot save books.'); return; }
+  const cache = await caches.open(CACHE);
+  const files = bookFiles(b);
+  let done = 0;
+  for (const f of files) {
+    const plain = `/f/${encodeURIComponent(b.id)}/${encodeURIComponent(f)}`;
+    if (!(await cache.match(plain))) {
+      const r = await fetch(fileUrl(b.id, f));
+      if (!r.ok) { toast('Saving stopped. Try again with internet.'); return false; }
+      await cache.put(plain, r);
+    }
+    done++;
+    $('rSave').innerHTML = `<small style="font:600 11px Inter">${Math.round(done * 100 / files.length)}%</small>`;
+  }
+  const saved = store.get('saved', {}); saved[b.id] = { title: b.title, at: Date.now() }; store.set('saved', saved);
+  return true;
+}
+async function removeSaved(id) {
+  const b = books.find(x => x.id === id);
+  const cache = await caches.open(CACHE);
+  const keys = await cache.keys();
+  await Promise.all(keys.filter(r => new URL(r.url).pathname.startsWith(`/f/${encodeURIComponent(id)}/`)).map(r => cache.delete(r)));
+  const saved = store.get('saved', {}); delete saved[id]; store.set('saved', saved);
+  if (b && cur.book === b) setSaveIcon();
+}
+async function renderSaved() {
+  const saved = store.get('saved', {}), ids = Object.keys(saved);
+  const el = $('savedList');
+  if (!ids.length) { el.innerHTML = `<div class="saved"><small>Nothing saved yet. Open a book and tap the ↓ button to save it for offline.</small></div>`; return; }
+  let sizes = {};
+  try { const est = await navigator.storage.estimate(); sizes.total = est.usage; } catch {}
+  el.innerHTML = `<div class="saved"><span>${ids.length} book${ids.length > 1 ? 's' : ''}</span><small>${sizes.total ? Math.round(sizes.total / 1048576) + ' MB' : ''}</small></div>` +
+    ids.map(id => `<div class="saved"><span>${esc(saved[id].title)}</span><button class="del" data-del="${esc(id)}">Remove</button></div>`).join('');
+}
+$('savedList').addEventListener('click', async e => {
+  const b = e.target.closest('[data-del]'); if (!b) return;
+  if (!confirm('Remove this book from this phone? You can still play it online.')) return;
+  await removeSaved(b.dataset.del); renderSaved();
+});
+
+// ---------- reader ----------
+const audio = $('audio');
+const cur = { book: null, ch: 0, data: null, sents: [], els: [], idx: -1 };
+let userScrollAt = 0, saveT = 0;
+function setSaveIcon() {
+  const saved = store.get('saved', {})[cur.book.id];
+  $('rSave').innerHTML = saved ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M5 12l5 5L20 7"/></svg>' : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 20h14"/></svg>';
+}
+async function openBook(id) {
+  const b = books.find(x => x.id === id); if (!b) return;
+  cur.book = b; store.set('last', id);
+  $('rTitle').textContent = b.title;
+  setSaveIcon();
+  show('reader');
+  const p = progress()[id] || { ch: 0, t: 0 };
+  await loadChapter(Math.min(p.ch, b.chapters.length - 1), p.t || 0, false);
+}
+async function loadChapter(ch, t, play) {
+  const b = cur.book, c = b.chapters[ch];
+  cur.ch = ch; cur.idx = -1;
+  $('rChap').textContent = `Chapter ${ch + 1} of ${b.chapters.length}`;
+  $('txt').innerHTML = '<div class="loading">Loading…</div>';
+  try { cur.data = await getJSON(fileUrl(b.id, c.text)); }
+  catch { $('txt').innerHTML = '<div class="loading">Could not open this chapter. Check the internet.</div>'; return; }
+  cur.sents = [];
+  let html = c.title ? `<h3>${esc(c.title)}</h3>` : '';
+  for (const para of cur.data.paras || []) {
+    html += '<p>' + para.map(s => { cur.sents.push(s); return `<span class="s" data-i="${cur.sents.length - 1}">${esc(s.t)}</span>`; }).join(' ') + '</p>';
+  }
+  $('txt').innerHTML = html;
+  cur.els = [...$('txt').querySelectorAll('.s')];
+  $('page').scrollTop = 0;
+  audio.src = fileUrl(b.id, c.audio);
+  audio.playbackRate = prefs.speed;
+  const go = () => { audio.currentTime = t || 0; audio.playbackRate = prefs.speed; tick(true); };
+  if (audio.readyState >= 1) go(); else audio.addEventListener('loadedmetadata', go, { once: true });
+  setMedia();
+  if (play) audio.play().catch(() => {});
+  updatePlay();
+}
+function sentAt(t) {
+  const s = cur.sents; let lo = 0, hi = s.length - 1, ans = -1;
+  while (lo <= hi) { const m = (lo + hi) >> 1; if (s[m].s <= t + 0.05) { ans = m; lo = m + 1; } else hi = m - 1; }
+  return ans;
+}
+function highlight(i, force) {
+  if (i === cur.idx && !force) return;
+  if (cur.els[cur.idx]) cur.els[cur.idx].classList.remove('cur');
+  cur.idx = i;
+  const el = cur.els[i]; if (!el) return;
+  el.classList.add('cur');
+  if (Date.now() - userScrollAt > 4000 || force) {
+    const pg = $('page'), r = el.getBoundingClientRect(), pr = pg.getBoundingClientRect();
+    if (force || r.top < pr.top + 40 || r.bottom > pr.top + pg.clientHeight * 0.62)
+      pg.scrollTo({ top: pg.scrollTop + r.top - pr.top - pg.clientHeight * 0.28, behavior: force ? 'auto' : 'smooth' });
+  }
+}
+function keepPlace() { if (cur.idx >= 0) highlight(cur.idx, true); }
+let dragging = false;
+function tick(force) {
+  const d = audio.duration || cur.book?.chapters[cur.ch]?.duration || 0, t = audio.currentTime || 0;
+  if (!dragging) {
+    const f = d ? t / d * 100 : 0;
+    $('fill').style.width = f + '%'; $('knob').style.left = f + '%';
+    $('tNow').textContent = fmt(t); $('tLeft').textContent = '-' + fmt(d - t);
+  }
+  highlight(sentAt(t), force === true);
+  if (Date.now() - saveT > 3000 || force === true) { saveT = Date.now(); savePos(); }
+}
+function savePos() {
+  if (!cur.book) return;
+  const p = progress(); p[cur.book.id] = { ch: cur.ch, t: Math.round((audio.currentTime || 0) * 10) / 10, at: Date.now() }; store.set('progress', p);
+}
+function loop() { if (!audio.paused) tick(); requestAnimationFrame(loop); }
+requestAnimationFrame(loop);
+function updatePlay() { $('bPlay').innerHTML = audio.paused ? ICON_PLAY : ICON_PAUSE; $('bPlay').setAttribute('aria-label', audio.paused ? 'Play' : 'Pause'); }
+audio.addEventListener('play', updatePlay); audio.addEventListener('pause', () => { updatePlay(); savePos(); });
+audio.addEventListener('timeupdate', () => { if (audio.paused) tick(); });
+audio.addEventListener('ended', () => {
+  if (cur.ch < cur.book.chapters.length - 1) loadChapter(cur.ch + 1, 0, true);
+  else { savePos(); toast('The end of the book.'); }
+});
+audio.addEventListener('error', async () => {
+  if (!cur.book || !audio.src) return;
+  if (user && !audio.dataset.retried) { audio.dataset.retried = 1; const t = audio.currentTime; await newSession(); audio.src = fileUrl(cur.book.id, cur.book.chapters[cur.ch].audio); audio.currentTime = t; return; }
+  toast('The audio could not play. Check the internet, or save the book on this phone.');
+});
+audio.addEventListener('playing', () => { delete audio.dataset.retried; });
+$('bPlay').onclick = () => { if (audio.paused) audio.play().catch(() => toast('Tap play again.')); else audio.pause(); };
+const seek = t => { audio.currentTime = Math.max(0, Math.min((audio.duration || 1e9) - 0.1, t)); tick(true); };
+$('bBack15').onclick = () => seek(audio.currentTime - 15);
+$('bFwd15').onclick = () => seek(audio.currentTime + 15);
+$('bPrev').onclick = () => {
+  const i = sentAt(audio.currentTime);
+  if (i < 0) return seek(0);
+  const s = cur.sents[i];
+  seek(audio.currentTime - s.s > 1.5 || i === 0 ? s.s : cur.sents[i - 1].s);
+};
+$('bNext').onclick = () => {
+  const i = sentAt(audio.currentTime);
+  if (i + 1 < cur.sents.length) seek(cur.sents[i + 1].s);
+  else if (cur.ch < cur.book.chapters.length - 1) loadChapter(cur.ch + 1, 0, !audio.paused);
+};
+$('txt').addEventListener('click', e => {
+  const s = e.target.closest('.s'); if (!s) return;
+  seek(cur.sents[+s.dataset.i].s);
+  if (audio.paused) audio.play().catch(() => {});
+});
+['wheel', 'touchmove'].forEach(ev => $('page').addEventListener(ev, () => userScrollAt = Date.now(), { passive: true }));
+// progress bar: tap or drag
+(() => {
+  const bar = $('bar');
+  const at = e => { const r = bar.getBoundingClientRect(); return Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)); };
+  const moveTo = f => { $('fill').style.width = f * 100 + '%'; $('knob').style.left = f * 100 + '%'; $('tNow').textContent = fmt(f * (audio.duration || 0)); };
+  bar.addEventListener('pointerdown', e => { dragging = true; bar.setPointerCapture(e.pointerId); moveTo(at(e)); });
+  bar.addEventListener('pointermove', e => { if (dragging) moveTo(at(e)); });
+  bar.addEventListener('pointerup', e => { dragging = false; seek(at(e) * (audio.duration || 0)); });
+  bar.addEventListener('pointercancel', () => dragging = false);
+})();
+$('rBack').onclick = () => { audio.pause(); savePos(); openLibrary(); };
+function sheet(id) {
+  const open = id && !$(id).classList.contains('on');
+  document.querySelectorAll('.sheet').forEach(s => s.classList.remove('on'));
+  $('dim').classList.toggle('on', !!open);
+  if (open) $(id).classList.add('on');
+}
+$('dim').onclick = () => sheet(null);
+$('rAa').onclick = () => sheet('sheetAa');
+$('rToc').onclick = () => {
+  $('tocList').innerHTML = cur.book.chapters.map((c, i) => `<button class="chap${i === cur.ch ? ' on' : ''}" data-ch="${i}"><span>${esc(c.title || 'Chapter ' + (i + 1))}</span><small>${fmt(c.duration)}</small></button>`).join('');
+  sheet('sheetToc');
+  const on = $('tocList').querySelector('.on'); if (on) on.scrollIntoView({ block: 'center' });
+};
+$('tocList').addEventListener('click', e => { const b = e.target.closest('[data-ch]'); if (!b) return; sheet(null); loadChapter(+b.dataset.ch, 0, !audio.paused); });
+$('rSave').onclick = async () => {
+  const b = cur.book;
+  if (store.get('saved', {})[b.id]) {
+    if (confirm('This book is saved on this phone. Remove it from the phone?')) { await removeSaved(b.id); toast('Removed from this phone.'); }
+    return;
+  }
+  toast('Saving the whole book on this phone…');
+  if (await saveBook(b)) toast('Saved. It now plays without internet.');
+  setSaveIcon();
+};
+// lock screen / headphone buttons
+function setMedia() {
+  if (!('mediaSession' in navigator) || !cur.book) return;
+  const b = cur.book, c = b.chapters[cur.ch];
+  navigator.mediaSession.metadata = new MediaMetadata({ title: c.title || `Chapter ${cur.ch + 1}`, artist: b.author || '', album: b.title,
+    artwork: b.cover ? [{ src: fileUrl(b.id, b.cover), sizes: '512x512', type: 'image/jpeg' }] : [{ src: '/icon-512.png', sizes: '512x512', type: 'image/png' }] });
+  const h = (a, f) => { try { navigator.mediaSession.setActionHandler(a, f); } catch {} };
+  h('play', () => audio.play()); h('pause', () => audio.pause());
+  h('seekbackward', () => seek(audio.currentTime - 15)); h('seekforward', () => seek(audio.currentTime + 15));
+  h('previoustrack', () => $('bPrev').click()); h('nexttrack', () => $('bNext').click());
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) savePos(); });
+
+// ---------- start ----------
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+(async () => {
+  if (DEV) return route();
+  if (!navigator.onLine && key) { admin = store.get('admin', false); return openLibrary(); }
+  try {
+    await loadFirebase();
+    fb.a.onAuthStateChanged(auth, u => { const first = user === null && !route.done; user = u; if (first) { route.done = true; route(); } });
+  } catch {
+    if (key) { admin = store.get('admin', false); return openLibrary(); }
+    $('bootMsg').textContent = 'Could not start. Check the internet and open again.';
+  }
+})();
+</script>
+</body>
+</html>

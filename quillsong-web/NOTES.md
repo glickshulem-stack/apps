@@ -16,5 +16,14 @@ An invite-only website where approved readers read Su's books with the audio the
 - Reader looks: all three (Navy & Gold, Paper page, Night glow) as a choice in Settings. Default: asked.
 - Highlight only the sentence being read.
 
+## Pages (site/index.html, VERSION shown in Settings and the join screen)
+- Join (name + note → readers/{uid} pending, anonymous sign-in) → Waiting (opens the library by itself when approved) → Library.
+- "I'm the owner" on the join screen = Su's Studio email/password (owner sees everything, can request too).
+- Library: Continue card + Wood shelves (default, no progress bars) or List (progress, ✓ Saved). More: Voices, Request a book.
+- Reader: looks Paper page (default) / Navy & Gold / Night glow; only the current SENTENCE lights up; tap a sentence to jump; ↺15, ⏮ sentence, play, ⏭ sentence, ↻15; drag bar; Aa sheet = text size + speed (0.8–2×); ☰ chapters; ↓ saves the whole book (Cache Storage 'qs-books-v1', sw.js serves byte ranges offline). Lock-screen controls via Media Session. Position saved per book in localStorage.
+- Voices: plays _voices/<Name>.m4a from _voices/voices.json. Request a book: from library (other voice) or new title + voice + note → Firestore bookRequests (status new/done/declined), "My requests" list.
+- Local test: a tiny node server that serves site/ + /api/books + /f/ from a folder, open /?dev=1 on localhost (skips sign-in).
+
 ## Status
-- 0.1.0 gatekeeper (API) only; the page is a placeholder. Next: library + reader page after Su picks the looks, Studio "Readers" list, Upload button in the Recorder.
+- 0.1.0 gatekeeper (API) only.
+- 0.2.0 (2026-12-04): the whole reading site + voices/requests; worker 0.2.0 voice files. Recorder (other thread) will: sign in as Su, auto-upload finished books, upload voice samples, show readers + book requests with Approve/Decline. Su must paste the new Firestore rules (readers + bookRequests).
