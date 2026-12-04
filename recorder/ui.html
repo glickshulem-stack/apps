@@ -152,7 +152,7 @@ function render(s){
   $('voiceCard').style.display = ready && s.voices.length ? 'flex' : 'none';
   $('eng-breeze').classList.toggle('on', s.engine==='breeze'); $('eng-voxtral').classList.toggle('on', s.engine==='voxtral');
   $('designCard').style.display = ready && s.engine==='breeze' ? '' : 'none';
-  if (s.ideas && !$('ideas').childElementCount) $('ideas').innerHTML = s.ideas.map((t,i)=>'<span class="idea" title="'+esc(t)+'" onclick="$(\'desc\').value=this.title">Idea '+(i+1)+': '+esc(t.split(',')[0].replace(/^An? /,''))+'</span>').join('');
+  if (s.ideas && !$('ideas').childElementCount) $('ideas').innerHTML = s.ideas.map((t,i)=>'<span class="idea" title="'+esc(t)+'" onclick="$(\'desc\').value=this.title">'+(i+1)+'. '+['Warm British woman','Deep American man','Gentle young woman','Dramatic older man'][i]+'</span>').join('');
   drop.classList.toggle('off', !ready || !s.voices.length);
   const sel = $('voice');
   if (sel.dataset.v !== s.voices.join()){ sel.dataset.v = s.voices.join();
