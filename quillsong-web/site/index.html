@@ -22,7 +22,7 @@
   --fs:19px;
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font-family:Inter,system-ui,sans-serif}
+html,body{overscroll-behavior:none;margin:0;height:100%;background:var(--bg);color:var(--text);font-family:Inter,system-ui,sans-serif}
 body{overflow:hidden}
 button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
 input,textarea{font:inherit}
@@ -101,7 +101,7 @@ input,textarea{font:inherit}
 #reader .top .t{flex:1;min-width:0}
 #reader .top h1{font:600 16px Cinzel,serif;letter-spacing:.5px;color:var(--gold2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:0}
 #reader .top small{font-size:12px;color:var(--muted)}
-.page{flex:1;overflow:hidden;position:relative;touch-action:pan-y;user-select:none;-webkit-user-select:none}
+.page{flex:1;overflow:hidden;position:relative;touch-action:none;user-select:none;-webkit-user-select:none}
 .txt{position:absolute;left:0;top:0;padding:18px 24px 0;font:400 var(--fs)/1.65 Literata,Georgia,serif;column-fill:auto;will-change:transform}
 .lay{position:absolute;inset:0;overflow:hidden;background:var(--paper);border-radius:inherit}
 #layT{z-index:2}#layU{z-index:1}
@@ -368,7 +368,7 @@ input,textarea{font:inherit}
 
 <script src="/page-flip.browser.js"></script>
 <script type="module">
-const VERSION = '0.9.0';
+const VERSION = '0.9.1';
 const FB_CONFIG = { apiKey:'AIzaSyC9HRHjPw7WebTY-6OaRipAcC5rtNMH8dA', authDomain:'app-vault-962b9.firebaseapp.com', projectId:'app-vault-962b9' };
 const FB_SDK = 'https://www.gstatic.com/firebasejs/10.14.1/';
 const DEV = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && new URLSearchParams(location.search).has('dev');
@@ -819,7 +819,7 @@ async function loadChapter(ch, t, play, atEnd, fromIdx) {
   $('rChap').textContent = `Chapter ${ch + 1} of ${v.chapters.length}`;
   clearTimeout(cur.waitT); cur.waiting = false;
   if (c.pending) return showPending(ch, play, atEnd);
-  renderPages('<div class="loading">Loading…</div>');
+  cur.sents = []; renderPages('<div class="loading">Loading…</div>');
   try { cur.data = await getJSON(fileUrl(b.id, v.path + c.text)); }
   catch { renderPages('<div class="loading">Could not open this chapter. Check the internet.</div>'); return; }
   await fontsReady();
@@ -946,8 +946,24 @@ function paginate(src, pw, ph) {
     }
   }
   if (!inn.childNodes.length && pages.length > 1) pages.pop().remove();
-  pages.forEach((pg, i) => { const no = document.createElement('div'); no.className = 'pgno'; no.textContent = `Page ${i + 1} of ${pages.length}`; pg.appendChild(no); });
+  pages.forEach(pg => { const no = document.createElement('div'); no.className = 'pgno'; pg.appendChild(no); });
   return pages;
+}
+// Page numbers count through the whole book. Chapters already opened at this page size use their real page count;
+// the others are estimated from their reading time (the current chapter tells how many pages a minute fills).
+const pageCounts = {};
+function numberPages(pages, n, pw, ph) {
+  if (!cur.book || !cur.voices.length) return;
+  const v = cv(), chs = v.chapters, key = `${cur.book.id}|${v.name}|${pw}x${ph}|${bookPref('size')}`;
+  pageCounts[key] = pageCounts[key] || {};
+  if (cur.sents.length) pageCounts[key][cur.ch] = n;
+  const known = pageCounts[key], durs = chs.map(c => c.duration || 0);
+  const avg = (durs.filter(Boolean).reduce((a, b) => a + b, 0) / Math.max(1, durs.filter(Boolean).length)) || 1;
+  const perSec = n / (durs[cur.ch] || avg);
+  const count = i => known[i] != null ? known[i] : Math.max(1, Math.round((durs[i] || avg) * perSec));
+  let before = 0; for (let i = 0; i < cur.ch; i++) before += count(i);
+  let total = before; for (let i = cur.ch; i < chs.length; i++) total += i === cur.ch ? n : count(i);
+  pages.forEach((pg, i) => { const no = pg.querySelector('.pgno'); if (no) no.textContent = i < n ? `Page ${before + i + 1} of ${total}` : ''; });
 }
 // html = the chapter; at = page to open on
 function renderPages(html, at = 0) {
@@ -963,12 +979,13 @@ function renderPages(html, at = 0) {
   book.style.width = (land ? pw * 2 : pw) + 'px'; book.style.height = ph + 'px';
   $('page').insertBefore(book, $('meas'));
   pages.forEach((pg, i) => { pg.style.position = ''; pg.dataset.n = i; book.appendChild(pg); });
+  numberPages(pages, pager.pages, pw, ph);
   pager.page = Math.max(0, Math.min(at, pages.length - 1));
   cur.els = [];
   book.querySelectorAll('.s').forEach(el => (cur.els[+el.dataset.i] ||= []).push(el));
   const pf = new St.PageFlip(book, { width: pw, height: ph, size: 'fixed', usePortrait: !land, showCover: false, drawShadow: true,
     maxShadowOpacity: 0.55, flippingTime: 700, mobileScrollSupport: false, swipeDistance: 25, showPageCorners: true,
-    disableFlipByClick: true, startPage: pager.page, autoSize: false });
+    disableFlipByClick: true, startPage: pager.page, autoSize: false, useMouseEvents: false });
   pf.loadFromHTML(book.querySelectorAll('.pg'));
   pf.on('flip', e => { pager.page = e.data; if (pager.userFlip) { pager.browsing = true; pager.userFlip = false; } updBack(); });
   pf.on('changeState', e => { if (e.data === 'user_fold' || e.data === 'fold_corner') { pager.userFlip = true; userScrollAt = Date.now(); } });
@@ -1025,12 +1042,44 @@ async function turn(dir) {
 (() => {
   const pg = $('page');
   pg.addEventListener('scroll', () => { pg.scrollLeft = 0; pg.scrollTop = 0; });
-  // taps on a sentence + swipes past the first/last page (StPageFlip handles the curl itself)
-  let x0 = null, y0 = 0, t0 = 0, p0 = 0, lastTap = { t: 0 };
-  pg.addEventListener('pointerdown', e => { x0 = e.clientX; y0 = e.clientY; t0 = Date.now(); p0 = pager.page; });
+  // We drive the page curl ourselves so the swipe DIRECTION decides the turn: swipe left = next, swipe right = back,
+  // from anywhere on the page. A slow drag curls the page under the finger; a quick flick turns it.
+  let x0 = null, y0 = 0, t0 = 0, drag = null, lastTap = { t: 0 };
+  const blockRect = () => { const b = $('book').querySelector('.stf__block'); return b ? b.getBoundingClientRect() : null; };
+  pg.addEventListener('pointerdown', e => { x0 = e.clientX; y0 = e.clientY; t0 = Date.now(); drag = null; try { pg.setPointerCapture(e.pointerId); } catch {} });
+  pg.addEventListener('pointermove', e => {
+    if (x0 === null) return;
+    const dx = e.clientX - x0, dy = e.clientY - y0;
+    if (!drag) {
+      if (Math.abs(dx) < 12 || Math.abs(dx) < Math.abs(dy)) return;
+      const dir = dx < 0 ? 1 : -1;
+      const atEnd = dir > 0 ? spread(pager.page) >= spread(pager.pages - 1) : pager.page <= (pager.land ? 1 : 0);
+      if (atEnd || !pager.pf || pager.pf.getState() !== 'read') { drag = { edge: true, dir }; return; }
+      drag = { dir, started: false };
+    }
+    if (drag.edge) return;
+    if (!drag.started) {
+      if (Date.now() - t0 < 140) return;   // still a quick flick
+      const r = blockRect(); if (!r) return;
+      drag.r = r; drag.sx = drag.dir > 0 ? r.width - 3 : 3; drag.ox = e.clientX; drag.started = true;
+      pager.userFlip = true; userScrollAt = Date.now();
+      pager.pf.startUserTouch({ x: drag.sx, y: e.clientY - r.top });
+      pager.pf.userMove({ x: drag.sx - drag.dir * 8, y: e.clientY - r.top }, true);   // starts the fold at the page edge
+    }
+    pager.pf.userMove({ x: drag.sx + (e.clientX - drag.ox) * 2.2, y: e.clientY - drag.r.top }, true);
+  });
   pg.addEventListener('pointerup', e => {
     if (x0 === null) return;
     const dx = e.clientX - x0, dy = e.clientY - y0; x0 = null;
+    const d = drag; drag = null;
+    if (d && d.edge) { if (Math.abs(dx) > 50) turn(d.dir); return; }
+    if (d && d.started) {   // moved far enough the right way = finish the turn, otherwise let the page fall back
+      const y = e.clientY - d.r.top, go = d.dir > 0 ? dx < -40 : dx > 40;
+      if (go) pager.pf.userMove({ x: d.dir > 0 ? -d.r.width : d.r.width * 2, y }, true);
+      else pager.pf.userMove({ x: d.sx, y }, true);
+      pager.pf.userStop({ x: 0, y }); return;
+    }
+    if (d && Math.abs(dx) > 30) { pager.browsing = true; pager.userFlip = true; d.dir > 0 ? pager.pf.flipNext('bottom') : pager.pf.flipPrev('bottom'); return; }
     if (Math.abs(dx) < 10 && Math.abs(dy) < 10 && Date.now() - t0 < 500) {
       // tap the sides = turn the page; tap the middle = show/hide the bars; double-tap a sentence = read from there
       const r = pg.getBoundingClientRect(), fx = (e.clientX - r.left) / r.width;
@@ -1044,14 +1093,9 @@ async function turn(dir) {
         return;
       }
       lastTap = { t: now, i: s && s.dataset.i, timer: setTimeout(() => showUI($('reader').classList.contains('immersive')), 300) };
-      return;
-    }
-    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) && pager.page === p0) {
-      if (dx < 0 && spread(pager.page) >= spread(pager.pages - 1)) turn(1);
-      else if (dx > 0 && pager.page <= (pager.land ? 1 : 0)) turn(-1);
     }
   });
-  pg.addEventListener('pointercancel', () => { x0 = null; });
+  pg.addEventListener('pointercancel', () => { if (drag && drag.started) pager.pf.userStop({ x: drag.sx, y: 10 }); x0 = null; drag = null; });
   addEventListener('keydown', e => {
     if (!$('reader').classList.contains('on') || e.target.closest('input,textarea,select')) return;
     if (e.key === 'ArrowRight' || e.key === 'PageDown') turn(1);

@@ -48,3 +48,4 @@ An invite-only website where approved readers read Su's books with the audio the
 - No more auto-return after 6 s: turning away sets pager.browsing and shows "↩ Back to reading"; turning back yourself clears it.
 - Book look: leather cover behind (#book::before), page-stack edges (#book::after), lighter cream paper, soft fold at the spine. Pages lift from the bottom corner.
 - Rotation: re-cut pages when pageSize() changes (resize + orientationchange + visualViewport, checked at 250 and 800 ms).
+- 0.9.1: we drive StPageFlip ourselves (useMouseEvents false): swipe direction decides next/back from anywhere; slow drag curls (move x2.2), release past 40px finishes. touch-action none + overscroll none (no page scrolling). Page numbers count through the whole book (other chapters estimated from their audio length until opened).
