@@ -35,6 +35,7 @@ A Windows program for Su's PC. Su drops in a book (EPUB, PDF or Word) and it rec
 0.5.3/0.6.0: update check backup via raw VERSION (API limit 60/h); result shown as text. 0.6.0: Voxtral removed (Breeze only, Su). "Two books at once" = second Breeze server (ENGINE2, port +1, engine2-log.txt), second worker; if it does not fit in VRAM it says so and keeps one. Power setting removed (the engine server handles one request at a time: model_mutex).
 0.6.1: "Publish each chapter as it's done" (job.live, class Live): book.json with all chapters pending + cover at start, then per chapter m4a+json then book.json (pending entries carry ready ms, top recording+eta), final book.json without them. Worker takes a job under LOCK (two engines never take the same book).
 0.6.2: tidy book card (voices dropdown with ticks, Website dropdown: each chapter / whole book / not yet); live publishing can be turned on mid-book; chNNN.draft.json text for pending chapters (book.json pending entry "draft"); omnibus EPUB split into its books via TOC (books._omnibus_parts) -> one job per part, book.json "series" {id,title,number,of}.
+0.6.3: adding a book shows "Reading X (N MB)…" then success or the error inline (alert() is invisible in the pywebview window, so all alerts became an on-page toast).
 0.5.3: update check has a backup (raw recorder.py VERSION + check the release file exists) for when the GitHub API refuses (60/hour limit); result shown as text (pywebview may hide alert()); Reload also checks.
 0.3.2: setup bar shows the voice download (watches the models folder size).
 0.3.1: Breeze download needs license acceptance: window shows the terms + "I accept" (saved as breeze_license in settings, adds --accept-license other) or "Use Voxtral instead". Setup runs one at a time (SETUP_LOCK).
@@ -45,3 +46,6 @@ A Windows program for Su's PC. Su drops in a book (EPUB, PDF or Word) and it rec
 ## To-do
 - Su tests 0.1.0: setup, voices, one chapter.
 - Then step 2 (Cloudflare R2, private), step 3 (website with sign-in + approval).
+
+- 0.6.4: one copy only (Windows mutex), update check at most once a minute, GPU reading cached, Resume/Pause show at once, back to one engine (two engines on one card measured no faster), small downloads shown in MB, live draft upload failures logged and skipped. The "bad name" 400 was the website not yet accepting draft files (fixed on the site 05:32 UTC).
+- 0.6.5: reader messages (bookRequests title "💬 Message") shown as messages in Requests, with a Read button.

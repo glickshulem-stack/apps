@@ -72,7 +72,7 @@
 <div class="card" id="setup">
   <div id="setupMsg">Getting ready…</div>
   <div class="bar"><i id="setupBar" style="width:0"></i></div>
-  <div class="muted" style="font-size:13px;margin-top:6px" id="setupNote">The first time takes a while: a few GB are downloaded once.</div>
+  <div class="muted" style="font-size:13px;margin-top:6px" id="setupNote"></div>
   <div id="licBox" style="display:none;margin-top:10px"><div class="muted" id="licText" style="font-size:13px;margin-bottom:8px"></div><div class="row"><button onclick="post('/accept',{}).then(refresh)">I accept</button></div></div>
   <div id="setupFail" style="display:none;margin-top:10px" class="row"><button onclick="post('/retry',{})">Try again</button><button class="plain" onclick="copyLog()">Copy log for Claude</button></div>
 </div>
@@ -90,6 +90,8 @@
 </div>
 
 <div id="drop" class="off">Drop a book here<small>EPUB, PDF or Word · or click to pick a file</small></div>
+<div id="addMsg" style="display:none"></div>
+<div id="toast" onclick="this.style.display='none'" style="display:none;position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#2a3753;color:#f1f3f8;border:1px solid #d4a64a;border-radius:10px;padding:12px 18px;z-index:50;max-width:80%;font-size:14px"></div>
 <input type="file" id="pick" accept=".epub,.pdf,.docx" multiple style="display:none">
 <div class="card" id="gpuCard" style="font-size:13px">
   <div class="row" style="justify-content:space-between"><b style="color:var(--goldhi)">Graphics card</b>
@@ -117,7 +119,7 @@
 </section>
 
 <section id="p-readers" style="display:none"><div class="muted" style="font-size:13px;margin-bottom:8px">People who asked to read your books. <a onclick="loadList('readers')">Refresh</a></div><div id="rlist"></div></section>
-<section id="p-requests" style="display:none"><div class="muted" style="font-size:13px;margin-bottom:8px">Books and voices your readers asked for. <a onclick="loadList('requests')">Refresh</a></div><div id="qlist"></div></section>
+<section id="p-requests" style="display:none"><div class="muted" style="font-size:13px;margin-bottom:8px">Messages, books and voices from your readers. <a onclick="loadList('requests')">Refresh</a></div><div id="qlist"></div></section>
 
 <div class="card" id="logCard" style="display:none">
   <div class="row" style="justify-content:space-between"><b>Log</b><span class="muted" id="logMsg" style="font-size:13px"></span></div>
@@ -136,7 +138,7 @@ function pubMode(id,m){ post('/jobact',{id,action:'live',on:m==='live'}).then(()
 document.addEventListener('click',()=>document.querySelectorAll('.vdrop.open').forEach(x=>x.classList.remove('open')));
 async function startJob(id){
   const j=state.jobs.find(x=>x.id===id); const vs=(pickedV[id]||[j.voice]).filter(Boolean);
-  if(!vs.length){ alert('Tick at least one voice.'); return; }
+  if(!vs.length){ say('Tick at least one voice.'); return; }
   event.target.textContent='…'; event.target.disabled=true;
   await post('/jobact',{id, action:'start', voices:vs}); refresh();
 }
@@ -149,20 +151,28 @@ async function setEngines(n){ await post('/engines',{n}); refresh(); }
 async function loadGpu(){ try{ const g = await (await fetch('/gpu')).json();
   $('gpu').innerHTML = g.error ? 'Could not read the graphics card.' : esc(g.name)+' · working <b>'+g.use+'%</b> · '+g.temp+'°C · fan '+g.fan+'% · memory '+(g.mem/1024).toFixed(1)+' of '+(g.memTotal/1024).toFixed(0)+' GB · '+Math.round(g.power)+' W'; }catch(e){} }
 setInterval(()=>{ if(tab==='books') loadGpu(); }, 3000);
-async function jobAct(id, action, voice){ if(event && event.target && event.target.tagName==='BUTTON'){ event.target.textContent='…'; event.target.disabled=true; } await post('/jobact',{id, action, voice}); refresh(); }
+async function jobAct(id, action, voice){ const b=event&&event.target&&event.target.tagName==='BUTTON'?event.target:null; if(b){ b.textContent={resume:'Resuming…',pause:'Pausing…',stop:'Stopping…',remove:'Removing…'}[action]||'…'; b.disabled=true; } post('/jobact',{id, action, voice}).then(refresh); }
 async function checkUpd(){ $('updInfo').textContent='Checking…'; await post('/checkupdate',{}); refresh(); }
-async function doUpdate(){ if(state && state.jobs.some(j=>['recording','waiting','paused'].includes(j.status)) && !confirm('A book is recording. Update now? It pauses and carries on by itself after the update (finished chapters are kept).')) return; const r = await post('/update',{}); if(!r.ok) alert(r.error); }
+async function doUpdate(){ if(state && state.jobs.some(j=>['recording','waiting','paused'].includes(j.status)) && !confirm('A book is recording. Update now? It pauses and carries on by itself after the update (finished chapters are kept).')) return; const r = await post('/update',{}); if(!r.ok) say(r.error); }
 function post(path, body){ return fetch(path,{method:'POST',body:JSON.stringify(body)}).then(r=>r.json()); }
 function esc(s){ return String(s||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 function eta(s){ if(s==null) return ''; if(s<90) return 'under 2 min left'; const h=Math.floor(s/3600), m=Math.round(s%3600/60); return (h? h+' h ':'')+m+' min left'; }
 
 async function addFiles(files){
+  const box=$('addMsg');
   for (const f of files){
-    const r = await fetch('/add?name='+encodeURIComponent(f.name),{method:'POST',body:await f.arrayBuffer()});
-    if(!r.ok){ const j = await r.json(); alert(f.name+': '+j.error); }
+    const mb=(f.size/1048576).toFixed(1);
+    box.className='card'; box.style.display=''; box.innerHTML='⏳ Reading <b>'+esc(f.name)+'</b> ('+mb+' MB)… big books can take a minute or two.';
+    try{
+      const r = await fetch('/add?name='+encodeURIComponent(f.name),{method:'POST',body:await f.arrayBuffer()});
+      const j = await r.json().catch(()=>({}));
+      if(!r.ok){ box.innerHTML='<span class="err">⚠ Could not read '+esc(f.name)+': '+esc(j.error||('error '+r.status))+'</span> <button class="plain" onclick="copyLog()">Copy log for Claude</button>'; continue; }
+      box.innerHTML='<span class="done">✓ '+esc(f.name)+' added'+(j.books>1?' as '+j.books+' books':'')+'. Pick the voice and press Start below.</span>';
+    }catch(e){ box.innerHTML='<span class="err">⚠ Could not send '+esc(f.name)+' to the Recorder: '+esc(String(e))+'</span>'; }
+    refresh();
   }
-  refresh();
 }
+function say(msg){ const t=$('toast'); t.textContent=msg; t.style.display='block'; clearTimeout(t._h); t._h=setTimeout(()=>t.style.display='none', 6000); }
 const drop = $('drop');
 drop.ondragover = e => { e.preventDefault(); drop.classList.add('over'); };
 drop.ondragleave = () => drop.classList.remove('over');
@@ -244,18 +254,19 @@ function drawLists(){
     const qs = Q.slice().sort((a,b)=>(a.status==='new'?0:1)-(b.status==='new'?0:1));
     $('qlist').innerHTML = (listErr.requests ? '<div class="err">'+esc(listErr.requests)+'</div>' : '') + (qs.length ? qs.map(x => {
       const acts = x.status==='new' ? (x.file ? '<button onclick="recordReq(\''+x.id+'\')">Record this</button>' : '') + '<button '+(x.file?'class="plain" ':'')+'onclick="setQ(\''+x.id+'\',\'done\')">Done</button><button class="plain" onclick="setQ(\''+x.id+'\',\'declined\')">Decline</button>' : '<span class="m">'+(x.status==='done'?'<span class="done">Done</span>':'Declined')+'</span>';
+      if (x.title==='💬 Message') return '<div class="item"><div><b>💬 '+esc(x.name||'Someone')+' wrote:</b><div>'+esc(x.note||'')+'</div><div class="m">'+(x.created?ago(x.created):'')+'</div></div><div class="acts">'+(x.status==='new'?'<button onclick="setQ(\''+x.id+'\',\'done\')">Read</button>':'<span class="m">Read</span>')+'</div></div>';
       return '<div class="item"><div><b>'+esc(x.name||'Someone')+' wants: '+esc(x.title||x.bookId||'a book')+'</b><div class="m">'+(x.bookId?'Already on the website, other voice · ':'New book · ')+(x.file?'📎 '+esc(x.fileName||'book file')+' · ':'')+'Voice: '+esc(x.voice||'any')+(x.note?' · "'+esc(x.note)+'"':'')+(x.created?' · '+ago(x.created):'')+'</div></div><div class="acts">'+acts+'</div></div>';
     }).join('') : (listErr.requests ? '' : '<div class="muted">No requests yet.</div>'));
     const n = Q.filter(x=>x.status==='new').length; $('dotQ').textContent = n || '';
   }
 }
-async function setR(id, st){ const r = await post('/reader',{id, status:st}); if(r.error) alert(r.error); loadList('readers'); }
+async function setR(id, st){ const r = await post('/reader',{id, status:st}); if(r.error) say(r.error); loadList('readers'); }
 async function recordReq(id){
   const x = (lists.requests||[]).find(r=>r.id===id); if(!x) return;
-  const r = await post('/recordreq', x); if (r.error) return alert(r.error);
-  alert('Added to the recording line on the Books tab. When it is on the website, the request is marked Done by itself.'); showTab('books');
+  const r = await post('/recordreq', x); if (r.error) return say(r.error);
+  say('Added to the recording line on the Books tab. When it is on the website, the request is marked Done by itself.'); showTab('books');
 }
-async function setQ(id, st){ const r = await post('/request',{id, status:st}); if(r.error) alert(r.error); loadList('requests'); }
+async function setQ(id, st){ const r = await post('/request',{id, status:st}); if(r.error) say(r.error); loadList('requests'); }
 async function loadBooks(){
   const B = await (await fetch('/books')).json(); const on = state && state.signedIn;
   const html = B.length ? B.map(b => {
@@ -288,7 +299,7 @@ let vAudio = null;
 function playVoice(n){ if(vAudio) vAudio.pause(); vAudio = new Audio('/voicefile?name='+encodeURIComponent(n)); vAudio.play(); }
 async function renameVoice(name){
   const to = prompt('New name for '+nice(name)+':', nice(name)); if(!to || to.trim()===nice(name)) return;
-  const r = await post('/voiceact',{name, action:'rename', to}); if(r.error) alert(r.error); refresh(); setTimeout(loadVoices, 400);
+  const r = await post('/voiceact',{name, action:'rename', to}); if(r.error) say(r.error); refresh(); setTimeout(loadVoices, 400);
 }
 async function voiceAct(name, action){ await post('/voiceact',{name, action}); refresh(); setTimeout(loadVoices, 400); }
 setInterval(() => { if (tab==='books') loadBooks(); if (tab==='voices') loadVoices(); }, 3000);
@@ -296,7 +307,7 @@ setInterval(() => { if (state && state.signedIn) { loadList('readers'); loadList
 let newAudio = null;
 async function setEngine(e){
   if (state && state.engine===e) return;
-  const r = await post('/engine',{engine:e}); if (r.error) alert(r.error); refresh();
+  const r = await post('/engine',{engine:e}); if (r.error) say(r.error); refresh();
 }
 async function makeVoice(){
   const d = $('desc').value.trim(); if(!d){ $('desc').focus(); return; }
@@ -335,7 +346,7 @@ function render(s){
   $('setupFail').style.display = s.setup==='failed' ? 'flex' : 'none';
   $('licBox').style.display = s.setup==='license' ? '' : 'none'; $('licText').textContent = s.license||'';
   $('setupBar').parentNode.style.display = s.setup==='license' ? 'none' : '';
-  $('setupNote').style.display = s.setup==='license' ? 'none' : '';
+  $('setupNote').textContent = /one time\): .* GB/.test(s.setupMsg||s.setup_msg||'') ? 'This big download happens only once.' : '';
   [1,2].forEach(n=>$('en-'+n).classList.toggle('on', (s.engines||1)===n));
   $('en2').innerHTML = s.engines!==2 ? '' : s.engine2==='ready' ? '<span class="done">✓ Second Breeze is running: two books record at once.</span>' : s.engine2==='starting' ? 'Starting the second Breeze…' : s.engine2Err ? '<span class="err">'+esc(s.engine2Err)+'</span>' : '';
   $('voiceCard').style.display = ready && s.voices.length ? 'flex' : 'none';
