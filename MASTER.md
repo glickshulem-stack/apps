@@ -32,7 +32,7 @@ Each app folder has a `NOTES.md` with more detail. Read it before starting work 
 | Gambit (chess) | `apps/chess/` + `android/chess/` | 0.31.0 in Studio (0.27.0 public) | in progress | Puzzles (0.11 step of the plan), then stats and saved games, then 1.0 |
 | Quillsong | `apps/quillsong/` (icon only, source kept outside the repo) | 1.9.1 | testing | Su tests 1.9.1 in Studio (years read as words), and the Gentle voice power setting |
 | Chok L'Reb Yoel (daily shiur) | `apps/shiur/` + `android/shiur/` | 0.8.1 in Studio | testing | Su tests 0.8.1 (today card, simpler settings). Next: improve phone, later calendar + catch-up program. Next: see NOTES |
-| Quillsong reading website | `quillsong-web/` (Cloudflare Worker + R2) | 0.6.0 (read.quillsong-books.workers.dev) | live | several voices per book + voice picker, lock-screen controls; waiting for Su to test |
+| Quillsong reading website | `quillsong-web/` (Cloudflare Worker + R2) | 0.7.0 (read.quillsong-books.workers.dev) | live | books go live chapter by chapter while recording (+ 0.6.0 voice picker); waiting for Su to test |
 | Quillsong Recorder (PC program for the Quillsong website) | `recorder/` | 0.5.3 | testing | Su tests Start/Pause/Remove + control room: sign in, auto-upload, voices, readers, requests |
 | App Vault for Windows | `hub/` installed from Edge/Chrome | (uses the App Vault page) | in progress | PR #26 waits for Su's go |
 | Aurum Studio (video/audio editor) | `apps/studio/` + `android/studio/` | 0.2.0 | paused | Removed from App Vault; nothing to do unless Su asks |
