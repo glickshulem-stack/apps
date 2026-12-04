@@ -24,7 +24,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import books
 import cloud
 
-VERSION = "0.4.3"
+VERSION = "0.4.4"
 
 HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
@@ -1042,6 +1042,29 @@ INSTALL_DIR = os.path.join(os.environ.get("LOCALAPPDATA", HOME), "QuillsongRecor
 INSTALLED = os.path.join(INSTALL_DIR, "QuillsongRecorder.exe")
 
 
+def register_app():
+    """Show in Windows Settings > Apps with an Uninstall button (per-user, no admin).
+    Uninstall removes the program + shortcuts but keeps voices, models and books."""
+    import winreg
+    un = os.path.join(INSTALL_DIR, "uninstall.ps1")
+    with open(un, "w") as f:
+        f.write("Stop-Process -Name QuillsongRecorder -Force -ErrorAction SilentlyContinue\r\n"
+                "Start-Sleep 2\r\n"
+                "Remove-Item '%s' -Force -ErrorAction SilentlyContinue\r\n"
+                "Remove-Item \"$env:APPDATA\\Microsoft\\Windows\\Start Menu\\Programs\\Quillsong Recorder.lnk\" -Force -ErrorAction SilentlyContinue\r\n"
+                "Remove-Item \"$env:USERPROFILE\\Desktop\\Quillsong Recorder.lnk\" -Force -ErrorAction SilentlyContinue\r\n"
+                "Remove-Item 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\QuillsongRecorder' -Recurse -Force -ErrorAction SilentlyContinue\r\n"
+                % INSTALLED)
+    k = winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Uninstall\QuillsongRecorder")
+    for name, val in (("DisplayName", "Quillsong Recorder"), ("DisplayVersion", VERSION), ("Publisher", "Su"),
+                      ("DisplayIcon", INSTALLED), ("InstallLocation", INSTALL_DIR),
+                      ("UninstallString", 'powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "%s"' % un)):
+        winreg.SetValueEx(k, name, 0, winreg.REG_SZ, val)
+    for name in ("NoModify", "NoRepair"):
+        winreg.SetValueEx(k, name, 0, winreg.REG_DWORD, 1)
+    winreg.CloseKey(k)
+
+
 def install_self():
     """Keep ONE copy in a fixed folder with Start menu + desktop shortcuts; tidy downloaded copies.
     Returns True when this copy handed over to the installed one and should quit."""
@@ -1069,6 +1092,7 @@ def install_self():
             return True
         with open(os.path.join(INSTALL_DIR, "version.txt"), "w") as f:
             f.write(VERSION)
+        register_app()
         # running from the installed copy: remove downloaded copies like QuillsongRecorder (2).exe
         dl = os.path.join(os.path.expanduser("~"), "Downloads")
         for f in os.listdir(dl) if os.path.isdir(dl) else []:

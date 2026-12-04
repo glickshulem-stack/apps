@@ -23,6 +23,7 @@ A Windows program for Su's PC. Su drops in a book (EPUB, PDF or Word) and it rec
 0.4.1: Update button. Checks GitHub releases (recorder-v*) at start + every 6 h; gold "Update available" in the header downloads the new exe and a small update.bat swaps it in and restarts (refused while books record).
 0.4.2: sign-in errors say what Firebase really said (with its code); email/password trimmed.
 0.4.3: fixes crash after self-update (new copy inherited old _MEI temp folder; Popen env cleaned + PYINSTALLER_RESET_ENVIRONMENT=1). Installs itself to %LOCALAPPDATA%\QuillsongRecorder (version.txt) with Start menu + Desktop shortcuts and removes QuillsongRecorder*.exe from Downloads.
+0.4.4: shows in Windows Settings > Apps (HKCU Uninstall key, uninstall.ps1 removes exe + shortcuts, keeps voices/models/books).
 0.3.2: setup bar shows the voice download (watches the models folder size).
 0.3.1: Breeze download needs license acceptance: window shows the terms + "I accept" (saved as breeze_license in settings, adds --accept-license other) or "Use Voxtral instead". Setup runs one at a time (SETUP_LOCK).
 0.3.0: its own window (pywebview) with its own taskbar icon you can pin, not an Edge window; log opens in a panel with Close + Clear the log; lines that could not be read are listed on the book card.
