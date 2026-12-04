@@ -14,7 +14,7 @@
 //   PUT /api/upload/_voices/<Name>.m4a | voices.json, DELETE /api/voice/<Name>.m4a   (Su only)
 const VER = '0.7.0';
 const KEY_DAYS = 14;
-const FILE_RE = /^(book\.json|cover\.(jpg|png)|ch\d{3}\.(json|m4a))$/;
+const FILE_RE = /^(book\.json|cover\.(jpg|png)|ch\d{3}\.(json|m4a|draft\.json))$/;
 // Voice samples: _voices/voices.json = [{name, sample:'<Name>.m4a', note?}] and _voices/<Name>.m4a
 const VOICE_RE = /^(voices\.json|[A-Za-z0-9][A-Za-z0-9 _-]{0,39}\.m4a)$/;
 const okPath = (id, name) => id === '_voices' ? VOICE_RE.test(name || '') : ID_RE.test(id || '') && FILE_RE.test(name || '');
