@@ -26,7 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import books
 import cloud
 
-VERSION = "0.6.1"
+VERSION = "0.6.2"
 
 HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
@@ -82,6 +82,20 @@ QUEUE_DIR = os.path.join(HOME, "queue")  # unfinished books survive closing, cra
 QUEUE_FILE = os.path.join(QUEUE_DIR, "queue.json")
 
 
+def split_parts(book):
+    """An omnibus (one file, several books) becomes one book per part, marked as a series."""
+    parts = book.get("parts")
+    if not parts:
+        return [book]
+    sid = slug(book["title"])
+    out = []
+    for k, p in enumerate(parts):
+        out.append({"title": p["title"] if book["title"].lower() in p["title"].lower() else "%s - %s" % (book["title"], p["title"]),
+                    "author": book["author"], "cover": book.get("cover"), "chapters": p["chapters"],
+                    "series": {"id": sid, "title": book["title"], "number": k + 1, "of": len(parts)}})
+    return out
+
+
 def keep_source(job, data):
     os.makedirs(QUEUE_DIR, exist_ok=True)
     job["src"] = os.path.join(QUEUE_DIR, job["id"] + "-" + re.sub(r"[^A-Za-z0-9._-]", "_", job["name"])[-60:])
@@ -90,7 +104,7 @@ def keep_source(job, data):
 
 
 def save_queue():
-    items = [{k: j.get(k) for k in ("id", "name", "src", "voice", "status", "req", "pct", "publish", "live")}
+    items = [{k: j.get(k) for k in ("id", "name", "src", "voice", "status", "req", "pct", "publish", "live", "part")}
              for j in list(STATE["jobs"]) if j["status"] not in ("done",) and j.get("src")]
     try:
         os.makedirs(QUEUE_DIR, exist_ok=True)
@@ -143,11 +157,13 @@ def load_queue():
         try:
             with open(it["src"], "rb") as f:
                 book = books.read_book(it["name"], f.read())
+            if it.get("part") is not None:
+                book = split_parts(book)[it["part"]]
         except Exception:
             continue
         was = it.get("status")
         job = {"id": it["id"], "name": it["name"], "title": book["title"], "book": book, "src": it["src"],
-               "pct": it.get("pct") or 0, "chapters": len(book["chapters"]), "voice": it.get("voice"), "req": it.get("req"), "publish": it.get("publish", True), "live": it.get("live"),
+               "pct": it.get("pct") or 0, "chapters": len(book["chapters"]), "voice": it.get("voice"), "req": it.get("req"), "publish": it.get("publish") is not False, "part": it.get("part"), "live": bool(it.get("live")),
                "status": "waiting" if was in ("waiting", "recording", "paused") else (was or "ready")}
         if job["status"] == "cancelled":
             job["status"] = "stopped"
@@ -559,11 +575,22 @@ def record(job):
     t_start = time.time()
     meta = {"format": 1, "title": book["title"], "author": book["author"], "voice": voice, "engine": ENGINE.kind,
             "recorder": VERSION, "cover": "cover.jpg" if book.get("cover") else None, "chapters": []}
-    live = Live(job, top, folder, voice, meta, [c["title"] for c in chapters],
-                [sum(len(s) for p in c["paras"] for s in p) for c in chapters]) \
-        if job.get("publish", True) and job.get("live") and CLOUD.signed_in() else None
-    if live:
-        live.start()
+    if book.get("series"):
+        meta["series"] = book["series"]
+    live = None
+
+    def want_live():
+        """The tick can be turned on before Start or in the middle of a book."""
+        nonlocal live
+        if live is None and job.get("live") and CLOUD.signed_in():
+            live = Live(job, top, folder, voice, meta, [c["title"] for c in chapters],
+                        [sum(len(s) for p in c["paras"] for s in p) for c in chapters], chapters)
+            live.start()
+            for i, c in enumerate(meta["chapters"]):  # chapters finished before the tick was turned on
+                live.chapter_done(i, c["audio"][:-4], 0)
+        return live
+
+    want_live()
     for ci, ch in enumerate(chapters):
         if job.get("cancel"):
             raise InterruptedError()
@@ -578,7 +605,7 @@ def record(job):
                 meta["chapters"].append({"title": ch["title"], "audio": name + ".m4a", "text": name + ".json",
                                          "duration": info["duration"]})
                 done += chars
-                if live:
+                if want_live():
                     live.chapter_done(ci, name, 0)
                 continue
         job["chapter"] = "%d of %d" % (ci + 1, len(chapters))
@@ -648,12 +675,12 @@ def record(job):
             json.dump(info, f, ensure_ascii=False, separators=(",", ":"))
         meta["chapters"].append({"title": ch["title"], "audio": name + ".m4a", "text": name + ".json", "duration": round(t, 2)})
         log("chapter done", book["title"], name, "%.0fs audio" % t)
-        if live:
+        if want_live():
             live.chapter_done(ci, name, time.time() - t_start)
     meta["duration"] = round(sum(c["duration"] for c in meta["chapters"]), 2)
     with open(os.path.join(folder, "book.json"), "w", encoding="utf-8") as f:
         json.dump(meta, f, ensure_ascii=False, indent=1)
-    if live:
+    if want_live():
         live.finish()
 
 
@@ -668,12 +695,14 @@ def remove_job_files(job):
 class Live:
     """'Publish each chapter as it's done': the book goes on the website at once and fills in chapter by chapter."""
 
-    def __init__(self, job, top, folder, voice, meta, titles, chars):
+    def __init__(self, job, top, folder, voice, meta, titles, chars, chapters=None):
+        self.chapters = chapters or []
         self.job, self.top, self.folder, self.voice = job, top, folder, voice
         self.meta, self.titles, self.chars = meta, titles, chars
         self.bid = os.path.basename(top)
         self.prefix = "v/%s/" % voice
         self.done = {}  # chapter index -> meta entry
+        self.queued, self.counted = set(), set()
         self.work_chars, self.work_secs = 0, 0.0
         self.pool = ThreadPoolExecutor(max_workers=1)  # uploads one after another, never holding up the recording
 
@@ -692,6 +721,8 @@ class Live:
                 continue
             ahead += self.chars[i]
             e = {"title": t, "pending": True}
+            if i < len(self.chapters):
+                e["draft"] = "ch%03d.draft.json" % (i + 1)  # text to read before the audio is made
             if rate:
                 e["ready"] = int((now + rate * ahead) * 1000)
             chs.append(e)
@@ -713,6 +744,10 @@ class Live:
             cover = os.path.join(self.top, "cover.jpg")
             if os.path.exists(cover):
                 self._put("cover.jpg", cover, "image/jpeg")
+            for i, c in enumerate(self.chapters):  # readable text for every chapter right away
+                d = {"title": c["title"], "paras": [[{"t": x} for x in para] for para in c["paras"]]}
+                CLOUD.put_file(self.bid, self.prefix + "ch%03d.draft.json" % (i + 1),
+                               json.dumps(d, ensure_ascii=False, separators=(",", ":")).encode(), "application/json")
             self._send_book()
             log("live: book is on the website, chapters follow")
         self.pool.submit(safe, go)
@@ -720,9 +755,13 @@ class Live:
     def chapter_done(self, ci, name, secs_so_far):
         with open(os.path.join(self.folder, name + ".json"), encoding="utf-8") as f:
             dur = json.load(f).get("duration", 0)
-        if secs_so_far:
+        if secs_so_far and ci not in self.counted:
+            self.counted.add(ci)
             self.work_secs = secs_so_far
             self.work_chars += self.chars[ci]
+        if ci in self.queued:
+            return
+        self.queued.add(ci)
         entry = {"title": self.titles[ci], "audio": name + ".m4a", "text": name + ".json", "duration": dur}
 
         def go():
@@ -1140,12 +1179,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(400, {"error": str(e)})
             if not STATE["voice"]:
                 return self.send(400, {"error": "Make a voice first (Make a new voice)."})
-            job = {"id": str(int(time.time() * 1000)), "name": name, "title": book["title"], "book": book,
-                   "status": "ready", "pct": 0, "chapters": len(book["chapters"]), "voice": STATE["voice"]}
-            keep_source(job, data)
-            with LOCK:
-                STATE["jobs"].append(job)
-            return self.send(200, {"ok": True})
+            base_id = int(time.time() * 1000)
+            for k, part in enumerate(split_parts(book)):
+                job = {"id": str(base_id + k), "name": name, "title": part["title"], "book": part, "part": k if book.get("parts") else None,
+                       "status": "ready", "pct": 0, "chapters": len(part["chapters"]), "voice": STATE["voice"]}
+                keep_source(job, data)
+                with LOCK:
+                    STATE["jobs"].append(job)
+            return self.send(200, {"ok": True, "books": len(book.get("parts") or [1])})
         body = json.loads(data or b"{}")
         if self.path == "/voice":
             with LOCK:
