@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Quillsong Recorder</title>
+<style>
+  :root{--bg:#0f1626;--card:#172136;--input:#1f2b43;--line:#2a3753;--text:#f1f3f8;--muted:#a8b2c7;--gold:#d4a64a;--gold2:#e2bc6a;--goldhi:#f3d58f}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 "Segoe UI",system-ui,sans-serif;padding:22px 26px}
+  header{display:flex;align-items:baseline;gap:12px;margin-bottom:16px}
+  h1{font:600 24px Georgia,serif;color:var(--gold2);margin:0}
+  .ver{font-size:12px;color:var(--muted);border:1px solid var(--line);border-radius:10px;padding:1px 8px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:14px}
+  .muted{color:var(--muted)}
+  .bar{height:9px;background:var(--line);border-radius:5px;margin-top:8px;overflow:hidden}
+  .bar i{display:block;height:100%;background:var(--gold);border-radius:5px;transition:width .4s}
+  #drop{border:3px dashed var(--gold);border-radius:14px;height:150px;display:flex;flex-direction:column;align-items:center;justify-content:center;color:var(--gold2);font-size:20px;cursor:pointer;margin-bottom:14px;transition:background .2s}
+  #drop.over{background:#1f2b43}
+  #drop small{font-size:13px;color:var(--muted);margin-top:6px}
+  #drop.off{opacity:.45;pointer-events:none}
+  .row{display:flex;align-items:center;gap:10px}
+  select{background:var(--input);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:7px 10px;font-size:15px}
+  button{background:linear-gradient(#f6dc9c,#c9993f);color:#2a1d10;border:0;border-radius:8px;padding:7px 14px;font-weight:600;cursor:pointer;font-size:14px}
+  button.plain{background:var(--input);color:var(--text);border:1px solid var(--line);font-weight:500}
+  .job{background:var(--input);border-radius:10px;padding:11px 13px;margin-top:9px}
+  .job .top{display:flex;justify-content:space-between;gap:10px}
+  .job b{font-weight:600}
+  .done{color:var(--goldhi)}
+  .err{color:#f0a3a3}
+  footer{display:flex;justify-content:space-between;align-items:center;font-size:13px;color:var(--muted);margin-top:6px}
+  a{color:var(--gold2);cursor:pointer}
+</style>
+</head>
+<body>
+<header><h1>Quillsong Recorder</h1><span class="ver" id="ver"></span></header>
+
+<div class="card" id="setup">
+  <div id="setupMsg">Getting ready…</div>
+  <div class="bar"><i id="setupBar" style="width:0"></i></div>
+  <div class="muted" style="font-size:13px;margin-top:6px" id="setupNote">The first time takes a while: about 4.5 GB is downloaded once.</div>
+  <div id="setupFail" style="display:none;margin-top:10px" class="row"><button onclick="post('/retry',{})">Try again</button><button class="plain" onclick="copyLog()">Copy log for Claude</button></div>
+</div>
+
+<div class="card row" id="voiceCard" style="display:none">
+  <span>Voice</span>
+  <select id="voice" onchange="post('/voice',{voice:this.value})"></select>
+  <button class="plain" id="try" onclick="tryVoice()">▶ Try</button>
+  <span class="muted" id="tryMsg" style="font-size:13px"></span>
+</div>
+
+<div id="drop" class="off">Drop a book here<small>EPUB, PDF or Word · or click to pick a file</small></div>
+<input type="file" id="pick" accept=".epub,.pdf,.docx" multiple style="display:none">
+
+<div id="jobs"></div>
+
+<footer><span>Books are saved in <a onclick="post('/open',{})" id="out"></a></span><a onclick="copyLog()">Copy log</a></footer>
+
+<script>
+const $ = id => document.getElementById(id);
+let state = null, audio = null;
+function post(path, body){ return fetch(path,{method:'POST',body:JSON.stringify(body)}).then(r=>r.json()); }
+function esc(s){ return String(s||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+function eta(s){ if(s==null) return ''; if(s<90) return 'under 2 min left'; const h=Math.floor(s/3600), m=Math.round(s%3600/60); return (h? h+' h ':'')+m+' min left'; }
+
+async function addFiles(files){
+  for (const f of files){
+    const r = await fetch('/add?name='+encodeURIComponent(f.name),{method:'POST',body:await f.arrayBuffer()});
+    if(!r.ok){ const j = await r.json(); alert(f.name+': '+j.error); }
+  }
+  refresh();
+}
+const drop = $('drop');
+drop.ondragover = e => { e.preventDefault(); drop.classList.add('over'); };
+drop.ondragleave = () => drop.classList.remove('over');
+drop.ondrop = e => { e.preventDefault(); drop.classList.remove('over'); addFiles([...e.dataTransfer.files]); };
+drop.onclick = () => $('pick').click();
+$('pick').onchange = e => { addFiles([...e.target.files]); e.target.value=''; };
+document.body.ondragover = e => e.preventDefault();
+document.body.ondrop = e => e.preventDefault();
+
+async function tryVoice(){
+  $('tryMsg').textContent = 'Making a sample…'; $('try').disabled = true;
+  try{
+    const r = await fetch('/sample?voice='+encodeURIComponent($('voice').value));
+    if(!r.ok) throw new Error((await r.json()).error);
+    if(audio) audio.pause();
+    audio = new Audio(URL.createObjectURL(await r.blob())); audio.play();
+    $('tryMsg').textContent = '';
+  }catch(e){ $('tryMsg').textContent = 'Could not: '+e.message; }
+  $('try').disabled = false;
+}
+async function copyLog(){
+  const t = await (await fetch('/log')).text();
+  try{ await navigator.clipboard.writeText(t); alert('Log copied. Paste it in the chat with Claude.'); }
+  catch(e){ const w = window.open(); w.document.body.innerText = t; }
+}
+function nice(v){ return v.replace(/_/g,' ').replace(/\b\w/g,c=>c.toUpperCase()); }
+
+function render(s){
+  $('ver').textContent = 'v'+s.version;
+  $('out').textContent = s.outDir;
+  const ready = s.setup==='ready';
+  $('setup').style.display = ready ? 'none' : '';
+  $('setupMsg').innerHTML = s.setup==='failed' ? '<span class="err">Something went wrong: '+esc(s.setupMsg)+'</span>' : esc(s.setupMsg);
+  $('setupBar').style.width = (s.setupPct||0)+'%';
+  $('setupFail').style.display = s.setup==='failed' ? 'flex' : 'none';
+  $('voiceCard').style.display = ready ? 'flex' : 'none';
+  drop.classList.toggle('off', !ready);
+  const sel = $('voice');
+  if (sel.options.length !== s.voices.length){
+    sel.innerHTML = s.voices.map(v=>'<option value="'+esc(v)+'">'+esc(nice(v))+'</option>').join('');
+  }
+  if (s.voice && document.activeElement !== sel) sel.value = s.voice;
+  $('jobs').innerHTML = s.jobs.map(j=>{
+    let line='', btn='';
+    if (j.status==='waiting') { line='Waiting'; btn='<a onclick="post(\'/cancel\',{id:\''+j.id+'\'})">Remove</a>'; }
+    else if (j.status==='recording') { line='Recording chapter '+esc(j.chapter||'1')+' · '+(j.pct||0)+'% · '+eta(j.eta); btn='<a onclick="if(confirm(\'Stop recording this book? What is done so far is kept.\'))post(\'/cancel\',{id:\''+j.id+'\'})">Stop</a>'; }
+    else if (j.status==='done') { line='<span class="done">✓ Done · '+j.chapters+' chapters</span>'; btn='<a onclick="post(\'/open\',{id:\''+j.id+'\'})">Open folder</a>'; }
+    else if (j.status==='cancelled') line='Stopped. Drop it again to continue where it stopped.';
+    else if (j.status==='failed') { line='<span class="err">Failed: '+esc(j.error)+'</span>'; btn='<a onclick="copyLog()">Copy log</a>'; }
+    const bar = (j.status==='recording'||j.status==='waiting') ? '<div class="bar"><i style="width:'+(j.pct||0)+'%"></i></div>' : '';
+    return '<div class="job"><div class="top"><b>'+esc(j.title)+'</b>'+btn+'</div><div class="muted" style="font-size:13px">'+esc(nice(j.voice||''))+' · '+line+'</div>'+bar+'</div>';
+  }).join('');
+}
+async function refresh(){
+  try{ state = await (await fetch('/state')).json(); render(state); }catch(e){}
+}
+setInterval(refresh, 1000); refresh();
+</script>
+</body>
+</html>

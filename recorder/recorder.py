@@ -1,0 +1,599 @@
+"""Quillsong Recorder: turns a book into recorded audio + word timings, on Su's own PC.
+
+Opens a small navy & gold window (a local page shown in Edge app mode).
+The voice runs in CrispASR (a ready-made program for Windows + NVIDIA) with Mistral's Voxtral voice.
+"""
+import json
+import os
+import queue
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import threading
+import time
+import traceback
+import urllib.error
+import urllib.request
+import wave
+import webbrowser
+import zipfile
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import books
+
+VERSION = "0.1.0"
+
+HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
+OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
+ENGINE_DIR = os.path.join(HOME, "engine")
+FFMPEG_DIR = os.path.join(HOME, "ffmpeg")
+MODEL_DIR = os.path.join(HOME, "models")
+LOG = os.path.join(HOME, "log.txt")
+SETTINGS = os.path.join(HOME, "settings.json")
+
+ENGINE_ZIP = "https://github.com/CrispStrobe/CrispASR/releases/latest/download/crispasr-windows-x86_64-cuda.zip"
+FFMPEG_ZIP = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip"
+MODELS = {  # quality name -> file on Hugging Face
+    "q8": "voxtral-4b-tts-q8_0.gguf",   # 4.3 GB, fits a 12 GB card
+    "f16": "voxtral-4b-tts-f16.gguf",   # 8.2 GB, full quality, tight on 12 GB
+}
+MODEL_URL = "https://huggingface.co/cstr/voxtral-4b-tts-GGUF/resolve/main/"
+VOICE_GUESSES = ["neutral_female", "casual_female", "cheerful_female", "neutral_male", "casual_male", "cheerful_male"]
+ENGINE_PORT = 18765
+
+SENT_GAP, PARA_GAP, CHAP_LEAD = 0.25, 0.6, 0.4   # seconds of silence
+AUDIO_KBPS = 96                                 # Su chose High quality
+
+os.makedirs(HOME, exist_ok=True)
+_log_lock = threading.Lock()
+
+
+def log(*a):
+    line = time.strftime("%Y-%m-%d %H:%M:%S ") + " ".join(str(x) for x in a)
+    with _log_lock:
+        try:
+            with open(LOG, "a", encoding="utf-8") as f:
+                f.write(line + "\n")
+        except OSError:
+            pass
+    print(line, flush=True)
+
+
+def load_settings():
+    try:
+        with open(SETTINGS, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def save_settings(s):
+    with open(SETTINGS, "w", encoding="utf-8") as f:
+        json.dump(s, f, indent=1)
+
+
+# ---------------------------------------------------------------- state shown in the window
+STATE = {"version": VERSION, "setup": "starting", "setupMsg": "Getting ready…", "setupPct": 0,
+         "voices": [], "voice": None, "quality": "q8", "jobs": [], "outDir": OUT, "error": None}
+LOCK = threading.Lock()
+JOBQ = queue.Queue()
+
+
+def set_setup(stage, msg, pct=None):
+    with LOCK:
+        STATE["setup"], STATE["setupMsg"] = stage, msg
+        if pct is not None:
+            STATE["setupPct"] = pct
+
+
+# ---------------------------------------------------------------- downloads
+def download(url, dest, label):
+    """Download with resume and progress; skips if the file is already complete."""
+    part = dest + ".part"
+    have = os.path.getsize(part) if os.path.exists(part) else 0
+    req = urllib.request.Request(url, headers={"User-Agent": "QuillsongRecorder/" + VERSION})
+    if have:
+        req.add_header("Range", "bytes=%d-" % have)
+    log("download", url, "from", have)
+    with urllib.request.urlopen(req, timeout=60) as r:
+        if have and r.status != 206:
+            have = 0
+        total = have + int(r.headers.get("Content-Length") or 0)
+        with open(part, "ab" if have else "wb") as f:
+            done = have
+            last = 0
+            while True:
+                chunk = r.read(1 << 20)
+                if not chunk:
+                    break
+                f.write(chunk)
+                done += len(chunk)
+                if time.time() - last > 0.5 and total:
+                    last = time.time()
+                    set_setup("download", "%s: %.1f of %.1f GB" % (label, done / 1e9, total / 1e9), int(done * 100 / total))
+    os.replace(part, dest)
+
+
+def ensure_engine():
+    exe = find_file(ENGINE_DIR, "crispasr.exe")
+    if exe:
+        return exe
+    os.makedirs(ENGINE_DIR, exist_ok=True)
+    z = os.path.join(HOME, "engine.zip")
+    download(ENGINE_ZIP, z, "Voice engine")
+    zipfile.ZipFile(z).extractall(ENGINE_DIR)
+    os.remove(z)
+    exe = find_file(ENGINE_DIR, "crispasr.exe")
+    if not exe:
+        raise RuntimeError("crispasr.exe was not in the engine download")
+    return exe
+
+
+def ensure_ffmpeg():
+    exe = shutil.which("ffmpeg") if os.name != "nt" else None
+    exe = exe or find_file(FFMPEG_DIR, "ffmpeg.exe")
+    if exe:
+        return exe
+    os.makedirs(FFMPEG_DIR, exist_ok=True)
+    z = os.path.join(HOME, "ffmpeg.zip")
+    download(FFMPEG_ZIP, z, "Sound tools")
+    with zipfile.ZipFile(z) as zz:
+        for n in zz.namelist():
+            if n.endswith("bin/ffmpeg.exe"):
+                with zz.open(n) as src, open(os.path.join(FFMPEG_DIR, "ffmpeg.exe"), "wb") as dst:
+                    shutil.copyfileobj(src, dst)
+    os.remove(z)
+    return os.path.join(FFMPEG_DIR, "ffmpeg.exe")
+
+
+def ensure_model(quality):
+    os.makedirs(MODEL_DIR, exist_ok=True)
+    path = os.path.join(MODEL_DIR, MODELS[quality])
+    if not os.path.exists(path):
+        download(MODEL_URL + MODELS[quality], path, "Voxtral voice")
+    return path
+
+
+def find_file(root, name):
+    for d, _, files in os.walk(root):
+        if name in files:
+            return os.path.join(d, name)
+    return None
+
+
+# ---------------------------------------------------------------- the voice engine
+class Engine:
+    def __init__(self):
+        self.proc = None
+        self.url = os.environ.get("QR_ENGINE_URL")  # tests point this at a pretend engine
+
+    def start(self, exe, model):
+        if self.url:
+            return
+        self.stop()
+        logf = open(os.path.join(HOME, "engine-log.txt"), "w", encoding="utf-8", errors="replace")
+        cmd = [exe, "--server", "--backend", "voxtral-tts", "-m", model, "--host", "127.0.0.1", "--port", str(ENGINE_PORT),
+               "--tts-max-input-chars", "0"]
+        log("engine start:", " ".join(cmd))
+        flags = 0x08000000 if os.name == "nt" else 0  # no black console window
+        self.proc = subprocess.Popen(cmd, cwd=os.path.dirname(exe), stdout=logf, stderr=subprocess.STDOUT, creationflags=flags)
+        url = "http://127.0.0.1:%d" % ENGINE_PORT
+        t0 = time.time()
+        while time.time() - t0 < 600:
+            if self.proc.poll() is not None:
+                raise RuntimeError("The voice engine stopped while loading (code %s). See engine-log.txt" % self.proc.returncode)
+            try:
+                with urllib.request.urlopen(url + "/health", timeout=3) as r:
+                    if b"ok" in r.read():
+                        self.url = url
+                        log("engine ready after %.0fs" % (time.time() - t0))
+                        return
+            except Exception:
+                pass
+            time.sleep(1)
+        raise RuntimeError("The voice engine took too long to load")
+
+    def stop(self):
+        if self.proc and self.proc.poll() is None:
+            self.proc.terminate()
+        self.proc = None
+        if not os.environ.get("QR_ENGINE_URL"):
+            self.url = None
+
+    def say(self, text, voice):
+        """Returns (sample_rate, 16-bit mono PCM bytes)."""
+        body = json.dumps({"input": text, "voice": voice, "response_format": "wav"}).encode()
+        req = urllib.request.Request(self.url + "/v1/audio/speech", data=body, headers={"Content-Type": "application/json"})
+        for attempt in range(3):
+            try:
+                with urllib.request.urlopen(req, timeout=600) as r:
+                    data = r.read()
+                break
+            except urllib.error.HTTPError as e:
+                msg = e.read().decode("utf-8", "replace")
+                if e.code == 400:
+                    raise ValueError(msg)
+                if attempt == 2:
+                    raise RuntimeError("engine error %s: %s" % (e.code, msg[:300]))
+            except (urllib.error.URLError, OSError):
+                if attempt == 2:
+                    raise
+                time.sleep(2)
+        import io
+        with wave.open(io.BytesIO(data)) as w:
+            if w.getsampwidth() != 2 or w.getnchannels() != 1:
+                raise RuntimeError("unexpected audio format from engine")
+            return w.getframerate(), w.readframes(w.getnframes())
+
+
+ENGINE = Engine()
+
+
+def find_voices():
+    found = []
+    try:
+        with urllib.request.urlopen(ENGINE.url + "/v1/voices", timeout=10) as r:
+            for v in json.load(r).get("voices", []):
+                found.append(v["name"])
+    except Exception:
+        pass
+    if not found:
+        for v in VOICE_GUESSES:
+            try:
+                ENGINE.say("Hi.", v)
+                found.append(v)
+            except ValueError:
+                log("voice not available:", v)
+    return found
+
+
+def setup_thread():
+    try:
+        s = load_settings()
+        q = s.get("quality", "q8")
+        with LOCK:
+            STATE["quality"] = q
+        if not os.environ.get("QR_ENGINE_URL"):
+            set_setup("download", "Getting the voice engine…", 0)
+            exe = ensure_engine()
+            set_setup("download", "Getting sound tools…", 0)
+            ensure_ffmpeg()
+            set_setup("download", "Getting the Voxtral voice…", 0)
+            model = ensure_model(q)
+            set_setup("loading", "Waking up the voice on your graphics card… (about a minute)", 100)
+            ENGINE.start(exe, model)
+        set_setup("loading", "Checking which voices are there…", 100)
+        voices = find_voices()
+        if not voices:
+            raise RuntimeError("The engine started but none of the English voices answered. See log.txt")
+        with LOCK:
+            STATE["voices"] = voices
+            STATE["voice"] = s.get("voice") if s.get("voice") in voices else voices[0]
+        set_setup("ready", "Ready", 100)
+    except Exception as e:
+        log("setup failed:", traceback.format_exc())
+        set_setup("failed", str(e))
+
+
+# ---------------------------------------------------------------- recording
+def slug(s):
+    s = re.sub(r"[^A-Za-z0-9 _-]+", "", s).strip()
+    return re.sub(r"\s+", " ", s)[:80] or "Book"
+
+
+def trim(pcm, rate, thresh=300):
+    """Cut quiet start/end so timings start where the voice starts."""
+    import array
+    a = array.array("h", pcm)
+    win = max(1, rate // 100)
+    def loud(i):
+        seg = a[i:i + win]
+        return seg and max(abs(x) for x in seg) > thresh
+    s, e = 0, len(a)
+    while s < e and not loud(s):
+        s += win
+    while e > s and not loud(max(s, e - win)):
+        e -= win
+    s = max(0, s - win * 3)
+    e = min(len(a), e + win * 5)
+    return a[s:e].tobytes()
+
+
+def word_times(sentence, start, end):
+    """Spread the sentence's time over its words by their length (good enough for highlighting)."""
+    words = sentence.split()
+    weights = [len(w) + 2 for w in words]
+    total = float(sum(weights)) or 1
+    out, t = [], start
+    for w in weights:
+        d = (end - start) * w / total
+        out.append([round(t, 2), round(t + d, 2)])
+        t += d
+    return out
+
+
+def encode(ffmpeg, wav_path, m4a_path):
+    flags = 0x08000000 if os.name == "nt" else 0
+    subprocess.run([ffmpeg, "-y", "-loglevel", "error", "-i", wav_path, "-ac", "1", "-c:a", "aac", "-b:a", "%dk" % AUDIO_KBPS,
+                    "-movflags", "+faststart", m4a_path], check=True, creationflags=flags)
+
+
+def record(job):
+    book = job["book"]
+    voice = job["voice"]
+    folder = os.path.join(OUT, slug(book["title"]))
+    os.makedirs(folder, exist_ok=True)
+    job["folder"] = folder
+    ffmpeg = ensure_ffmpeg()
+    if book.get("cover"):
+        with open(os.path.join(folder, "cover.jpg"), "wb") as f:
+            f.write(book["cover"])
+    chapters = []
+    for ci, ch in enumerate(book["chapters"]):
+        chapters.append({"title": ch["title"], "paras": [books.sentences(p) for p in ch["paras"]]})
+    total = sum(len(s) for c in chapters for p in c["paras"] for s in p) or 1
+    done = 0
+    t_start = time.time()
+    meta = {"format": 1, "title": book["title"], "author": book["author"], "voice": voice, "engine": "voxtral",
+            "recorder": VERSION, "cover": "cover.jpg" if book.get("cover") else None, "chapters": []}
+    for ci, ch in enumerate(chapters):
+        if job.get("cancel"):
+            raise InterruptedError()
+        name = "ch%03d" % (ci + 1)
+        m4a = os.path.join(folder, name + ".m4a")
+        cj = os.path.join(folder, name + ".json")
+        chars = sum(len(s) for p in ch["paras"] for s in p)
+        if os.path.exists(m4a) and os.path.exists(cj):  # already recorded earlier: resume
+            with open(cj, encoding="utf-8") as f:
+                info = json.load(f)
+            if info.get("voice") == voice:
+                meta["chapters"].append({"title": ch["title"], "audio": name + ".m4a", "text": name + ".json",
+                                         "duration": info["duration"]})
+                done += chars
+                continue
+        job["chapter"] = "%d of %d" % (ci + 1, len(chapters))
+        rate, pcm, t = None, bytearray(), 0.0
+        paras_out = []
+
+        def silence(sec):
+            nonlocal t
+            n = int(sec * rate)
+            pcm.extend(b"\0\0" * n)
+            t += n / rate
+
+        for pi, para in enumerate(ch["paras"]):
+            sents = []
+            for si, s in enumerate(para):
+                if job.get("cancel"):
+                    raise InterruptedError()
+                r, clip = ENGINE.say(s, voice)
+                if rate is None:
+                    rate = r
+                    silence(CHAP_LEAD)
+                clip = trim(clip, rate)
+                start = t
+                pcm.extend(clip)
+                t += len(clip) / 2 / rate
+                sents.append({"t": s, "s": round(start, 2), "e": round(t, 2), "w": word_times(s, start, t)})
+                silence(SENT_GAP if si < len(para) - 1 else PARA_GAP)
+                done += len(s)
+                el = time.time() - t_start
+                job["pct"] = round(done * 100.0 / total, 1)
+                job["eta"] = int(el / max(done, 1) * (total - done))
+            paras_out.append(sents)
+        tmp = os.path.join(folder, name + ".wav")
+        with wave.open(tmp, "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(rate)
+            w.writeframes(bytes(pcm))
+        encode(ffmpeg, tmp, m4a)
+        os.remove(tmp)
+        info = {"title": ch["title"], "voice": voice, "duration": round(t, 2), "paras": paras_out}
+        with open(cj, "w", encoding="utf-8") as f:
+            json.dump(info, f, ensure_ascii=False, separators=(",", ":"))
+        meta["chapters"].append({"title": ch["title"], "audio": name + ".m4a", "text": name + ".json", "duration": round(t, 2)})
+        log("chapter done", book["title"], name, "%.0fs audio" % t)
+    meta["duration"] = round(sum(c["duration"] for c in meta["chapters"]), 2)
+    with open(os.path.join(folder, "book.json"), "w", encoding="utf-8") as f:
+        json.dump(meta, f, ensure_ascii=False, indent=1)
+
+
+def worker():
+    while True:
+        job = JOBQ.get()
+        if job.get("cancel"):
+            job["status"] = "cancelled"
+            continue
+        while STATE["setup"] != "ready":
+            time.sleep(1)
+        job["status"] = "recording"
+        try:
+            record(job)
+            job["status"], job["pct"] = "done", 100
+        except InterruptedError:
+            job["status"] = "cancelled"
+        except Exception as e:
+            log("record failed:", traceback.format_exc())
+            job["status"], job["error"] = "failed", str(e)[:300]
+
+
+def public_jobs():
+    out = []
+    for j in STATE["jobs"]:
+        out.append({k: j.get(k) for k in ("id", "name", "title", "status", "pct", "eta", "chapter", "chapters", "error", "voice", "folder")})
+    return out
+
+
+# ---------------------------------------------------------------- the window (local web page)
+HERE = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def send(self, code, body, ctype="application/json"):
+        if isinstance(body, (dict, list)):
+            body = json.dumps(body).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        if self.path in ("/", "/index.html"):
+            with open(os.path.join(HERE, "ui.html"), "rb") as f:
+                return self.send(200, f.read(), "text/html; charset=utf-8")
+        if self.path == "/state":
+            LAST_POLL[0] = time.time()
+            with LOCK:
+                s = dict(STATE)
+                s["jobs"] = public_jobs()
+            return self.send(200, s)
+        if self.path.startswith("/sample"):
+            try:
+                v = self.path.split("voice=")[-1]
+                rate, pcm = ENGINE.say("It is a truth universally acknowledged, that a single man in possession of a good "
+                                       "fortune, must be in want of a wife.", v)
+                import io
+                b = io.BytesIO()
+                with wave.open(b, "wb") as w:
+                    w.setnchannels(1)
+                    w.setsampwidth(2)
+                    w.setframerate(rate)
+                    w.writeframes(pcm)
+                return self.send(200, b.getvalue(), "audio/wav")
+            except Exception as e:
+                return self.send(500, {"error": str(e)})
+        if self.path == "/log":
+            try:
+                with open(LOG, encoding="utf-8") as f:
+                    txt = f.read()[-20000:]
+                ep = os.path.join(HOME, "engine-log.txt")
+                if os.path.exists(ep):
+                    with open(ep, encoding="utf-8", errors="replace") as f:
+                        txt += "\n--- engine ---\n" + f.read()[-8000:]
+            except OSError:
+                txt = ""
+            return self.send(200, txt.encode(), "text/plain; charset=utf-8")
+        self.send(404, {"error": "not found"})
+
+    def do_POST(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        data = self.rfile.read(n)
+        if self.path.startswith("/add"):
+            name = urllib.request.unquote(self.path.split("name=")[-1])
+            try:
+                book = books.read_book(name, data)
+            except Exception as e:
+                log("read failed", name, traceback.format_exc())
+                return self.send(400, {"error": str(e)})
+            job = {"id": str(int(time.time() * 1000)), "name": name, "title": book["title"], "book": book,
+                   "status": "waiting", "pct": 0, "chapters": len(book["chapters"]), "voice": STATE["voice"]}
+            with LOCK:
+                STATE["jobs"].append(job)
+            JOBQ.put(job)
+            return self.send(200, {"ok": True})
+        body = json.loads(data or b"{}")
+        if self.path == "/voice":
+            with LOCK:
+                STATE["voice"] = body["voice"]
+            s = load_settings()
+            s["voice"] = body["voice"]
+            save_settings(s)
+            return self.send(200, {"ok": True})
+        if self.path == "/cancel":
+            for j in STATE["jobs"]:
+                if j["id"] == body.get("id"):
+                    j["cancel"] = True
+                    if j["status"] == "waiting":
+                        j["status"] = "cancelled"
+            return self.send(200, {"ok": True})
+        if self.path == "/open":
+            path = OUT
+            for j in STATE["jobs"]:
+                if j["id"] == body.get("id") and j.get("folder"):
+                    path = j["folder"]
+            os.makedirs(path, exist_ok=True)
+            if os.name == "nt":
+                os.startfile(path)
+            return self.send(200, {"ok": True})
+        if self.path == "/retry":
+            threading.Thread(target=setup_thread, daemon=True).start()
+            return self.send(200, {"ok": True})
+        self.send(404, {"error": "not found"})
+
+
+def open_window(url):
+    if os.name == "nt":
+        for edge in (r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+                     r"C:\Program Files\Microsoft\Edge\Application\msedge.exe"):
+            if os.path.exists(edge):
+                subprocess.Popen([edge, "--app=" + url, "--window-size=900,760"])
+                return
+    webbrowser.open(url)
+
+
+def free_port():
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    p = s.getsockname()[1]
+    s.close()
+    return p
+
+
+LAST_POLL = [time.time()]
+PORT_FILE = os.path.join(HOME, "port.txt")
+
+
+def watchdog():
+    """Quit when the window has been closed and nothing is recording, so the graphics card is freed."""
+    while True:
+        time.sleep(10)
+        busy = any(j["status"] in ("waiting", "recording") for j in STATE["jobs"])
+        if not busy and time.time() - LAST_POLL[0] > 45:
+            log("window closed, quitting")
+            ENGINE.stop()
+            os._exit(0)
+
+
+def already_running():
+    try:
+        with open(PORT_FILE) as f:
+            p = int(f.read().strip())
+        with urllib.request.urlopen("http://127.0.0.1:%d/state" % p, timeout=2) as r:
+            json.load(r)
+        open_window("http://127.0.0.1:%d/" % p)
+        return True
+    except Exception:
+        return False
+
+
+def main():
+    if not os.environ.get("QR_PORT") and already_running():
+        return
+    log("Quillsong Recorder", VERSION, "starting")
+    port = int(os.environ.get("QR_PORT") or free_port())
+    with open(PORT_FILE, "w") as f:
+        f.write(str(port))
+    threading.Thread(target=watchdog, daemon=True).start()
+    srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    threading.Thread(target=setup_thread, daemon=True).start()
+    threading.Thread(target=worker, daemon=True).start()
+    url = "http://127.0.0.1:%d/" % port
+    log("window at", url)
+    if not os.environ.get("QR_NO_WINDOW"):
+        open_window(url)
+    try:
+        srv.serve_forever()
+    finally:
+        ENGINE.stop()
+
+
+if __name__ == "__main__":
+    main()

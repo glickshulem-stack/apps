@@ -1,0 +1,39 @@
+name: Build Quillsong Recorder (Windows)
+on:
+  push:
+    branches: [main]
+    paths: ['recorder/**', '.github/workflows/build-recorder.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - name: Build QuillsongRecorder.exe
+        shell: bash
+        run: |
+          pip install pyinstaller pypdf
+          cd recorder
+          pyinstaller --onefile --noconsole --name QuillsongRecorder --icon icon.ico --add-data "ui.html;." recorder.py
+      - name: Smoke test (window page answers)
+        shell: pwsh
+        run: |
+          $env:QR_PORT = "18777"; $env:QR_NO_WINDOW = "1"; $env:QR_ENGINE_URL = "http://127.0.0.1:9"
+          $p = Start-Process recorder/dist/QuillsongRecorder.exe -PassThru
+          Start-Sleep 15
+          $s = Invoke-RestMethod http://127.0.0.1:18777/state
+          $s | ConvertTo-Json -Depth 3
+          if (-not $s.version) { exit 1 }
+          Stop-Process $p.Id
+      - name: Release if the version is new
+        shell: bash
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          ver=$(grep -oP 'VERSION = "\K[^"]+' recorder/recorder.py)
+          tag="recorder-v$ver"
+          if gh release view "$tag" >/dev/null 2>&1; then echo "$tag already released"; exit 0; fi
+          gh release create "$tag" recorder/dist/QuillsongRecorder.exe --title "Quillsong Recorder $ver" --notes "Quillsong Recorder $ver for Windows"
