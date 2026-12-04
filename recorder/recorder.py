@@ -23,7 +23,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import books
 
-VERSION = "0.3.2"
+VERSION = "0.3.3"
 
 HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
@@ -568,7 +568,6 @@ class Handler(BaseHTTPRequestHandler):
             with LOCK:
                 s = dict(STATE)
                 s["jobs"] = public_jobs()
-                s["ideas"] = VOICE_IDEAS
             return self.send(200, s)
         if self.path.startswith("/sample"):
             try:
