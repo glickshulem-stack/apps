@@ -24,7 +24,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import books
 import cloud
 
-VERSION = "0.4.7"
+VERSION = "0.4.8"
 
 HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
@@ -75,6 +75,72 @@ STATE = {"version": VERSION, "setup": "starting", "setupMsg": "Getting ready…"
          "voices": [], "voice": None, "engine": "breeze", "ideas": None, "jobs": [], "outDir": OUT, "error": None}
 LOCK = threading.Lock()
 JOBQ = queue.Queue()
+QUEUE_DIR = os.path.join(HOME, "queue")  # unfinished books survive closing, crashes and restarts
+QUEUE_FILE = os.path.join(QUEUE_DIR, "queue.json")
+
+
+def keep_source(job, data):
+    os.makedirs(QUEUE_DIR, exist_ok=True)
+    job["src"] = os.path.join(QUEUE_DIR, job["id"] + "-" + re.sub(r"[^A-Za-z0-9._-]", "_", job["name"])[-60:])
+    with open(job["src"], "wb") as f:
+        f.write(data)
+
+
+def save_queue():
+    items = [{k: j.get(k) for k in ("id", "name", "src", "voice", "status", "req", "pct")}
+             for j in list(STATE["jobs"]) if j["status"] not in ("done",) and j.get("src")]
+    try:
+        os.makedirs(QUEUE_DIR, exist_ok=True)
+        tmp = QUEUE_FILE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(items, f)
+        os.replace(tmp, QUEUE_FILE)
+    except OSError:
+        pass
+    keep = {j.get("src") for j in STATE["jobs"] if j["status"] != "done"}
+    for f in os.listdir(QUEUE_DIR) if os.path.isdir(QUEUE_DIR) else []:
+        full = os.path.join(QUEUE_DIR, f)
+        if f.startswith("queue.json") or full in keep:
+            continue
+        try:
+            os.remove(full)
+        except OSError:
+            pass
+
+
+def queue_saver():
+    last = None
+    while True:
+        snap = json.dumps([(j["id"], j["status"], j.get("voice")) for j in STATE["jobs"]])
+        if snap != last:
+            save_queue()
+            last = snap
+        time.sleep(2)
+
+
+def load_queue():
+    """Books that were recording when the program closed carry on by themselves."""
+    try:
+        with open(QUEUE_FILE, encoding="utf-8") as f:
+            items = json.load(f)
+    except (OSError, ValueError):
+        return
+    for it in items:
+        try:
+            with open(it["src"], "rb") as f:
+                book = books.read_book(it["name"], f.read())
+        except Exception:
+            continue
+        was = it.get("status")
+        job = {"id": it["id"], "name": it["name"], "title": book["title"], "book": book, "src": it["src"],
+               "pct": it.get("pct") or 0, "chapters": len(book["chapters"]), "voice": it.get("voice"), "req": it.get("req"),
+               "status": "waiting" if was in ("waiting", "recording", "paused") else (was or "ready")}
+        if job["status"] == "cancelled":
+            job["status"] = "stopped"
+        STATE["jobs"].append(job)
+        if job["status"] == "waiting":
+            JOBQ.put(job)
+            log("carrying on with", job["title"])
 
 
 def set_setup(stage, msg, pct=None):
@@ -609,6 +675,7 @@ def add_job(name, data, voice=None, req=None):
     book = books.read_book(name, data)
     job = {"id": str(int(time.time() * 1000)), "name": name, "title": book["title"], "book": book,
            "status": "waiting", "pct": 0, "chapters": len(book["chapters"]), "voice": voice or STATE["voice"], "req": req}
+    keep_source(job, data)
     with LOCK:
         STATE["jobs"].append(job)
     JOBQ.put(job)
@@ -851,6 +918,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(400, {"error": "Make a voice first (Make a new voice)."})
             job = {"id": str(int(time.time() * 1000)), "name": name, "title": book["title"], "book": book,
                    "status": "ready", "pct": 0, "chapters": len(book["chapters"]), "voice": STATE["voice"]}
+            keep_source(job, data)
             with LOCK:
                 STATE["jobs"].append(job)
             return self.send(200, {"ok": True})
@@ -1214,6 +1282,8 @@ def main():
     threading.Thread(target=watchdog, daemon=True).start()
     srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     threading.Thread(target=setup_thread, daemon=True).start()
+    load_queue()
+    threading.Thread(target=queue_saver, daemon=True).start()
     threading.Thread(target=worker, daemon=True).start()
     threading.Thread(target=check_update, daemon=True).start()
     url = "http://127.0.0.1:%d/" % port
@@ -1231,8 +1301,22 @@ def main():
             import ctypes
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Su.QuillsongRecorder")
         LAST_POLL[0] = time.time() + 10 ** 9  # the window closing ends the program, not the watchdog
-        webview.create_window("Quillsong Recorder", url, width=940, height=860, min_size=(620, 500),
-                              background_color="#0f1626")
+        win = webview.create_window("Quillsong Recorder", url, width=940, height=860, min_size=(620, 500),
+                                    background_color="#0f1626")
+
+        def on_closing():
+            busy = [j for j in STATE["jobs"] if j["status"] in ("waiting", "recording", "paused")]
+            if not busy:
+                return True
+            ok = win.create_confirmation_dialog(
+                "A book is still recording",
+                "\"%s\" is not finished.\n\nClose anyway? It pauses now and carries on by itself "
+                "when you open the Recorder again." % busy[0]["title"])
+            if ok:
+                save_queue()
+            return bool(ok)  # False keeps the window open
+
+        win.events.closing += on_closing
         webview.start()
         log("window closed")
     except Exception:
