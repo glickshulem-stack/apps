@@ -54,8 +54,8 @@
 <div class="card" id="signin" style="display:none">
   <b style="color:var(--goldhi)">Sign in to your website</b>
   <div class="muted" style="font-size:13px;margin:2px 0 8px">Use your App Vault Studio email and password. Then finished books and voices go on the website by themselves.</div>
-  <div class="row"><input id="em" placeholder="Email" style="width:220px"><input id="pw" type="password" placeholder="Password" style="width:180px"><button onclick="signIn()">Sign in</button></div>
-  <div class="err" id="siMsg" style="font-size:13px;margin-top:6px"></div>
+  <div class="row"><input id="em" placeholder="Email" style="width:220px"><input id="pw" type="password" placeholder="Password" style="width:180px"><button onclick="signIn()">Sign in</button><button class="plain" onclick="resetPw()">Forgot password</button></div>
+  <div id="siMsg" style="font-size:15px;margin-top:8px;font-weight:600"></div>
 </div>
 
 <section id="p-books">
@@ -170,8 +170,14 @@ function showTab(t){
 async function signIn(){
   $('siMsg').textContent = 'Signing in…';
   const r = await post('/signin',{email:$('em').value, password:$('pw').value});
-  $('siMsg').textContent = r.error || ''; $('pw').value = '';
+  const m=$('siMsg'); m.textContent = r.error || ''; m.style.cssText += r.error ? ';background:#5a1f1f;color:#fff;padding:10px;border-radius:8px' : ';background:none;padding:0'; $('pw').value = '';
   refresh(); loadBooks();
+}
+async function resetPw(){
+  const em=$('em').value.trim(); const m=$('siMsg');
+  if(!em){ m.textContent='Type your email first, then press Forgot password.'; return; }
+  const r = await post('/resetpw',{email:em});
+  m.textContent = r.error || 'Sent. Open the email from Firebase, set a new password there, then sign in here.';
 }
 async function signOut(){ if(confirm('Sign out of the website?')){ await post('/signout',{}); refresh(); } }
 function ago(t){ if(!t) return ''; const d = new Date(t); if (isNaN(d)) return ''; const days = Math.floor((Date.now()-d)/864e5); return days<=0 ? 'today' : days===1 ? 'yesterday' : days+' days ago'; }
