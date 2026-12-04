@@ -24,7 +24,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import books
 import cloud
 
-VERSION = "0.4.6"
+VERSION = "0.4.7"
 
 HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
@@ -482,6 +482,11 @@ def record(job):
         for pi, para in enumerate(ch["paras"]):
             sents = []
             for si, s in enumerate(para):
+                while job.get("paused") and not job.get("cancel"):
+                    job["status"] = "paused"
+                    time.sleep(0.5)
+                if job["status"] == "paused":
+                    job["status"] = "recording"
                 if job.get("cancel"):
                     raise InterruptedError()
                 r, clip = say_robust(books.speakable(s), voice)
@@ -521,25 +526,35 @@ def record(job):
         json.dump(meta, f, ensure_ascii=False, indent=1)
 
 
+def remove_job_files(job):
+    """Remove a book that was not finished: its half-made recordings go too (finished books stay)."""
+    folder = job.get("folder") or os.path.join(OUT, slug(job["title"]))
+    if os.path.isdir(folder) and not os.path.exists(os.path.join(folder, "book.json")):
+        shutil.rmtree(folder, ignore_errors=True)
+        log("removed unfinished book", job["title"])
+
+
 def worker():
     while True:
         job = JOBQ.get()
-        if job.get("cancel"):
-            job["status"] = "cancelled"
+        if job.get("cancel") or job["status"] != "waiting":
             continue
         while STATE["setup"] != "ready":
             time.sleep(1)
-        job["status"] = "recording"
+        job["status"], job["_running"] = "recording", True
         try:
             record(job)
             job["status"], job["pct"] = "done", 100
             if CLOUD.signed_in():  # put it on the website in the background; the next book can start recording
                 threading.Thread(target=upload_then, args=(job,), daemon=True).start()
         except InterruptedError:
-            job["status"] = "cancelled"
+            job["status"] = "stopped"
+            if job.get("remove"):
+                remove_job_files(job)
         except Exception as e:
             log("record failed:", traceback.format_exc())
             job["status"], job["error"] = "failed", str(e)[:300]
+        job["_running"] = False
 
 
 # ---------------------------------------------------------------- the website (cloud.py)
@@ -835,10 +850,9 @@ class Handler(BaseHTTPRequestHandler):
             if not STATE["voice"]:
                 return self.send(400, {"error": "Make a voice first (Make a new voice)."})
             job = {"id": str(int(time.time() * 1000)), "name": name, "title": book["title"], "book": book,
-                   "status": "waiting", "pct": 0, "chapters": len(book["chapters"]), "voice": STATE["voice"]}
+                   "status": "ready", "pct": 0, "chapters": len(book["chapters"]), "voice": STATE["voice"]}
             with LOCK:
                 STATE["jobs"].append(job)
-            JOBQ.put(job)
             return self.send(200, {"ok": True})
         body = json.loads(data or b"{}")
         if self.path == "/voice":
@@ -872,12 +886,40 @@ class Handler(BaseHTTPRequestHandler):
             s["voice_breeze"] = name
             save_settings(s)
             return self.send(200, {"ok": True, "name": name})
-        if self.path == "/cancel":
-            for j in STATE["jobs"]:
-                if j["id"] == body.get("id"):
-                    j["cancel"] = True
+        if self.path in ("/cancel", "/jobact"):
+            act = body.get("action", "stop")
+            for j in list(STATE["jobs"]):
+                if j["id"] != body.get("id"):
+                    continue
+                if act == "start" and j["status"] in ("ready", "stopped", "failed"):
+                    if body.get("voice"):
+                        j["voice"] = body["voice"]
+                    j.pop("cancel", None), j.pop("paused", None), j.pop("error", None)
+                    j["status"] = "waiting"
+                    JOBQ.put(j)
+                elif act == "voice" and j["status"] in ("ready", "stopped", "failed"):
+                    j["voice"] = body.get("voice") or j["voice"]
+                elif act == "pause" and j["status"] in ("recording", "waiting"):
+                    j["paused"] = True
                     if j["status"] == "waiting":
-                        j["status"] = "cancelled"
+                        j["status"] = "paused"
+                elif act == "resume" and j["status"] == "paused":
+                    j["paused"] = False
+                    if not j.get("_running"):
+                        j["status"] = "waiting"
+                        JOBQ.put(j)
+                elif act == "stop":
+                    j["cancel"], j["paused"] = True, False
+                    if j["status"] in ("waiting", "ready", "paused") and j.get("_running") is not True:
+                        j["status"] = "stopped"
+                elif act == "remove":
+                    j["cancel"], j["paused"] = True, False
+                    if j["status"] in ("recording", "paused") and j.get("_running"):
+                        j["remove"] = True  # the recorder removes the files when it stops
+                    else:
+                        remove_job_files(j)
+                    with LOCK:
+                        STATE["jobs"].remove(j)
             return self.send(200, {"ok": True})
         if self.path == "/open":
             path = OUT
@@ -956,8 +998,11 @@ class Handler(BaseHTTPRequestHandler):
             log("Breeze license accepted by the user")
             threading.Thread(target=setup_thread, daemon=True).start()
             return self.send(200, {"ok": True})
+        if self.path == "/checkupdate":
+            check_update(once=True)
+            return self.send(200, {"ok": True, "update": STATE.get("update"), "error": STATE.get("updateErr")})
         if self.path == "/update":
-            if any(j["status"] in ("waiting", "recording") for j in STATE["jobs"]):
+            if any(j["status"] in ("waiting", "recording", "paused") for j in STATE["jobs"]):
                 return self.send(200, {"ok": False, "error": "Wait until the books finish recording."})
             if not STATE.get("update"):
                 return self.send(200, {"ok": False, "error": "No update."})
@@ -1002,7 +1047,7 @@ def watchdog():
     """Quit when the window has been closed and nothing is recording, so the graphics card is freed."""
     while True:
         time.sleep(10)
-        busy = any(j["status"] in ("waiting", "recording") for j in STATE["jobs"])
+        busy = any(j["status"] in ("waiting", "recording", "paused") for j in STATE["jobs"])
         if not busy and time.time() - LAST_POLL[0] > 45:
             log("window closed, quitting")
             ENGINE.stop()
@@ -1017,7 +1062,7 @@ def vtuple(v):
     return tuple(int(x) for x in re.findall(r"\d+", v)[:3])
 
 
-def check_update():
+def check_update(once=False):
     while True:
         try:
             req = urllib.request.Request(RELEASES, headers={"User-Agent": "QuillsongRecorder/" + VERSION})
@@ -1036,7 +1081,12 @@ def check_update():
                 log("update available:", best[0])
         except Exception as e:
             log("update check failed:", e)
-        time.sleep(6 * 3600)
+            STATE["updateErr"] = "Could not check for updates: %s" % e
+        else:
+            STATE.pop("updateErr", None)
+        if once:
+            return
+        time.sleep(30 * 60)
 
 
 def install_update():

@@ -26,6 +26,7 @@ A Windows program for Su's PC. Su drops in a book (EPUB, PDF or Word) and it rec
 0.4.4: shows in Windows Settings > Apps (HKCU Uninstall key, uninstall.ps1 removes exe + shortcuts, keeps voices/models/books).
 0.4.5: sign-in no longer signs out when the readers list is refused (rules not pasted made sign-in look like it failed); Forgot password button (sendOobCode); big red error box.
 0.4.6: Rename button on voices (renames files; if on the website, removes old sample and re-makes "Hi, I am <new name>").
+0.4.7: dropped books wait (status ready) with a voice picker + Start; Pause/Resume/Stop/Remove per book (Remove deletes half-made recordings); update check every 30 min + click the version label to check now.
 0.3.2: setup bar shows the voice download (watches the models folder size).
 0.3.1: Breeze download needs license acceptance: window shows the terms + "I accept" (saved as breeze_license in settings, adds --accept-license other) or "Use Voxtral instead". Setup runs one at a time (SETUP_LOCK).
 0.3.0: its own window (pywebview) with its own taskbar icon you can pin, not an Edge window; log opens in a panel with Close + Clear the log; lines that could not be read are listed on the book card.
