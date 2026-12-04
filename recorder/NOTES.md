@@ -18,6 +18,7 @@ A Windows program for Su's PC. Su drops in a book (EPUB, PDF or Word) and it rec
 
 ## Status
 0.1.0: Voxtral only. Su found the Voxtral voices bad ("so stupid").
+0.3.0: its own window (pywebview) with its own taskbar icon you can pin, not an Edge window; log opens in a panel with Close + Clear the log; lines that could not be read are listed on the book card.
 0.2.1: a sentence the voice can't say (empty audio) is retried with small rewordings, then skipped with a short pause, instead of failing the book (Su's first real run: Voxtral ran fine on the 5070 at ~5x real time, ch4 failed on one sentence).
 0.2.0: two engines, switch at the top: **Breeze TTS 2** (default, `bt2-tts`, Q8 auto-download into %LOCALAPPDATA%\QuillsongRecorder\models) and Voxtral. Breeze has no ready voices: Su makes one from a description (Make a new voice, 4 ideas), it plays a sample, Keep saves it as voices/<Name>.wav + .txt, and every sentence is then cloned from that sample so the voice stays the same all book long. Text is made speakable first (books.speakable: Mr. → Mister, years, numbers, %, $). Tested here with a stand-in voice only.
 

@@ -23,7 +23,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import books
 
-VERSION = "0.2.1"
+VERSION = "0.3.0"
 
 HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
@@ -444,6 +444,7 @@ def record(job):
                 r, clip = say_robust(books.speakable(s), voice)
                 if clip is None:  # the voice could not say it at all: a short pause instead of stopping the book
                     log("SKIPPED sentence (voice gave no audio):", s)
+                    job.setdefault("skipped", []).append({"chapter": ch["title"], "text": s})
                     r, clip = (rate or 24000), b"\0\0" * int(0.3 * (rate or 24000))
                 if rate is None:
                     rate = r
@@ -499,7 +500,7 @@ def worker():
 def public_jobs():
     out = []
     for j in STATE["jobs"]:
-        out.append({k: j.get(k) for k in ("id", "name", "title", "status", "pct", "eta", "chapter", "chapters", "error", "voice", "folder")})
+        out.append({k: j.get(k) for k in ("id", "name", "title", "status", "pct", "eta", "chapter", "chapters", "error", "voice", "folder", "skipped")})
     return out
 
 
@@ -619,6 +620,13 @@ class Handler(BaseHTTPRequestHandler):
             if os.name == "nt":
                 os.startfile(path)
             return self.send(200, {"ok": True})
+        if self.path == "/clearlog":
+            for f in (LOG, os.path.join(HOME, "engine-log.txt")):
+                try:
+                    open(f, "w").close()
+                except OSError:
+                    pass
+            return self.send(200, {"ok": True})
         if self.path == "/retry":
             threading.Thread(target=setup_thread, daemon=True).start()
             return self.send(200, {"ok": True})
@@ -683,12 +691,30 @@ def main():
     threading.Thread(target=worker, daemon=True).start()
     url = "http://127.0.0.1:%d/" % port
     log("window at", url)
-    if not os.environ.get("QR_NO_WINDOW"):
-        open_window(url)
+    if os.environ.get("QR_NO_WINDOW"):
+        try:
+            srv.serve_forever()
+        finally:
+            ENGINE.stop()
+        return
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
     try:
-        srv.serve_forever()
-    finally:
-        ENGINE.stop()
+        import webview  # its own window (Edge WebView2 inside), so it has its own taskbar icon
+        if os.name == "nt":
+            import ctypes
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Su.QuillsongRecorder")
+        LAST_POLL[0] = time.time() + 10 ** 9  # the window closing ends the program, not the watchdog
+        webview.create_window("Quillsong Recorder", url, width=940, height=860, min_size=(620, 500),
+                              background_color="#0f1626")
+        webview.start()
+        log("window closed")
+    except Exception:
+        log("own window failed, using Edge:", traceback.format_exc())
+        open_window(url)
+        while True:
+            time.sleep(3600)
+    ENGINE.stop()
+    os._exit(0)
 
 
 if __name__ == "__main__":
