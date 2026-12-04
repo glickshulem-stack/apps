@@ -119,7 +119,7 @@
 </section>
 
 <section id="p-readers" style="display:none"><div class="muted" style="font-size:13px;margin-bottom:8px">People who asked to read your books. <a onclick="loadList('readers')">Refresh</a></div><div id="rlist"></div></section>
-<section id="p-requests" style="display:none"><div class="muted" style="font-size:13px;margin-bottom:8px">Books and voices your readers asked for. <a onclick="loadList('requests')">Refresh</a></div><div id="qlist"></div></section>
+<section id="p-requests" style="display:none"><div class="muted" style="font-size:13px;margin-bottom:8px">Messages, books and voices from your readers. <a onclick="loadList('requests')">Refresh</a></div><div id="qlist"></div></section>
 
 <div class="card" id="logCard" style="display:none">
   <div class="row" style="justify-content:space-between"><b>Log</b><span class="muted" id="logMsg" style="font-size:13px"></span></div>
@@ -254,6 +254,7 @@ function drawLists(){
     const qs = Q.slice().sort((a,b)=>(a.status==='new'?0:1)-(b.status==='new'?0:1));
     $('qlist').innerHTML = (listErr.requests ? '<div class="err">'+esc(listErr.requests)+'</div>' : '') + (qs.length ? qs.map(x => {
       const acts = x.status==='new' ? (x.file ? '<button onclick="recordReq(\''+x.id+'\')">Record this</button>' : '') + '<button '+(x.file?'class="plain" ':'')+'onclick="setQ(\''+x.id+'\',\'done\')">Done</button><button class="plain" onclick="setQ(\''+x.id+'\',\'declined\')">Decline</button>' : '<span class="m">'+(x.status==='done'?'<span class="done">Done</span>':'Declined')+'</span>';
+      if (x.title==='💬 Message') return '<div class="item"><div><b>💬 '+esc(x.name||'Someone')+' wrote:</b><div>'+esc(x.note||'')+'</div><div class="m">'+(x.created?ago(x.created):'')+'</div></div><div class="acts">'+(x.status==='new'?'<button onclick="setQ(\''+x.id+'\',\'done\')">Read</button>':'<span class="m">Read</span>')+'</div></div>';
       return '<div class="item"><div><b>'+esc(x.name||'Someone')+' wants: '+esc(x.title||x.bookId||'a book')+'</b><div class="m">'+(x.bookId?'Already on the website, other voice · ':'New book · ')+(x.file?'📎 '+esc(x.fileName||'book file')+' · ':'')+'Voice: '+esc(x.voice||'any')+(x.note?' · "'+esc(x.note)+'"':'')+(x.created?' · '+ago(x.created):'')+'</div></div><div class="acts">'+acts+'</div></div>';
     }).join('') : (listErr.requests ? '' : '<div class="muted">No requests yet.</div>'));
     const n = Q.filter(x=>x.status==='new').length; $('dotQ').textContent = n || '';
