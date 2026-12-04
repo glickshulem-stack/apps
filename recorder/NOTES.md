@@ -32,6 +32,7 @@ A Windows program for Su's PC. Su drops in a book (EPUB, PDF or Word) and it rec
 0.5.0: one book in several voices (tick voices before Start; local OUT/<book>/v/<Voice>/, cover at OUT/<book>/cover.jpg; uploads to <bookId>/v/<Voice>/..., book.json last; remove one voice = DELETE /api/book/<id>/v/<Voice>). Per-book "Publish when done" tick (job.publish). ▶ Listen to chapters in Your books before publishing (/bookfile). PC kept awake while recording (SetThreadExecutionState, screen may sleep).
 0.5.1: header shows the update check result ("Checked HH:MM · newest" or the error); log line per check.
 0.5.2: BUG FIX: 0.5.0 moved recordings to v/<Voice>/ so books started before lost progress; adopt_old_chapters() moves old top-level chNNN made in the same voice into the voice folder. Update allowed while recording (asks, saves queue, carries on after restart).
+0.5.3: update check has a backup (raw recorder.py VERSION + check the release file exists) for when the GitHub API refuses (60/hour limit); result shown as text (pywebview may hide alert()); Reload also checks.
 0.3.2: setup bar shows the voice download (watches the models folder size).
 0.3.1: Breeze download needs license acceptance: window shows the terms + "I accept" (saved as breeze_license in settings, adds --accept-license other) or "Use Voxtral instead". Setup runs one at a time (SETUP_LOCK).
 0.3.0: its own window (pywebview) with its own taskbar icon you can pin, not an Edge window; log opens in a panel with Close + Clear the log; lines that could not be read are listed on the book card.
