@@ -78,12 +78,14 @@ class Cloud:
         s = self.get_s()
         s["cloud_refresh"], s["cloud_email"] = r["refreshToken"], email
         self.put_s(s)
-        try:  # only Su's account can read the members list; check now so a wrong account is caught at once
-            self.list("readers", page=1)
+        # Stay signed in even if the readers list is refused (rules not pasted yet); the Readers tab says why.
+
+    def send_reset(self, email):
+        try:
+            _req("POST", (FB or "https://identitytoolkit.googleapis.com") + "/v1/accounts:sendOobCode?key=" + API_KEY,
+                 {"requestType": "PASSWORD_RESET", "email": email.strip()})
         except CloudError as e:
-            if "403" in str(e)[:4]:
-                self.sign_out()
-                raise CloudError("This account is not the owner account (use your App Vault Studio sign-in).")
+            raise CloudError(sign_in_error(str(e)))
 
     def sign_out(self):
         s = self.get_s()

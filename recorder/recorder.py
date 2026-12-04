@@ -24,7 +24,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import books
 import cloud
 
-VERSION = "0.4.4"
+VERSION = "0.4.5"
 
 HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
@@ -858,6 +858,12 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 CLOUD.sign_in(body.get("email", "").strip(), body.get("password", ""))
                 log("signed in to the website as", CLOUD.email())
+                return self.send(200, {"ok": True})
+            except Exception as e:
+                return self.send(400, {"error": str(e)[:300]})
+        if self.path == "/resetpw":
+            try:
+                CLOUD.send_reset(body.get("email", ""))
                 return self.send(200, {"ok": True})
             except Exception as e:
                 return self.send(400, {"error": str(e)[:300]})
