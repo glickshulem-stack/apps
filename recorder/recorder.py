@@ -23,7 +23,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import books
 
-VERSION = "0.2.0"
+VERSION = "0.2.1"
 
 HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
@@ -236,7 +236,7 @@ class Engine:
                 msg = e.read().decode("utf-8", "replace")
                 if e.code == 400:
                     raise ValueError(msg)
-                if attempt == 2:
+                if attempt == 2 or "synthesis_failed" in msg:
                     raise RuntimeError("engine error %s: %s" % (e.code, msg[:300]))
             except (urllib.error.URLError, OSError):
                 if attempt == 2:
@@ -250,6 +250,26 @@ class Engine:
 
 
 ENGINE = Engine()
+
+
+def say_robust(text, voice):
+    """Voices sometimes give empty audio for a sentence. Try a few harmless rewordings, then give up (None)."""
+    tries = [text, text.rstrip(".!?\"'\u201d ") + "...", "And " + text[0].lower() + text[1:] if text else text,
+             '"' + text + '"', text.replace(",", "")]
+    last = None
+    for t in tries:
+        try:
+            r, pcm = ENGINE.say(t, voice)
+            if len(pcm) > r * 2 * 0.15:  # at least 0.15 s of sound
+                if t != text:
+                    log("said with rewording:", repr(t))
+                return r, pcm
+        except RuntimeError as e:
+            last = e
+            if "synthesis_failed" not in str(e) and "empty audio" not in str(e):
+                raise
+    log("voice failed on:", repr(text), last)
+    return None, None
 
 
 def wav_bytes(rate, pcm):
@@ -421,7 +441,10 @@ def record(job):
             for si, s in enumerate(para):
                 if job.get("cancel"):
                     raise InterruptedError()
-                r, clip = ENGINE.say(books.speakable(s), voice)
+                r, clip = say_robust(books.speakable(s), voice)
+                if clip is None:  # the voice could not say it at all: a short pause instead of stopping the book
+                    log("SKIPPED sentence (voice gave no audio):", s)
+                    r, clip = (rate or 24000), b"\0\0" * int(0.3 * (rate or 24000))
                 if rate is None:
                     rate = r
                     silence(CHAP_LEAD)
