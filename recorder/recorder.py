@@ -22,8 +22,9 @@ import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import books
+import cloud
 
-VERSION = "0.3.3"
+VERSION = "0.4.6"
 
 HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
@@ -331,13 +332,18 @@ def design_voice(desc):
         f.write(wav_bytes(rate, trim(pcm, rate)))
     with open(os.path.join(VOICE_DIR, "_new.txt"), "w", encoding="utf-8") as f:
         f.write(DESIGN_TEXT)
+    with open(os.path.join(VOICE_DIR, "_new.desc"), "w", encoding="utf-8") as f:
+        f.write(desc)
     return wav_bytes(rate, pcm)
 
 
 def keep_voice(name):
     name = re.sub(r"[^A-Za-z0-9 _-]+", "", name).strip().replace(" ", "_")[:40] or "Narrator"
-    for ext in (".wav", ".txt"):
-        shutil.copyfile(os.path.join(VOICE_DIR, "_new" + ext), os.path.join(VOICE_DIR, name + ext))
+    for ext in (".wav", ".txt", ".desc"):
+        if os.path.exists(os.path.join(VOICE_DIR, "_new" + ext)):
+            shutil.copyfile(os.path.join(VOICE_DIR, "_new" + ext), os.path.join(VOICE_DIR, name + ext))
+    if CLOUD.signed_in():
+        threading.Thread(target=lambda: safe(publish_voice, name), daemon=True).start()
     return name
 
 
@@ -527,11 +533,213 @@ def worker():
         try:
             record(job)
             job["status"], job["pct"] = "done", 100
+            if CLOUD.signed_in():  # put it on the website in the background; the next book can start recording
+                threading.Thread(target=upload_then, args=(job,), daemon=True).start()
         except InterruptedError:
             job["status"] = "cancelled"
         except Exception as e:
             log("record failed:", traceback.format_exc())
             job["status"], job["error"] = "failed", str(e)[:300]
+
+
+# ---------------------------------------------------------------- the website (cloud.py)
+CLOUD = cloud.Cloud(load_settings, save_settings)
+UPLOADS = {}   # bookId -> {"status": uploading|online|failed, "pct", "error"}
+VOICE_STATE = {}  # voice name -> uploading|online|failed
+
+
+def safe(fn, *a):
+    try:
+        return fn(*a)
+    except Exception:
+        log("website task failed:", traceback.format_exc())
+
+
+def mark_online(key, bid, on):
+    s = load_settings()
+    d = s.setdefault(key, {})
+    if on:
+        d[bid] = time.strftime("%Y-%m-%d %H:%M")
+    else:
+        d.pop(bid, None)
+    save_settings(s)
+
+
+def upload_folder(folder):
+    bid = os.path.basename(folder)
+    UPLOADS[bid] = {"status": "uploading", "pct": 0}
+
+    def prog(i, n):
+        UPLOADS[bid]["pct"] = int(i * 100 / n)
+        UPLOADS[bid]["files"] = "%d of %d files" % (i, n)
+    try:
+        CLOUD.upload_book(folder, bid, prog)
+        UPLOADS[bid] = {"status": "online", "pct": 100}
+        mark_online("online_books", bid, True)
+        log("uploaded book", bid)
+    except Exception as e:
+        log("upload failed:", traceback.format_exc())
+        UPLOADS[bid] = {"status": "failed", "error": str(e)[:300]}
+
+
+def upload_then(job):
+    upload_folder(job["folder"])
+    bid = os.path.basename(job["folder"])
+    if job.get("req") and UPLOADS.get(bid, {}).get("status") == "online":
+        safe(CLOUD.set_status, "bookRequests", job["req"], "done")  # the reader's request is answered
+        log("request done:", job["req"])
+
+
+def add_job(name, data, voice=None, req=None):
+    book = books.read_book(name, data)
+    job = {"id": str(int(time.time() * 1000)), "name": name, "title": book["title"], "book": book,
+           "status": "waiting", "pct": 0, "chapters": len(book["chapters"]), "voice": voice or STATE["voice"], "req": req}
+    with LOCK:
+        STATE["jobs"].append(job)
+    JOBQ.put(job)
+    return job
+
+
+def record_request(req):
+    """Download the book a reader sent with a request and put it in the recording line."""
+    data = CLOUD.get_inbox(req["file"])
+    voice = req.get("voice") if req.get("voice") in breeze_voices() else None
+    add_job(req.get("fileName") or os.path.basename(req["file"]).split("-", 1)[-1], data, voice, req["id"])
+
+
+def remove_book(bid):
+    UPLOADS[bid] = {"status": "removing"}
+    try:
+        CLOUD.delete_book(bid)
+        mark_online("online_books", bid, False)
+        UPLOADS.pop(bid, None)
+    except Exception as e:
+        log("remove failed:", traceback.format_exc())
+        UPLOADS[bid] = {"status": "failed", "error": str(e)[:300]}
+
+
+def local_books():
+    out = []
+    online = load_settings().get("online_books", {})
+    if os.path.isdir(OUT):
+        for d in sorted(os.listdir(OUT)):
+            bj = os.path.join(OUT, d, "book.json")
+            if not os.path.exists(bj):
+                continue
+            try:
+                with open(bj, encoding="utf-8") as f:
+                    m = json.load(f)
+            except Exception:
+                continue
+            u = UPLOADS.get(d, {})
+            out.append({"id": d, "title": m.get("title") or d, "voice": m.get("voice"), "chapters": len(m.get("chapters", [])),
+                        "hours": round(m.get("duration", 0) / 3600, 1), "online": d in online,
+                        "up": u.get("status"), "pct": u.get("pct"), "files": u.get("files"), "error": u.get("error")})
+    return out
+
+
+def sample_line(name):
+    return "Hi, I'm %s, and I'm reading your book with this voice." % name.replace("_", " ")
+
+
+def publish_voice(name):
+    """Make the 'Hi, I'm <Name>' sample in this voice and put it (and the voice list) on the website."""
+    VOICE_STATE[name] = "uploading"
+    try:
+        if ENGINE.kind != "breeze" or not ENGINE.url:
+            raise RuntimeError("Switch to Breeze to put Breeze voices on the website")
+        rate, pcm = ENGINE.say(sample_line(name), name)
+        tmp = os.path.join(VOICE_DIR, "_web.wav")
+        with open(tmp, "wb") as f:
+            f.write(wav_bytes(rate, trim(pcm, rate)))
+        m4a = os.path.join(VOICE_DIR, name + ".m4a")
+        encode(ensure_ffmpeg(), tmp, m4a)
+        with open(m4a, "rb") as f:
+            CLOUD.put_voice(name, f.read())
+        mark_online("online_voices", name, True)
+        push_voice_list()
+        VOICE_STATE[name] = "online"
+    except Exception:
+        VOICE_STATE[name] = "failed"
+        raise
+
+
+def push_voice_list():
+    items = []
+    for n in sorted(load_settings().get("online_voices", {})):
+        note = ""
+        try:
+            with open(os.path.join(VOICE_DIR, n + ".desc"), encoding="utf-8") as f:
+                note = f.read().strip()[:200]
+        except OSError:
+            pass
+        items.append({"name": n.replace("_", " "), "file": n, "sample": n + ".m4a", "note": note})
+    CLOUD.put_voice_list(items)
+
+
+def unpublish_voice(name):
+    CLOUD.delete_voice(name)
+    mark_online("online_voices", name, False)
+    push_voice_list()
+    VOICE_STATE.pop(name, None)
+
+
+def delete_voice_files(name):
+    if name in load_settings().get("online_voices", {}):
+        safe(unpublish_voice, name)
+    for ext in (".wav", ".txt", ".desc", ".m4a"):
+        try:
+            os.remove(os.path.join(VOICE_DIR, name + ext))
+        except OSError:
+            pass
+
+
+def rename_voice(old, new):
+    """Rename a saved voice; if it was on the website, take the old one off and re-make the 'Hi, I'm <Name>' sample."""
+    new = re.sub(r"[^A-Za-z0-9 _-]+", "", new).strip().replace(" ", "_")[:40]
+    if not new or new == old:
+        raise RuntimeError("Type a new name.")
+    if os.path.exists(os.path.join(VOICE_DIR, new + ".wav")):
+        raise RuntimeError("There is already a voice called " + new.replace("_", " ") + ".")
+    was_online = old in load_settings().get("online_voices", {})
+    for ext in (".wav", ".txt", ".desc"):
+        src = os.path.join(VOICE_DIR, old + ext)
+        if os.path.exists(src):
+            os.replace(src, os.path.join(VOICE_DIR, new + ext))
+    try:
+        os.remove(os.path.join(VOICE_DIR, old + ".m4a"))
+    except OSError:
+        pass
+    with LOCK:
+        if STATE["engine"] == "breeze":
+            STATE["voices"] = breeze_voices()
+        if STATE["voice"] == old:
+            STATE["voice"] = new
+    if was_online:
+        def redo():
+            safe(unpublish_voice, old)
+            safe(publish_voice, new)
+        threading.Thread(target=redo, daemon=True).start()
+    st = load_settings()
+    if st.get("voice_breeze") == old:
+        st["voice_breeze"] = new
+        save_settings(st)
+    log("voice renamed", old, "->", new)
+    return new
+
+
+def voices_info():
+    online = load_settings().get("online_voices", {})
+    out = []
+    for n in breeze_voices():
+        desc = ""
+        try:
+            with open(os.path.join(VOICE_DIR, n + ".desc"), encoding="utf-8") as f:
+                desc = f.read().strip()
+        except OSError:
+            pass
+        out.append({"name": n, "desc": desc, "online": n in online, "up": VOICE_STATE.get(n)})
+    return out
 
 
 def public_jobs():
@@ -568,6 +776,8 @@ class Handler(BaseHTTPRequestHandler):
             with LOCK:
                 s = dict(STATE)
                 s["jobs"] = public_jobs()
+                s["signedIn"] = CLOUD.signed_in()
+                s["email"] = CLOUD.email()
             return self.send(200, s)
         if self.path.startswith("/sample"):
             try:
@@ -577,6 +787,28 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, wav_bytes(rate, pcm), "audio/wav")
             except Exception as e:
                 return self.send(500, {"error": str(e)})
+        if self.path == "/books":
+            return self.send(200, local_books())
+        if self.path == "/voicelist":
+            return self.send(200, voices_info())
+        if self.path.startswith("/voicefile"):
+            n = urllib.request.unquote(self.path.split("name=")[-1])
+            p = os.path.join(VOICE_DIR, os.path.basename(n) + ".wav")
+            if os.path.exists(p):
+                with open(p, "rb") as f:
+                    return self.send(200, f.read(), "audio/wav")
+            return self.send(404, {"error": "no voice"})
+        if self.path in ("/readers", "/requests"):
+            try:
+                coll = "readers" if self.path == "/readers" else "bookRequests"
+                items = CLOUD.list(coll)
+                items.sort(key=lambda x: str(x.get("created") or ""), reverse=True)
+                return self.send(200, items)
+            except Exception as e:
+                msg = str(e)
+                if msg.startswith("403"):
+                    msg = "Firebase said no. Paste the new rules (project files: quillsong-web/firestore-rules-ready.txt) in the Firebase console."
+                return self.send(500, {"error": msg[:300]})
         if self.path == "/log":
             try:
                 with open(LOG, encoding="utf-8") as f:
@@ -656,12 +888,80 @@ class Handler(BaseHTTPRequestHandler):
             if os.name == "nt":
                 os.startfile(path)
             return self.send(200, {"ok": True})
+        if self.path == "/signin":
+            try:
+                CLOUD.sign_in(body.get("email", "").strip(), body.get("password", ""))
+                log("signed in to the website as", CLOUD.email())
+                return self.send(200, {"ok": True})
+            except Exception as e:
+                return self.send(400, {"error": str(e)[:300]})
+        if self.path == "/resetpw":
+            try:
+                CLOUD.send_reset(body.get("email", ""))
+                return self.send(200, {"ok": True})
+            except Exception as e:
+                return self.send(400, {"error": str(e)[:300]})
+        if self.path == "/signout":
+            CLOUD.sign_out()
+            return self.send(200, {"ok": True})
+        if self.path == "/book":
+            bid, act = body.get("id"), body.get("action")
+            folder = os.path.join(OUT, os.path.basename(bid or ""))
+            if act == "upload" and os.path.isdir(folder):
+                threading.Thread(target=upload_folder, args=(folder,), daemon=True).start()
+            elif act == "remove":
+                threading.Thread(target=remove_book, args=(bid,), daemon=True).start()
+            elif act == "open" and os.name == "nt":
+                os.startfile(folder)
+            return self.send(200, {"ok": True})
+        if self.path == "/voiceact":
+            n, act = os.path.basename(body.get("name") or ""), body.get("action")
+            if act == "publish":
+                threading.Thread(target=lambda: safe(publish_voice, n), daemon=True).start()
+            elif act == "unpublish":
+                threading.Thread(target=lambda: safe(unpublish_voice, n), daemon=True).start()
+            elif act == "rename":
+                try:
+                    rename_voice(n, body.get("to") or "")
+                except Exception as e:
+                    return self.send(400, {"error": str(e)})
+            elif act == "delete":
+                delete_voice_files(n)
+                with LOCK:
+                    STATE["voices"] = breeze_voices() if STATE["engine"] == "breeze" else STATE["voices"]
+                    if STATE["voice"] == n:
+                        STATE["voice"] = STATE["voices"][0] if STATE["voices"] else None
+            return self.send(200, {"ok": True})
+        if self.path in ("/reader", "/request"):
+            coll = "readers" if self.path == "/reader" else "bookRequests"
+            try:
+                if body.get("status") == "delete":
+                    CLOUD.delete_doc(coll, body["id"])
+                else:
+                    CLOUD.set_status(coll, body["id"], body["status"])
+                return self.send(200, {"ok": True})
+            except Exception as e:
+                return self.send(400, {"error": str(e)[:300]})
+        if self.path == "/recordreq":
+            try:
+                record_request(body)
+                return self.send(200, {"ok": True})
+            except Exception as e:
+                log("record request failed", traceback.format_exc())
+                return self.send(400, {"error": str(e)[:300]})
         if self.path == "/accept":
             s = load_settings()
             s["breeze_license"] = time.strftime("%Y-%m-%d %H:%M")
             save_settings(s)
             log("Breeze license accepted by the user")
             threading.Thread(target=setup_thread, daemon=True).start()
+            return self.send(200, {"ok": True})
+        if self.path == "/update":
+            if any(j["status"] in ("waiting", "recording") for j in STATE["jobs"]):
+                return self.send(200, {"ok": False, "error": "Wait until the books finish recording."})
+            if not STATE.get("update"):
+                return self.send(200, {"ok": False, "error": "No update."})
+            threading.Thread(target=install_update, daemon=True).start()
             return self.send(200, {"ok": True})
         if self.path == "/clearlog":
             for f in (LOG, os.path.join(HOME, "engine-log.txt")):
@@ -709,6 +1009,61 @@ def watchdog():
             os._exit(0)
 
 
+# ---------------------------------------------------------------- self-update
+RELEASES = os.environ.get("QR_RELEASES", "https://api.github.com/repos/glickshulem-stack/apps/releases?per_page=30")
+
+
+def vtuple(v):
+    return tuple(int(x) for x in re.findall(r"\d+", v)[:3])
+
+
+def check_update():
+    while True:
+        try:
+            req = urllib.request.Request(RELEASES, headers={"User-Agent": "QuillsongRecorder/" + VERSION})
+            with urllib.request.urlopen(req, timeout=30) as r:
+                rels = json.load(r)
+            best = None
+            for rel in rels:
+                tag = rel.get("tag_name", "")
+                if not tag.startswith("recorder-v") or rel.get("draft") or rel.get("prerelease"):
+                    continue
+                asset = next((a for a in rel.get("assets", []) if a["name"] == "QuillsongRecorder.exe"), None)
+                if asset and (not best or vtuple(tag) > vtuple(best[0])):
+                    best = (tag, asset["browser_download_url"])
+            if best and vtuple(best[0]) > vtuple(VERSION):
+                STATE["update"] = {"version": best[0][len("recorder-v"):], "url": best[1]}
+                log("update available:", best[0])
+        except Exception as e:
+            log("update check failed:", e)
+        time.sleep(6 * 3600)
+
+
+def install_update():
+    up = STATE.get("update") or {}
+    try:
+        STATE["updating"] = "Downloading the new version…"
+        new = os.path.join(HOME, "QuillsongRecorder-new.exe")
+        download(up["url"], new, "update")
+        if not getattr(sys, "frozen", False):
+            STATE["updating"] = "Downloaded (not the .exe, so not installed)."
+            return
+        exe = sys.executable
+        bat = os.path.join(HOME, "update.bat")
+        with open(bat, "w") as f:
+            f.write('@echo off\r\n:wait\r\ntimeout /t 2 /nobreak >nul\r\n'
+                    'move /y "%s" "%s" >nul 2>&1 || goto wait\r\nstart "" "%s"\r\ndel "%%~f0"\r\n' % (new, exe, exe))
+        log("installing update", up.get("version"))
+        STATE["updating"] = "Restarting…"
+        subprocess.Popen(["cmd", "/c", bat], creationflags=0x08000000, env=clean_env())
+        time.sleep(1.5)
+        ENGINE.stop()
+        os._exit(0)
+    except Exception as e:
+        log("update failed:", traceback.format_exc())
+        STATE["updating"] = "Update failed: %s" % e
+
+
 def already_running():
     try:
         with open(PORT_FILE) as f:
@@ -721,7 +1076,85 @@ def already_running():
         return False
 
 
+def clean_env():
+    """A new copy of the program must not reuse this copy's unpacked files (they vanish when it quits)."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("_MEI", "_PYI", "PYINSTALLER"))}
+    env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+    return env
+
+
+INSTALL_DIR = os.path.join(os.environ.get("LOCALAPPDATA", HOME), "QuillsongRecorder")
+INSTALLED = os.path.join(INSTALL_DIR, "QuillsongRecorder.exe")
+
+
+def register_app():
+    """Show in Windows Settings > Apps with an Uninstall button (per-user, no admin).
+    Uninstall removes the program + shortcuts but keeps voices, models and books."""
+    import winreg
+    un = os.path.join(INSTALL_DIR, "uninstall.ps1")
+    with open(un, "w") as f:
+        f.write("Stop-Process -Name QuillsongRecorder -Force -ErrorAction SilentlyContinue\r\n"
+                "Start-Sleep 2\r\n"
+                "Remove-Item '%s' -Force -ErrorAction SilentlyContinue\r\n"
+                "Remove-Item \"$env:APPDATA\\Microsoft\\Windows\\Start Menu\\Programs\\Quillsong Recorder.lnk\" -Force -ErrorAction SilentlyContinue\r\n"
+                "Remove-Item \"$env:USERPROFILE\\Desktop\\Quillsong Recorder.lnk\" -Force -ErrorAction SilentlyContinue\r\n"
+                "Remove-Item 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\QuillsongRecorder' -Recurse -Force -ErrorAction SilentlyContinue\r\n"
+                % INSTALLED)
+    k = winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Uninstall\QuillsongRecorder")
+    for name, val in (("DisplayName", "Quillsong Recorder"), ("DisplayVersion", VERSION), ("Publisher", "Su"),
+                      ("DisplayIcon", INSTALLED), ("InstallLocation", INSTALL_DIR),
+                      ("UninstallString", 'powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "%s"' % un)):
+        winreg.SetValueEx(k, name, 0, winreg.REG_SZ, val)
+    for name in ("NoModify", "NoRepair"):
+        winreg.SetValueEx(k, name, 0, winreg.REG_DWORD, 1)
+    winreg.CloseKey(k)
+
+
+def install_self():
+    """Keep ONE copy in a fixed folder with Start menu + desktop shortcuts; tidy downloaded copies.
+    Returns True when this copy handed over to the installed one and should quit."""
+    if os.name != "nt" or not getattr(sys, "frozen", False):
+        return False
+    me = os.path.abspath(sys.executable)
+    try:
+        if os.path.normcase(me) != os.path.normcase(INSTALLED):
+            os.makedirs(INSTALL_DIR, exist_ok=True)
+            vf = os.path.join(INSTALL_DIR, "version.txt")
+            have = open(vf).read().strip() if os.path.exists(vf) and os.path.exists(INSTALLED) else "0"
+            if vtuple(VERSION) >= vtuple(have):
+                shutil.copy2(me, INSTALLED)
+                with open(vf, "w") as f:
+                    f.write(VERSION)
+                log("installed to", INSTALLED)
+        for link in (os.path.join(os.environ.get("APPDATA", ""), r"Microsoft\Windows\Start Menu\Programs\Quillsong Recorder.lnk"),
+                     os.path.join(os.path.expanduser("~"), "Desktop", "Quillsong Recorder.lnk")):
+            if not os.path.exists(link):
+                ps = ("$s=(New-Object -ComObject WScript.Shell).CreateShortcut('%s');$s.TargetPath='%s';"
+                      "$s.WorkingDirectory='%s';$s.Save()" % (link, INSTALLED, INSTALL_DIR))
+                subprocess.run(["powershell", "-NoProfile", "-Command", ps], creationflags=0x08000000, timeout=30)
+        if os.path.normcase(me) != os.path.normcase(INSTALLED):
+            subprocess.Popen([INSTALLED], env=clean_env(), cwd=INSTALL_DIR)
+            return True
+        with open(os.path.join(INSTALL_DIR, "version.txt"), "w") as f:
+            f.write(VERSION)
+        register_app()
+        # running from the installed copy: remove downloaded copies like QuillsongRecorder (2).exe
+        dl = os.path.join(os.path.expanduser("~"), "Downloads")
+        for f in os.listdir(dl) if os.path.isdir(dl) else []:
+            if re.match(r"^QuillsongRecorder( ?\(\d+\))?\.exe$", f, re.I):
+                try:
+                    os.remove(os.path.join(dl, f))
+                    log("removed old copy", f)
+                except OSError:
+                    pass
+    except Exception:
+        log("install failed:", traceback.format_exc())
+    return False
+
+
 def main():
+    if not os.environ.get("QR_PORT") and install_self():
+        return
     if not os.environ.get("QR_PORT") and already_running():
         return
     log("Quillsong Recorder", VERSION, "starting")
@@ -732,6 +1165,7 @@ def main():
     srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     threading.Thread(target=setup_thread, daemon=True).start()
     threading.Thread(target=worker, daemon=True).start()
+    threading.Thread(target=check_update, daemon=True).start()
     url = "http://127.0.0.1:%d/" % port
     log("window at", url)
     if os.environ.get("QR_NO_WINDOW"):

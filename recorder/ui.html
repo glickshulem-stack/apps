@@ -34,13 +34,31 @@
   .seg button.on{background:linear-gradient(#f6dc9c,#c9993f);color:#2a1d10;font-weight:600}
   textarea,input{width:100%;background:var(--input);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font:14px "Segoe UI",sans-serif}
   input{width:180px}
+  .tabs{display:flex;gap:6px;margin:-4px 0 14px}
+  .tabs button{background:var(--input);color:var(--muted);border:1px solid var(--line);font-weight:500}
+  .tabs button.on{background:linear-gradient(#f6dc9c,#c9993f);color:#2a1d10;border-color:transparent;font-weight:600}
+  .dot:not(:empty){margin-left:6px;background:#2a1d10;color:var(--goldhi);border-radius:9px;padding:0 6px;font-size:12px}
+  .tabs button:not(.on) .dot:not(:empty){background:var(--gold);color:#2a1d10}
+  h3.sec{font:600 15px "Segoe UI";color:var(--muted);margin:18px 0 4px}
+  .item{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:11px 13px;margin-top:8px;display:flex;justify-content:space-between;align-items:center;gap:10px}
+  .item .m{font-size:13px;color:var(--muted)}
+  .item .acts{display:flex;gap:6px;flex-shrink:0}
   .idea{display:inline-block;background:var(--input);border:1px solid var(--line);border-radius:14px;padding:4px 10px;margin:0 6px 6px 0;font-size:13px;cursor:pointer;color:var(--text)}
   .idea:hover{border-color:var(--gold)}
 </style>
 </head>
 <body>
-<header><h1>Quillsong Recorder</h1><span class="ver" id="ver"></span></header>
+<header><h1>Quillsong Recorder</h1><span class="ver" id="ver"></span><button id="upd" class="gold" style="display:none;margin-left:12px" onclick="doUpdate()"></button><span class="muted" id="who" style="margin-left:auto;font-size:13px"></span></header>
+<nav class="tabs"><button data-t="books" class="on">Books</button><button data-t="voices">Voices</button><button data-t="readers">Readers<span class="dot" id="dotR"></span></button><button data-t="requests">Requests<span class="dot" id="dotQ"></span></button></nav>
 
+<div class="card" id="signin" style="display:none">
+  <b style="color:var(--goldhi)">Sign in to your website</b>
+  <div class="muted" style="font-size:13px;margin:2px 0 8px">Use your App Vault Studio email and password. Then finished books and voices go on the website by themselves.</div>
+  <div class="row"><input id="em" placeholder="Email" style="width:220px"><input id="pw" type="password" placeholder="Password" style="width:180px"><button onclick="signIn()">Sign in</button><button class="plain" onclick="resetPw()">Forgot password</button></div>
+  <div id="siMsg" style="font-size:15px;margin-top:8px;font-weight:600"></div>
+</div>
+
+<section id="p-books">
 <div class="card" id="setup">
   <div id="setupMsg">Getting ready…</div>
   <div class="bar"><i id="setupBar" style="width:0"></i></div>
@@ -54,14 +72,6 @@
   <div class="seg"><button id="eng-breeze" onclick="setEngine('breeze')">Breeze</button><button id="eng-voxtral" onclick="setEngine('voxtral')">Voxtral</button></div>
 </div>
 
-<div class="card" id="designCard" style="display:none">
-  <div style="font-weight:600;color:var(--goldhi)">Make a new voice</div>
-  <div class="muted" style="font-size:13px;margin:2px 0 8px">Describe the voice you want. Each try makes a different voice: keep the one you love.</div>
-  <textarea id="desc" rows="2" placeholder="A warm, deep male narrator…"></textarea>
-  <div class="row" style="margin-top:8px"><button id="makeBtn" onclick="makeVoice()">Make a voice</button><span class="muted" id="makeMsg" style="font-size:13px"></span></div>
-  <div class="row" id="keepRow" style="display:none;margin-top:8px"><button class="plain" onclick="playNew()">▶ Play again</button><input id="vname" placeholder="Name, e.g. Clara"><button onclick="keepVoice()">Keep this voice</button></div>
-</div>
-
 <div class="card row" id="voiceCard" style="display:none">
   <span>Voice</span>
   <select id="voice" onchange="post('/voice',{voice:this.value})"></select>
@@ -71,8 +81,27 @@
 
 <div id="drop" class="off">Drop a book here<small>EPUB, PDF or Word · or click to pick a file</small></div>
 <input type="file" id="pick" accept=".epub,.pdf,.docx" multiple style="display:none">
-
 <div id="jobs"></div>
+<h3 class="sec">Your books</h3>
+<div id="books"></div>
+</section>
+
+<section id="p-voices" style="display:none">
+<div class="card" id="designCard" style="display:none">
+  <div style="font-weight:600;color:var(--goldhi)">Make a new voice</div>
+  <div class="muted" style="font-size:13px;margin:2px 0 8px">Describe the voice you want. Each try makes a different voice: keep the one you love.</div>
+  <textarea id="desc" rows="2" placeholder="A warm, deep male narrator…"></textarea>
+  <div class="row" style="margin-top:8px"><button id="makeBtn" onclick="makeVoice()">Make a voice</button><span class="muted" id="makeMsg" style="font-size:13px"></span></div>
+  <div class="row" id="keepRow" style="display:none;margin-top:8px"><button class="plain" onclick="playNew()">▶ Play again</button><input id="vname" placeholder="Name, e.g. Clara"><button onclick="keepVoice()">Keep this voice</button></div>
+</div>
+
+
+<h3 class="sec">Your voices</h3>
+<div id="vlist"></div>
+</section>
+
+<section id="p-readers" style="display:none"><div class="muted" style="font-size:13px;margin-bottom:8px">People who asked to read your books. <a onclick="loadList('readers')">Refresh</a></div><div id="rlist"></div></section>
+<section id="p-requests" style="display:none"><div class="muted" style="font-size:13px;margin-bottom:8px">Books and voices your readers asked for. <a onclick="loadList('requests')">Refresh</a></div><div id="qlist"></div></section>
 
 <div class="card" id="logCard" style="display:none">
   <div class="row" style="justify-content:space-between"><b>Log</b><span class="muted" id="logMsg" style="font-size:13px"></span></div>
@@ -85,6 +114,7 @@
 <script>
 const $ = id => document.getElementById(id);
 let state = null, audio = null;
+async function doUpdate(){ const r = await post('/update',{}); if(!r.ok) alert(r.error); }
 function post(path, body){ return fetch(path,{method:'POST',body:JSON.stringify(body)}).then(r=>r.json()); }
 function esc(s){ return String(s||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 function eta(s){ if(s==null) return ''; if(s<90) return 'under 2 min left'; const h=Math.floor(s/3600), m=Math.round(s%3600/60); return (h? h+' h ':'')+m+' min left'; }
@@ -126,6 +156,104 @@ async function copyLog(){
 }
 function closeLog(){ $('logCard').style.display = 'none'; }
 async function clearLog(){ await post('/clearlog',{}); $('logText').value = ''; closeLog(); }
+let tab = 'books', lists = {readers:null, requests:null}, listErr = {};
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => showTab(b.dataset.t));
+function showTab(t){
+  tab = t;
+  document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.t===t));
+  ['books','voices','readers','requests'].forEach(x => $('p-'+x).style.display = x===t ? '' : 'none');
+  if (t==='readers'||t==='requests') loadList(t);
+  if (t==='voices') loadVoices();
+  if (t==='books') loadBooks();
+  if (state) render(state);
+}
+async function signIn(){
+  $('siMsg').textContent = 'Signing in…';
+  const r = await post('/signin',{email:$('em').value, password:$('pw').value});
+  const m=$('siMsg'); m.textContent = r.error || ''; m.style.cssText += r.error ? ';background:#5a1f1f;color:#fff;padding:10px;border-radius:8px' : ';background:none;padding:0'; $('pw').value = '';
+  refresh(); loadBooks();
+}
+async function resetPw(){
+  const em=$('em').value.trim(); const m=$('siMsg');
+  if(!em){ m.textContent='Type your email first, then press Forgot password.'; return; }
+  const r = await post('/resetpw',{email:em});
+  m.textContent = r.error || 'Sent. Open the email from Firebase, set a new password there, then sign in here.';
+}
+async function signOut(){ if(confirm('Sign out of the website?')){ await post('/signout',{}); refresh(); } }
+function ago(t){ if(!t) return ''; const d = new Date(t); if (isNaN(d)) return ''; const days = Math.floor((Date.now()-d)/864e5); return days<=0 ? 'today' : days===1 ? 'yesterday' : days+' days ago'; }
+async function loadList(which){
+  const box = which==='readers' ? 'rlist' : 'qlist';
+  if (!state || !state.signedIn){ $(box).innerHTML = '<div class="muted">Sign in first (on the card above).</div>'; return; }
+  const r = await fetch('/'+which); const j = await r.json();
+  if (!r.ok){ listErr[which] = j.error; lists[which] = []; } else { listErr[which] = null; lists[which] = j; }
+  drawLists();
+}
+function drawLists(){
+  const R = lists.readers, Q = lists.requests;
+  if (R){
+    const order = {pending:0, approved:1, declined:2, removed:3};
+    const rs = R.slice().sort((a,b)=>(order[a.status]??9)-(order[b.status]??9));
+    $('rlist').innerHTML = (listErr.readers ? '<div class="err">'+esc(listErr.readers)+'</div>' : '') + (rs.length ? rs.map(x => {
+      let acts = '';
+      if (x.status==='pending') acts = '<button onclick="setR(\''+x.id+'\',\'approved\')">Approve</button><button class="plain" onclick="setR(\''+x.id+'\',\'declined\')">Decline</button>';
+      else if (x.status==='approved') acts = '<button class="plain" onclick="if(confirm(\'Remove '+esc(x.name)+'? They can no longer read.\'))setR(\''+x.id+'\',\'removed\')">Remove</button>';
+      else acts = '<button class="plain" onclick="setR(\''+x.id+'\',\'approved\')">Approve</button><button class="plain" onclick="setR(\''+x.id+'\',\'delete\')">Forget</button>';
+      const st = {pending:'Waiting for you', approved:'<span class="done">Approved</span>', declined:'Declined', removed:'Removed'}[x.status]||esc(x.status);
+      return '<div class="item"><div><b>'+esc(x.name||'(no name)')+'</b><div class="m">'+(x.note?'"'+esc(x.note)+'" · ':'')+esc(x.device||'')+(x.created?' · asked '+ago(x.created):'')+' · '+st+'</div></div><div class="acts">'+acts+'</div></div>';
+    }).join('') : (listErr.readers ? '' : '<div class="muted">Nobody yet.</div>'));
+    const n = R.filter(x=>x.status==='pending').length; $('dotR').textContent = n || '';
+  }
+  if (Q){
+    const qs = Q.slice().sort((a,b)=>(a.status==='new'?0:1)-(b.status==='new'?0:1));
+    $('qlist').innerHTML = (listErr.requests ? '<div class="err">'+esc(listErr.requests)+'</div>' : '') + (qs.length ? qs.map(x => {
+      const acts = x.status==='new' ? (x.file ? '<button onclick="recordReq(\''+x.id+'\')">Record this</button>' : '') + '<button '+(x.file?'class="plain" ':'')+'onclick="setQ(\''+x.id+'\',\'done\')">Done</button><button class="plain" onclick="setQ(\''+x.id+'\',\'declined\')">Decline</button>' : '<span class="m">'+(x.status==='done'?'<span class="done">Done</span>':'Declined')+'</span>';
+      return '<div class="item"><div><b>'+esc(x.name||'Someone')+' wants: '+esc(x.title||x.bookId||'a book')+'</b><div class="m">'+(x.bookId?'Already on the website, other voice · ':'New book · ')+(x.file?'📎 '+esc(x.fileName||'book file')+' · ':'')+'Voice: '+esc(x.voice||'any')+(x.note?' · "'+esc(x.note)+'"':'')+(x.created?' · '+ago(x.created):'')+'</div></div><div class="acts">'+acts+'</div></div>';
+    }).join('') : (listErr.requests ? '' : '<div class="muted">No requests yet.</div>'));
+    const n = Q.filter(x=>x.status==='new').length; $('dotQ').textContent = n || '';
+  }
+}
+async function setR(id, st){ const r = await post('/reader',{id, status:st}); if(r.error) alert(r.error); loadList('readers'); }
+async function recordReq(id){
+  const x = (lists.requests||[]).find(r=>r.id===id); if(!x) return;
+  const r = await post('/recordreq', x); if (r.error) return alert(r.error);
+  alert('Added to the recording line on the Books tab. When it is on the website, the request is marked Done by itself.'); showTab('books');
+}
+async function setQ(id, st){ const r = await post('/request',{id, status:st}); if(r.error) alert(r.error); loadList('requests'); }
+async function loadBooks(){
+  const B = await (await fetch('/books')).json(); const on = state && state.signedIn;
+  $('books').innerHTML = B.length ? B.map(b => {
+    let st = '', acts = '<button class="plain" onclick="post(\'/book\',{id:\''+esc(b.id)+'\',action:\'open\'})">Folder</button>';
+    if (b.up==='uploading') st = 'Uploading to the website… '+(b.files||'');
+    else if (b.up==='removing') st = 'Taking it off the website…';
+    else if (b.up==='failed') { st = '<span class="err">Website: '+esc(b.error)+'</span>'; if(on) acts = '<button onclick="bookAct(\''+esc(b.id)+'\',\'upload\')">Try again</button>'+acts; }
+    else if (b.online) { st = '<span class="done">✓ On the website</span>'; if(on) acts = '<button class="plain" onclick="if(confirm(\'Take this book off the website?\'))bookAct(\''+esc(b.id)+'\',\'remove\')">Remove from website</button>'+acts; }
+    else { st = 'Only on this PC'; if(on) acts = '<button onclick="bookAct(\''+esc(b.id)+'\',\'upload\')">Put on website</button>'+acts; }
+    const bar = b.up==='uploading' ? '<div class="bar"><i style="width:'+(b.pct||0)+'%"></i></div>' : '';
+    return '<div class="item" style="display:block"><div class="row" style="justify-content:space-between"><b>'+esc(b.title)+'</b><div class="acts">'+acts+'</div></div><div class="m">'+esc(nice(b.voice||''))+' · '+b.chapters+' chapters · '+b.hours+' h · '+st+'</div>'+bar+'</div>';
+  }).join('') : '<div class="muted">No recorded books yet.</div>';
+}
+async function bookAct(id, action){ await post('/book',{id, action}); setTimeout(loadBooks, 300); }
+async function loadVoices(){
+  const V = await (await fetch('/voicelist')).json(); const on = state && state.signedIn;
+  $('vlist').innerHTML = V.length ? V.map(v => {
+    let st = v.up==='uploading' ? 'Putting on the website…' : v.up==='failed' ? '<span class="err">Could not put it on the website (see log)</span>' : v.online ? '<span class="done">✓ On the website</span>' : 'Only on this PC';
+    let acts = '<button class="plain" onclick="playVoice(\''+esc(v.name)+'\')">▶</button>';
+    if (on && !v.online && v.up!=='uploading') acts += '<button onclick="voiceAct(\''+esc(v.name)+'\',\'publish\')">Put on website</button>';
+    if (on && v.online) acts += '<button class="plain" onclick="voiceAct(\''+esc(v.name)+'\',\'unpublish\')">Take off website</button>';
+    acts += '<button class="plain" onclick="renameVoice(\''+esc(v.name)+'\')">Rename</button>';
+    acts += '<button class="plain" onclick="if(confirm(\'Delete the voice '+esc(nice(v.name))+'?\'))voiceAct(\''+esc(v.name)+'\',\'delete\')">Delete</button>';
+    return '<div class="item"><div><b>'+esc(nice(v.name))+'</b><div class="m">'+(v.desc?esc(v.desc.slice(0,110))+(v.desc.length>110?'…':'')+' · ':'')+st+'</div></div><div class="acts">'+acts+'</div></div>';
+  }).join('') : '<div class="muted">No voices yet. Make one above.</div>';
+}
+let vAudio = null;
+function playVoice(n){ if(vAudio) vAudio.pause(); vAudio = new Audio('/voicefile?name='+encodeURIComponent(n)); vAudio.play(); }
+async function renameVoice(name){
+  const to = prompt('New name for '+nice(name)+':', nice(name)); if(!to || to.trim()===nice(name)) return;
+  const r = await post('/voiceact',{name, action:'rename', to}); if(r.error) alert(r.error); refresh(); setTimeout(loadVoices, 400);
+}
+async function voiceAct(name, action){ await post('/voiceact',{name, action}); refresh(); setTimeout(loadVoices, 400); }
+setInterval(() => { if (tab==='books') loadBooks(); if (tab==='voices') loadVoices(); }, 3000);
+setInterval(() => { if (state && state.signedIn) { loadList('readers'); loadList('requests'); } }, 120000);
 let newAudio = null;
 async function setEngine(e){
   if (state && state.engine===e) return;
@@ -147,13 +275,18 @@ async function makeVoice(){
 function playNew(){ if(newAudio){ newAudio.currentTime=0; newAudio.play(); } }
 async function keepVoice(){
   const r = await post('/keep',{name:$('vname').value});
-  $('keepRow').style.display='none'; $('vname').value=''; $('makeMsg').textContent = 'Kept as "'+r.name.replace(/_/g,' ')+'". It is now the voice for new books.';
+  $('keepRow').style.display='none'; $('vname').value=''; $('makeMsg').textContent = 'Kept as "'+r.name.replace(/_/g,' ')+'". It is now the voice for new books'+(state&&state.signedIn?', and its "Hi, I\'m '+r.name.replace(/_/g,' ')+'" sample is going on the website.':'.');
+  setTimeout(loadVoices, 500);
   refresh();
 }
 function nice(v){ return v.replace(/_/g,' ').replace(/\b\w/g,c=>c.toUpperCase()); }
 
 function render(s){
   $('ver').textContent = 'v'+s.version;
+  const u=$('upd'); if(s.update){ u.style.display=''; u.textContent = s.updating || ('Update available: v'+s.update.version+' · Install'); u.disabled=!!s.updating && !/failed/.test(s.updating); } else u.style.display='none';
+  $('who').innerHTML = s.signedIn ? 'Signed in as '+esc(s.email)+' · <a onclick="signOut()">Sign out</a>' : 'Not signed in';
+  $('signin').style.display = s.signedIn ? 'none' : '';
+  if (s.signedIn && lists.readers===null && !window._loaded){ window._loaded = 1; loadList('readers'); loadList('requests'); }
   $('out').textContent = s.outDir;
   const ready = s.setup==='ready';
   $('setup').style.display = ready ? 'none' : '';
@@ -166,13 +299,15 @@ function render(s){
   $('voiceCard').style.display = ready && s.voices.length ? 'flex' : 'none';
   $('eng-breeze').classList.toggle('on', s.engine==='breeze'); $('eng-voxtral').classList.toggle('on', s.engine==='voxtral');
   $('designCard').style.display = ready && s.engine==='breeze' ? '' : 'none';
+  if (s.engine!=='breeze' && tab==='voices') $('vlist').innerHTML = '<div class="muted">Voices you make live in Breeze. Switch the engine to Breeze on the Books tab.</div>';
   drop.classList.toggle('off', !ready || !s.voices.length);
   const sel = $('voice');
   if (sel.dataset.v !== s.voices.join()){ sel.dataset.v = s.voices.join();
+    if (tab==='voices') loadVoices();
     sel.innerHTML = s.voices.map(v=>'<option value="'+esc(v)+'">'+esc(nice(v))+'</option>').join('');
   }
   if (s.voice && document.activeElement !== sel) sel.value = s.voice;
-  $('jobs').innerHTML = s.jobs.map(j=>{
+  $('jobs').innerHTML = s.jobs.filter(j=>j.status!=='done').map(j=>{
     let line='', btn='';
     if (j.status==='waiting') { line='Waiting'; btn='<a onclick="post(\'/cancel\',{id:\''+j.id+'\'})">Remove</a>'; }
     else if (j.status==='recording') { line='Recording chapter '+esc(j.chapter||'1')+' · '+(j.pct||0)+'% · '+eta(j.eta); btn='<a onclick="if(confirm(\'Stop recording this book? What is done so far is kept.\'))post(\'/cancel\',{id:\''+j.id+'\'})">Stop</a>'; }
@@ -187,7 +322,7 @@ function render(s){
 async function refresh(){
   try{ state = await (await fetch('/state')).json(); render(state); }catch(e){}
 }
-setInterval(refresh, 1000); refresh();
+setInterval(refresh, 1000); refresh(); setTimeout(loadBooks, 500);
 </script>
 </body>
 </html>
