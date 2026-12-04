@@ -19,6 +19,7 @@ A Windows program for Su's PC. Su drops in a book (EPUB, PDF or Word) and it rec
 ## Status
 0.1.0: Voxtral only. Su found the Voxtral voices bad ("so stupid").
 0.3.3: removed the 4 voice ideas (Su).
+0.4.0: control room. Sign in with the App Vault Studio email + password (cloud.py, Firebase app-vault-962b9, only refresh token kept). Finished books upload to the website by themselves (book.json last). Voices tab: Put on website (sample "Hi, I am <Name>..." to _voices/). Readers tab (approve/decline/remove), Requests tab (Record this downloads the reader file, records, uploads, marks done). Needs the Firestore rules pasted.
 0.3.2: setup bar shows the voice download (watches the models folder size).
 0.3.1: Breeze download needs license acceptance: window shows the terms + "I accept" (saved as breeze_license in settings, adds --accept-license other) or "Use Voxtral instead". Setup runs one at a time (SETUP_LOCK).
 0.3.0: its own window (pywebview) with its own taskbar icon you can pin, not an Edge window; log opens in a panel with Close + Clear the log; lines that could not be read are listed on the book card.

@@ -22,8 +22,9 @@ import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import books
+import cloud
 
-VERSION = "0.3.3"
+VERSION = "0.4.0"
 
 HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
@@ -331,13 +332,18 @@ def design_voice(desc):
         f.write(wav_bytes(rate, trim(pcm, rate)))
     with open(os.path.join(VOICE_DIR, "_new.txt"), "w", encoding="utf-8") as f:
         f.write(DESIGN_TEXT)
+    with open(os.path.join(VOICE_DIR, "_new.desc"), "w", encoding="utf-8") as f:
+        f.write(desc)
     return wav_bytes(rate, pcm)
 
 
 def keep_voice(name):
     name = re.sub(r"[^A-Za-z0-9 _-]+", "", name).strip().replace(" ", "_")[:40] or "Narrator"
-    for ext in (".wav", ".txt"):
-        shutil.copyfile(os.path.join(VOICE_DIR, "_new" + ext), os.path.join(VOICE_DIR, name + ext))
+    for ext in (".wav", ".txt", ".desc"):
+        if os.path.exists(os.path.join(VOICE_DIR, "_new" + ext)):
+            shutil.copyfile(os.path.join(VOICE_DIR, "_new" + ext), os.path.join(VOICE_DIR, name + ext))
+    if CLOUD.signed_in():
+        threading.Thread(target=lambda: safe(publish_voice, name), daemon=True).start()
     return name
 
 
@@ -527,11 +533,179 @@ def worker():
         try:
             record(job)
             job["status"], job["pct"] = "done", 100
+            if CLOUD.signed_in():  # put it on the website in the background; the next book can start recording
+                threading.Thread(target=upload_then, args=(job,), daemon=True).start()
         except InterruptedError:
             job["status"] = "cancelled"
         except Exception as e:
             log("record failed:", traceback.format_exc())
             job["status"], job["error"] = "failed", str(e)[:300]
+
+
+# ---------------------------------------------------------------- the website (cloud.py)
+CLOUD = cloud.Cloud(load_settings, save_settings)
+UPLOADS = {}   # bookId -> {"status": uploading|online|failed, "pct", "error"}
+VOICE_STATE = {}  # voice name -> uploading|online|failed
+
+
+def safe(fn, *a):
+    try:
+        return fn(*a)
+    except Exception:
+        log("website task failed:", traceback.format_exc())
+
+
+def mark_online(key, bid, on):
+    s = load_settings()
+    d = s.setdefault(key, {})
+    if on:
+        d[bid] = time.strftime("%Y-%m-%d %H:%M")
+    else:
+        d.pop(bid, None)
+    save_settings(s)
+
+
+def upload_folder(folder):
+    bid = os.path.basename(folder)
+    UPLOADS[bid] = {"status": "uploading", "pct": 0}
+
+    def prog(i, n):
+        UPLOADS[bid]["pct"] = int(i * 100 / n)
+        UPLOADS[bid]["files"] = "%d of %d files" % (i, n)
+    try:
+        CLOUD.upload_book(folder, bid, prog)
+        UPLOADS[bid] = {"status": "online", "pct": 100}
+        mark_online("online_books", bid, True)
+        log("uploaded book", bid)
+    except Exception as e:
+        log("upload failed:", traceback.format_exc())
+        UPLOADS[bid] = {"status": "failed", "error": str(e)[:300]}
+
+
+def upload_then(job):
+    upload_folder(job["folder"])
+    bid = os.path.basename(job["folder"])
+    if job.get("req") and UPLOADS.get(bid, {}).get("status") == "online":
+        safe(CLOUD.set_status, "bookRequests", job["req"], "done")  # the reader's request is answered
+        log("request done:", job["req"])
+
+
+def add_job(name, data, voice=None, req=None):
+    book = books.read_book(name, data)
+    job = {"id": str(int(time.time() * 1000)), "name": name, "title": book["title"], "book": book,
+           "status": "waiting", "pct": 0, "chapters": len(book["chapters"]), "voice": voice or STATE["voice"], "req": req}
+    with LOCK:
+        STATE["jobs"].append(job)
+    JOBQ.put(job)
+    return job
+
+
+def record_request(req):
+    """Download the book a reader sent with a request and put it in the recording line."""
+    data = CLOUD.get_inbox(req["file"])
+    voice = req.get("voice") if req.get("voice") in breeze_voices() else None
+    add_job(req.get("fileName") or os.path.basename(req["file"]).split("-", 1)[-1], data, voice, req["id"])
+
+
+def remove_book(bid):
+    UPLOADS[bid] = {"status": "removing"}
+    try:
+        CLOUD.delete_book(bid)
+        mark_online("online_books", bid, False)
+        UPLOADS.pop(bid, None)
+    except Exception as e:
+        log("remove failed:", traceback.format_exc())
+        UPLOADS[bid] = {"status": "failed", "error": str(e)[:300]}
+
+
+def local_books():
+    out = []
+    online = load_settings().get("online_books", {})
+    if os.path.isdir(OUT):
+        for d in sorted(os.listdir(OUT)):
+            bj = os.path.join(OUT, d, "book.json")
+            if not os.path.exists(bj):
+                continue
+            try:
+                with open(bj, encoding="utf-8") as f:
+                    m = json.load(f)
+            except Exception:
+                continue
+            u = UPLOADS.get(d, {})
+            out.append({"id": d, "title": m.get("title") or d, "voice": m.get("voice"), "chapters": len(m.get("chapters", [])),
+                        "hours": round(m.get("duration", 0) / 3600, 1), "online": d in online,
+                        "up": u.get("status"), "pct": u.get("pct"), "files": u.get("files"), "error": u.get("error")})
+    return out
+
+
+def sample_line(name):
+    return "Hi, I'm %s, and I'm reading your book with this voice." % name.replace("_", " ")
+
+
+def publish_voice(name):
+    """Make the 'Hi, I'm <Name>' sample in this voice and put it (and the voice list) on the website."""
+    VOICE_STATE[name] = "uploading"
+    try:
+        if ENGINE.kind != "breeze" or not ENGINE.url:
+            raise RuntimeError("Switch to Breeze to put Breeze voices on the website")
+        rate, pcm = ENGINE.say(sample_line(name), name)
+        tmp = os.path.join(VOICE_DIR, "_web.wav")
+        with open(tmp, "wb") as f:
+            f.write(wav_bytes(rate, trim(pcm, rate)))
+        m4a = os.path.join(VOICE_DIR, name + ".m4a")
+        encode(ensure_ffmpeg(), tmp, m4a)
+        with open(m4a, "rb") as f:
+            CLOUD.put_voice(name, f.read())
+        mark_online("online_voices", name, True)
+        push_voice_list()
+        VOICE_STATE[name] = "online"
+    except Exception:
+        VOICE_STATE[name] = "failed"
+        raise
+
+
+def push_voice_list():
+    items = []
+    for n in sorted(load_settings().get("online_voices", {})):
+        note = ""
+        try:
+            with open(os.path.join(VOICE_DIR, n + ".desc"), encoding="utf-8") as f:
+                note = f.read().strip()[:200]
+        except OSError:
+            pass
+        items.append({"name": n.replace("_", " "), "file": n, "sample": n + ".m4a", "note": note})
+    CLOUD.put_voice_list(items)
+
+
+def unpublish_voice(name):
+    CLOUD.delete_voice(name)
+    mark_online("online_voices", name, False)
+    push_voice_list()
+    VOICE_STATE.pop(name, None)
+
+
+def delete_voice_files(name):
+    if name in load_settings().get("online_voices", {}):
+        safe(unpublish_voice, name)
+    for ext in (".wav", ".txt", ".desc", ".m4a"):
+        try:
+            os.remove(os.path.join(VOICE_DIR, name + ext))
+        except OSError:
+            pass
+
+
+def voices_info():
+    online = load_settings().get("online_voices", {})
+    out = []
+    for n in breeze_voices():
+        desc = ""
+        try:
+            with open(os.path.join(VOICE_DIR, n + ".desc"), encoding="utf-8") as f:
+                desc = f.read().strip()
+        except OSError:
+            pass
+        out.append({"name": n, "desc": desc, "online": n in online, "up": VOICE_STATE.get(n)})
+    return out
 
 
 def public_jobs():
@@ -568,6 +742,8 @@ class Handler(BaseHTTPRequestHandler):
             with LOCK:
                 s = dict(STATE)
                 s["jobs"] = public_jobs()
+                s["signedIn"] = CLOUD.signed_in()
+                s["email"] = CLOUD.email()
             return self.send(200, s)
         if self.path.startswith("/sample"):
             try:
@@ -577,6 +753,28 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, wav_bytes(rate, pcm), "audio/wav")
             except Exception as e:
                 return self.send(500, {"error": str(e)})
+        if self.path == "/books":
+            return self.send(200, local_books())
+        if self.path == "/voicelist":
+            return self.send(200, voices_info())
+        if self.path.startswith("/voicefile"):
+            n = urllib.request.unquote(self.path.split("name=")[-1])
+            p = os.path.join(VOICE_DIR, os.path.basename(n) + ".wav")
+            if os.path.exists(p):
+                with open(p, "rb") as f:
+                    return self.send(200, f.read(), "audio/wav")
+            return self.send(404, {"error": "no voice"})
+        if self.path in ("/readers", "/requests"):
+            try:
+                coll = "readers" if self.path == "/readers" else "bookRequests"
+                items = CLOUD.list(coll)
+                items.sort(key=lambda x: str(x.get("created") or ""), reverse=True)
+                return self.send(200, items)
+            except Exception as e:
+                msg = str(e)
+                if msg.startswith("403"):
+                    msg = "Firebase said no. Paste the new rules (project files: quillsong-web/firestore-rules-ready.txt) in the Firebase console."
+                return self.send(500, {"error": msg[:300]})
         if self.path == "/log":
             try:
                 with open(LOG, encoding="utf-8") as f:
@@ -656,6 +854,56 @@ class Handler(BaseHTTPRequestHandler):
             if os.name == "nt":
                 os.startfile(path)
             return self.send(200, {"ok": True})
+        if self.path == "/signin":
+            try:
+                CLOUD.sign_in(body.get("email", "").strip(), body.get("password", ""))
+                log("signed in to the website as", CLOUD.email())
+                return self.send(200, {"ok": True})
+            except Exception as e:
+                return self.send(400, {"error": str(e)[:300]})
+        if self.path == "/signout":
+            CLOUD.sign_out()
+            return self.send(200, {"ok": True})
+        if self.path == "/book":
+            bid, act = body.get("id"), body.get("action")
+            folder = os.path.join(OUT, os.path.basename(bid or ""))
+            if act == "upload" and os.path.isdir(folder):
+                threading.Thread(target=upload_folder, args=(folder,), daemon=True).start()
+            elif act == "remove":
+                threading.Thread(target=remove_book, args=(bid,), daemon=True).start()
+            elif act == "open" and os.name == "nt":
+                os.startfile(folder)
+            return self.send(200, {"ok": True})
+        if self.path == "/voiceact":
+            n, act = os.path.basename(body.get("name") or ""), body.get("action")
+            if act == "publish":
+                threading.Thread(target=lambda: safe(publish_voice, n), daemon=True).start()
+            elif act == "unpublish":
+                threading.Thread(target=lambda: safe(unpublish_voice, n), daemon=True).start()
+            elif act == "delete":
+                delete_voice_files(n)
+                with LOCK:
+                    STATE["voices"] = breeze_voices() if STATE["engine"] == "breeze" else STATE["voices"]
+                    if STATE["voice"] == n:
+                        STATE["voice"] = STATE["voices"][0] if STATE["voices"] else None
+            return self.send(200, {"ok": True})
+        if self.path in ("/reader", "/request"):
+            coll = "readers" if self.path == "/reader" else "bookRequests"
+            try:
+                if body.get("status") == "delete":
+                    CLOUD.delete_doc(coll, body["id"])
+                else:
+                    CLOUD.set_status(coll, body["id"], body["status"])
+                return self.send(200, {"ok": True})
+            except Exception as e:
+                return self.send(400, {"error": str(e)[:300]})
+        if self.path == "/recordreq":
+            try:
+                record_request(body)
+                return self.send(200, {"ok": True})
+            except Exception as e:
+                log("record request failed", traceback.format_exc())
+                return self.send(400, {"error": str(e)[:300]})
         if self.path == "/accept":
             s = load_settings()
             s["breeze_license"] = time.strftime("%Y-%m-%d %H:%M")
