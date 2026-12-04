@@ -56,8 +56,7 @@
 
 <div class="card" id="designCard" style="display:none">
   <div style="font-weight:600;color:var(--goldhi)">Make a new voice</div>
-  <div class="muted" style="font-size:13px;margin:2px 0 8px">Describe the voice you want, or tap an idea. Each try makes a different voice: keep the one you love.</div>
-  <div id="ideas"></div>
+  <div class="muted" style="font-size:13px;margin:2px 0 8px">Describe the voice you want. Each try makes a different voice: keep the one you love.</div>
   <textarea id="desc" rows="2" placeholder="A warm, deep male narrator…"></textarea>
   <div class="row" style="margin-top:8px"><button id="makeBtn" onclick="makeVoice()">Make a voice</button><span class="muted" id="makeMsg" style="font-size:13px"></span></div>
   <div class="row" id="keepRow" style="display:none;margin-top:8px"><button class="plain" onclick="playNew()">▶ Play again</button><input id="vname" placeholder="Name, e.g. Clara"><button onclick="keepVoice()">Keep this voice</button></div>
@@ -167,7 +166,6 @@ function render(s){
   $('voiceCard').style.display = ready && s.voices.length ? 'flex' : 'none';
   $('eng-breeze').classList.toggle('on', s.engine==='breeze'); $('eng-voxtral').classList.toggle('on', s.engine==='voxtral');
   $('designCard').style.display = ready && s.engine==='breeze' ? '' : 'none';
-  if (s.ideas && !$('ideas').childElementCount) $('ideas').innerHTML = s.ideas.map((t,i)=>'<span class="idea" title="'+esc(t)+'" onclick="$(\'desc\').value=this.title">'+(i+1)+'. '+['Warm British woman','Deep American man','Gentle young woman','Dramatic older man'][i]+'</span>').join('');
   drop.classList.toggle('off', !ready || !s.voices.length);
   const sel = $('voice');
   if (sel.dataset.v !== s.voices.join()){ sel.dataset.v = s.voices.join();
