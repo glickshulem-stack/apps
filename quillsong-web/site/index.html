@@ -112,6 +112,17 @@ input,textarea{font:inherit}
 .coverpg{break-after:column;-webkit-column-break-after:always;height:calc(100% - 4px);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:14px}
 .coverpg img{max-width:72%;max-height:72%;border-radius:6px;box-shadow:0 10px 30px #0007}
 .coverpg b{font:600 1.1em Literata,serif}.coverpg small{opacity:.7;font:400 .8em Inter,sans-serif}
+.page{display:flex;align-items:center;justify-content:center}
+#book{margin:0 auto}
+#meas{position:absolute;left:-9999px;top:0;visibility:hidden;pointer-events:none}
+.pg{background:var(--paper);overflow:hidden}
+.pg .txt{position:absolute;inset:0;padding:18px 22px 30px;will-change:auto}
+.pg.--left .txt{box-shadow:inset -16px 0 22px -16px rgba(0,0,0,.28)}
+.pg.--right .txt{box-shadow:inset 16px 0 22px -16px rgba(0,0,0,.28)}
+#reader[data-look=paper] .pg.--left .txt{box-shadow:inset 0 0 30px #d9c8a3,inset -18px 0 24px -16px rgba(80,60,20,.35)}
+#reader[data-look=paper] .pg.--right .txt{box-shadow:inset 0 0 30px #d9c8a3,inset 18px 0 24px -16px rgba(80,60,20,.35)}
+.coverpg{height:100%;overflow:hidden}.pg .coverpg img{max-height:58%;min-height:0}
+.draftnote{margin:0 0 1em;padding:8px 12px;border-radius:10px;border:1px dashed currentColor;opacity:.8;font:600 13px/1.4 Inter,sans-serif;text-align:center}
 .pgno{z-index:5;position:absolute;left:0;right:0;bottom:8px;text-align:center;font:600 12px Inter,sans-serif;color:var(--muted);pointer-events:none}
 #reader[data-look=paper] .pgno{color:#8a7650}
 .txt h3{font:600 1.15em Literata,serif;margin:.4em 0 1em;text-align:center}
@@ -141,6 +152,12 @@ input,textarea{font:inherit}
 .rec{font-weight:600;font-size:11px;color:var(--gold2)}
 .rec::before{content:'';display:inline-block;width:7px;height:7px;border-radius:50%;background:#e2564a;margin-right:5px;vertical-align:1px;animation:recb 1.6s infinite}
 @keyframes recb{50%{opacity:.25}}
+.cv .partno{position:absolute;left:0;right:0;top:0;padding:3px 2px;background:#0f1626d9;color:var(--gold3);font:600 10px Inter,sans-serif;text-align:center}
+.stack{position:relative}
+.stack::before,.stack::after{content:'';position:absolute;inset:0;border-radius:6px;background:#3a2a1a;border:1px solid #d4a64a55;transform:translate(6px,-5px);z-index:-1}
+.stack::after{transform:translate(12px,-10px);opacity:.6;z-index:-2}
+.shelf>div{position:relative;z-index:0}
+.sercount{position:absolute;right:4px;bottom:4px;background:#0f1626e6;color:var(--gold3);font:600 10px Inter,sans-serif;border-radius:999px;padding:3px 7px;z-index:2}
 .cv .ribbon{position:absolute;left:0;right:0;bottom:0;padding:4px 2px;background:#0f1626e6;color:var(--gold3);font:600 10px Inter,sans-serif;text-align:center}
 .cv .ribbon::before{content:'';display:inline-block;width:6px;height:6px;border-radius:50%;background:#e2564a;margin-right:4px;vertical-align:1px;animation:recb 1.6s infinite}
 .pendpg{margin:30px auto;max-width:300px;text-align:center;border:1px solid var(--line);border-radius:14px;padding:26px 18px;display:flex;flex-direction:column;gap:10px;align-items:center;break-inside:avoid}
@@ -160,6 +177,7 @@ input,textarea{font:inherit}
 .vplay svg{width:18px;height:18px}
 .fld select,.fld textarea{width:100%;background:var(--inp);border:1px solid var(--line);border-radius:12px;padding:13px;font-size:16px;color:var(--text);outline:none}
 .fld textarea{resize:none;height:80px}
+.navrow{width:100%;color:var(--text);font-size:15px;padding:12px 2px}.navrow:last-child{border-bottom:0}.navrow .go{color:var(--muted);font-size:20px}
 .req{padding:10px 4px;border-bottom:1px solid var(--line);font-size:14px}.req:last-child{border-bottom:0}
 .req small{color:var(--muted)}.req .stt{float:right;font-weight:600;font-size:12px;color:var(--gold2)}
 
@@ -175,8 +193,8 @@ input,textarea{font:inherit}
 #reader[data-look=navy] .pl{background:var(--card);border-top:1px solid var(--line)}
 
 #reader[data-look=paper]{background:var(--bg);--paper:#f6efe0;--paper2:#e6dcc4;--paper3:#fffaf0}
-#reader[data-look=paper] .page{background:#f6efe0;margin:0 12px;border-radius:14px}
-#reader[data-look=paper] .lay{box-shadow:inset 0 0 30px #d9c8a3}
+#reader[data-look=paper] .page{background:transparent}
+#reader[data-look=paper] .pg .txt{box-shadow:inset 0 0 30px #d9c8a3}
 #reader[data-look=paper] .txt{color:#2b2418}
 #reader[data-look=paper] .s.cur{background:#efd9a6}
 
@@ -185,6 +203,19 @@ input,textarea{font:inherit}
 #reader[data-look=night] .s.cur{color:#fff8e6;text-shadow:0 0 14px #d4a64a66}
 #reader[data-look=night] .pl{margin:0 12px calc(10px + var(--safe-b));padding:12px 16px 14px;background:#141a28;border:1px solid #d4a64a55;border-radius:22px}
 #reader[data-look=night] .pp{background:transparent;border:2px solid var(--gold2);color:var(--gold2);width:58px;height:58px}
+/* phone sideways: slim top bar and a one-row player so the open book gets the room */
+@media (orientation:landscape) and (max-height:540px){
+  #reader .hd{padding:calc(4px + var(--safe-t)) 18px 2px}
+  #reader .top h1{font-size:14px}
+  .pl{padding:2px 20px calc(4px + var(--safe-b))}
+  .pl .in{max-width:none;display:flex;align-items:center;gap:14px}
+  .pl .vchip{margin:0;flex:none}
+  .pl .bar{flex:1}
+  .pl .tm{display:none}
+  .pl .btns{margin:0;gap:6px;flex:none}
+  .pl .sb{width:44px;font-size:0;gap:0}
+  .pl .pp,#reader[data-look=night] .pp{width:46px;height:46px}
+}
 </style>
 </head>
 <body>
@@ -238,6 +269,8 @@ input,textarea{font:inherit}
     </div></div>
     <div class="sec" style="padding-left:4px">Library</div>
     <div class="card"><div class="seg" id="segLib"><button data-v="list">☰ List</button><button data-v="shelves">▥ Wood shelves</button></div></div>
+    <div class="sec" style="padding-left:4px">More</div>
+    <div class="card"><button class="saved navrow" id="goVoices">🎙 <span style="flex:1;text-align:left;white-space:normal;overflow:visible">Voices</span><span class="go">›</span></button><button class="saved navrow" id="goReq">💬 <span style="flex:1;text-align:left;white-space:normal;overflow:visible">Message or request a book</span><span class="go">›</span></button></div>
     <div class="sec" style="padding-left:4px">Saved on this phone</div>
     <div class="card" id="savedList"></div>
     <div class="sec" style="padding-left:4px">Account</div>
@@ -246,27 +279,34 @@ input,textarea{font:inherit}
   </div></div>
 </section>
 
+<!-- series: one file that holds several books -->
+<section id="series" class="screen">
+  <div class="hd wrap"><button class="ic" id="serBack" aria-label="Back">‹</button><h2 id="serTitle" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></h2></div>
+  <div class="scroll"><div class="wrap" id="serBody"></div></div>
+</section>
+
 <!-- voices -->
 <section id="voices" class="screen">
   <div class="hd wrap"><button class="ic" data-back aria-label="Back">‹</button><h2>Voices</h2></div>
   <div class="scroll"><div class="wrap st"><p class="sub" style="text-align:left;margin:4px 4px 14px">Tap ▶ to hear each voice. You can ask for a book in the voice you like.</p><div class="card" id="voiceList"></div>
-  <button class="gbtn" style="margin-top:18px" id="vReq">＋ Request a book</button></div></div>
+  <button class="gbtn" style="margin-top:18px" id="vReq">💬 Message or request a book</button></div></div>
 </section>
 
 <!-- request a book -->
 <section id="request" class="screen">
-  <div class="hd wrap"><button class="ic" data-back aria-label="Back">‹</button><h2>Request a book</h2></div>
+  <div class="hd wrap"><button class="ic" data-back aria-label="Back">‹</button><h2>Message or request</h2></div>
   <div class="scroll"><div class="wrap st">
-    <div class="fld" style="margin-top:8px"><label for="qBook">Book</label><select id="qBook"></select></div>
-    <div class="fld" id="qTitleBox"><label for="qTitle">Book title (and author)</label><input id="qTitle" maxlength="200" placeholder="e.g. Little Women, Louisa May Alcott"></div>
-    <div class="fld" id="qFileBox"><label>Your own book file (optional)</label>
+    <div class="seg" id="qMode" style="margin-top:8px"><button data-v="msg">💬 Message</button><button data-v="req" class="on">📚 Request a book</button></div>
+    <div class="fld qreq" style="margin-top:12px"><label for="qBook">Book</label><select id="qBook"></select></div>
+    <div class="fld qreq" id="qTitleBox"><label for="qTitle">Book title (and author)</label><input id="qTitle" maxlength="200" placeholder="e.g. Little Women, Louisa May Alcott"></div>
+    <div class="fld qreq" id="qFileBox"><label>Your own book file (optional)</label>
       <label class="sbtn" style="display:block;text-align:center;cursor:pointer" for="qFile" id="qFileLbl">📎 Attach EPUB, PDF or Word</label>
       <input type="file" id="qFile" accept=".epub,.pdf,.docx,.doc,.txt,application/epub+zip,application/pdf" class="hidden"></div>
-    <div class="fld"><label for="qVoice">Voice</label><select id="qVoice"></select></div>
-    <div class="fld"><label for="qNote">Note (optional)</label><textarea id="qNote" maxlength="500"></textarea></div>
+    <div class="fld qreq"><label for="qVoice">Voice</label><select id="qVoice"></select></div>
+    <div class="fld" style="margin-top:12px"><label for="qNote" id="qNoteLbl">Note (optional)</label><textarea id="qNote" maxlength="500"></textarea></div>
     <button class="gbtn" id="qSend">Send request</button>
     <div class="err" id="qErr"></div>
-    <div class="sec" style="padding-left:4px">My requests</div>
+    <div class="sec" style="padding-left:4px">Sent</div>
     <div class="card" id="myReqs"></div>
   </div></div>
 </section>
@@ -281,7 +321,7 @@ input,textarea{font:inherit}
     <button class="ic" id="rToc" aria-label="Chapters"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
     <button class="ic" id="rSave" aria-label="Save on this phone"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 20h14"/></svg></button>
   </div>
-  <div class="page" id="page"><div class="lay" id="layU" aria-hidden="true"><div class="txt" id="txtU"></div></div><div class="lay" id="layT"><div class="txt" id="txt"></div></div><div id="fold"></div><div class="pgno" id="pgno"></div></div>
+  <div class="page" id="page"><div id="book"></div><div id="meas" aria-hidden="true"></div></div>
   <div class="pl"><div class="in">
     <button class="vchip hidden" id="rVoice"></button>
     <div class="bar" id="bar"><div class="tr"></div><div class="fi" id="fill"></div><div class="kn" id="knob"></div></div>
@@ -310,8 +350,9 @@ input,textarea{font:inherit}
 <div class="sheet" id="sheetVoice"><h4>Voice</h4><div id="voicePick"></div></div>
 <div class="toast" id="toast"></div>
 
+<script src="/page-flip.browser.js"></script>
 <script type="module">
-const VERSION = '0.7.0';
+const VERSION = '0.8.0';
 const FB_CONFIG = { apiKey:'AIzaSyC9HRHjPw7WebTY-6OaRipAcC5rtNMH8dA', authDomain:'app-vault-962b9.firebaseapp.com', projectId:'app-vault-962b9' };
 const FB_SDK = 'https://www.gstatic.com/firebasejs/10.14.1/';
 const DEV = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && new URLSearchParams(location.search).has('dev');
@@ -342,20 +383,26 @@ const ICON_PAUSE = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 4h4
 
 // ---------- settings ----------
 const prefs = Object.assign({ look: 'paper', lib: 'shelves', size: 19, speed: 1 }, store.get('prefs', {}));
+// speed and text size are kept for each book (a new book starts at 1× and the normal size)
+let openBookId = null;
+const bookPref = k => { const bp = openBookId && store.get('bookPrefs', {})[openBookId]; return bp && bp[k] != null ? bp[k] : prefs[k]; };
 function applyPrefs() {
   $('reader').dataset.look = prefs.look;
-  document.documentElement.style.setProperty('--fs', prefs.size + 'px');
-  $('audio').playbackRate = prefs.speed;
-  for (const [seg, val] of [['segLook', prefs.look], ['segLib', prefs.lib], ['segSize', String(prefs.size)], ['segSpeed', String(prefs.speed)]])
+  document.documentElement.style.setProperty('--fs', bookPref('size') + 'px');
+  $('audio').playbackRate = bookPref('speed');
+  for (const [seg, val] of [['segLook', prefs.look], ['segLib', prefs.lib], ['segSize', String(bookPref('size'))], ['segSpeed', String(bookPref('speed'))]])
     $(seg).querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === val));
-  $('rSpd').textContent = prefs.speed + '×';
+  $('rSpd').textContent = bookPref('speed') + '×';
   const m = document.querySelector('meta[name=theme-color]');
   m.content = prefs.look === 'night' ? '#07090f' : '#0f1626';
 }
 function segHandler(seg, key, num) {
   $(seg).addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
-    prefs[key] = num ? +b.dataset.v : b.dataset.v; store.set('prefs', prefs); applyPrefs();
+    const val = num ? +b.dataset.v : b.dataset.v;
+    if ((key === 'size' || key === 'speed') && openBookId) { const all = store.get('bookPrefs', {}); all[openBookId] = { ...(all[openBookId] || {}), [key]: val }; store.set('bookPrefs', all); }
+    else { prefs[key] = val; store.set('prefs', prefs); }
+    applyPrefs();
     if (key === 'lib') renderLib();
     if (key === 'speed') setTimeout(() => sheet(null), 250);
     if ((key === 'size' || key === 'look') && cur.book) requestAnimationFrame(keepPlace);
@@ -474,7 +521,7 @@ function coverHTML(b, w, h, fs) {
   const hue = [...b.id].reduce((a, c) => a + c.charCodeAt(0), 0);
   const cols = ['#5a1f2b', '#1d3557', '#6b3e1e', '#3b2350', '#2a4a5e', '#2b1a1a', '#4a3a1a', '#1f3a4a'];
   const img = b.cover ? `<img src="${fileUrl(b.id, b.cover)}" alt="" onerror="this.remove()">` : '';
-  const rib = b.recording ? '<div class="ribbon">Recording</div>' : '';
+  const rib = (b.recording ? '<div class="ribbon">Recording</div>' : '') + (b.series && b.series.number && coverHTML.parts ? `<div class="partno">Book ${b.series.number}</div>` : '');
   return `<div class="cv" style="${st};background:linear-gradient(160deg,${cols[hue % cols.length]},#0b0f1a)">${img ? '' : `<div class="cvb"><b style="font-size:${fs || 13}px">${esc(b.title)}</b><i>${esc(b.author)}</i></div>`}${img}${rib}</div>`;
 }
 const progress = () => store.get('progress', {});
@@ -494,27 +541,66 @@ function renderLib() {
     html += `<div class="sec">Continue</div><button class="cont" data-open="${esc(lb.id)}">${coverHTML(lb, 56, 84, 9)}<div class="in"><h3>${esc(lb.title)}</h3><p>Chapter ${p.ch + 1} of ${lb.chapters.length} · ${fmtLong(lb.duration - before - (p.t || 0))} left</p><div class="pb"><i style="width:${pct(lb)}%"></i></div></div><div class="playc">${ICON_PLAY}</div></button>`;
   }
   const saved = store.get('saved', {});
+  // books from one file with several books show as one series on the shelf
+  const items = [], seen = {};
+  for (const b of books) {
+    if (b.series && b.series.id) {
+      if (!seen[b.series.id]) { seen[b.series.id] = { series: b.series, parts: [] }; items.push(seen[b.series.id]); }
+      seen[b.series.id].parts.push(b);
+    } else items.push(b);
+  }
+  items.forEach(it => it.parts && it.parts.sort((a, b) => (a.series.number || 0) - (b.series.number || 0)));
+  const serCover = (g, w, h, fs) => { const first = g.parts[0]; return coverHTML({ ...first, title: g.series.title, recording: g.parts.some(x => x.recording) }, w, h, fs); };
   if (!books.length) {} else if (prefs.lib === 'list') {
-    html += `<div class="sec">All books</div>` + books.map(b => `<button class="row" data-open="${esc(b.id)}">${coverHTML(b, 54, 80, 8)}<div class="in"><h3>${esc(b.title)}</h3><p>${esc(b.author)}${b.author ? ' · ' : ''}${b.recording ? `<span class="rec">Recording</span> · ${readyCount(b)} of ${b.chapters.length} chapters ready · done ${soon(b.eta)}` : fmtLong(b.duration)}</p><div class="pb"><i style="width:${pct(b)}%"></i></div></div>${saved[b.id] ? '<span class="tag">✓ Saved</span>' : ''}</button>`).join('');
+    html += `<div class="sec">All books</div>` + items.map(b => b.parts
+      ? `<button class="row" data-series="${esc(b.series.id)}"><div class="stack">${serCover(b, 54, 80, 8)}</div><div class="in"><h3>${esc(b.series.title)}</h3><p>${b.parts.length} books in one · tap to choose</p></div><span class="tag">${b.parts.length} books ›</span></button>`
+      : `<button class="row" data-open="${esc(b.id)}">${coverHTML(b, 54, 80, 8)}<div class="in"><h3>${esc(b.title)}</h3><p>${esc(b.author)}${b.author ? ' · ' : ''}${b.recording ? `<span class="rec">Recording</span> · ${readyCount(b)} of ${b.chapters.length} chapters ready · done ${soon(b.eta)}` : fmtLong(b.duration)}</p><div class="pb"><i style="width:${pct(b)}%"></i></div></div>${saved[b.id] ? '<span class="tag">✓ Saved</span>' : ''}</button>`).join('');
   } else {
     html += `<div class="sec">My shelf</div>`;
-    for (let i = 0; i < books.length; i += 3)
-      html += `<div class="shelf">` + books.slice(i, i + 3).map(b => `<div data-open="${esc(b.id)}" style="width:30%" title="${esc(b.title)}">${coverHTML(b, 0, 0).replace('class="cv" style="', 'class="cv" style="width:100%;aspect-ratio:2/3;')}</div>`).join('') + `</div><div class="plank"></div>`;
+    const fill = h => h.replace('class="cv" style="', 'class="cv" style="width:100%;aspect-ratio:2/3;');
+    for (let i = 0; i < items.length; i += 3)
+      html += `<div class="shelf">` + items.slice(i, i + 3).map(b => b.parts
+        ? `<div data-series="${esc(b.series.id)}" style="width:30%" title="${esc(b.series.title)}"><div class="stack">${fill(serCover(b, 0, 0))}</div><span class="sercount">${b.parts.length} books</span></div>`
+        : `<div data-open="${esc(b.id)}" style="width:30%" title="${esc(b.title)}">${fill(coverHTML(b, 0, 0))}</div>`).join('') + `</div><div class="plank"></div>`;
   }
-  html += `<div class="sec">More</div><div class="acts"><button class="act" id="goVoices">🎙 Voices</button><button class="act" id="goReq">＋ Request a book</button></div>`;
   el.innerHTML = html;
 }
 $('libBody').addEventListener('click', e => {
-  if (e.target.closest('#goVoices')) return openVoices();
-  if (e.target.closest('#goReq')) return openRequest();
+  const g = e.target.closest('[data-series]'); if (g) return openSeries(g.dataset.series);
   const b = e.target.closest('[data-open]'); if (b) openBook(b.dataset.open);
 });
 $('reload').onclick = async () => {   // fresh page + fresh book list (saved books stay)
   toast('Reloading…');
   try { const r = await navigator.serviceWorker?.getRegistration(); await r?.update(); } catch {}
-  try { await caches.delete('qs-shell-v1'); } catch {}
+  try { await caches.delete('qs-shell-v2'); } catch {}
   location.reload();
 };
+// "Omnibus - Book One: Rebellion" -> "Book One: Rebellion"; adds "Book N" when the part's name doesn't say it
+function partName(b) {
+  let t = b.title || '';
+  if (t.startsWith(b.series.title)) t = t.slice(b.series.title.length).replace(/^\s*[-:–]\s*/, '');
+  if (!t) t = b.title;
+  return /^(book|part|volume)\b/i.test(t) || !b.series.number ? t : `Book ${b.series.number}: ${t}`;
+}
+// series screen: the books inside one file, in order
+function openSeries(id) {
+  const parts = books.filter(b => b.series && b.series.id === id).sort((a, b) => (a.series.number || 0) - (b.series.number || 0));
+  if (!parts.length) return;
+  $('serTitle').textContent = parts[0].series.title;
+  coverHTML.parts = true;
+  const fill = h => h.replace('class="cv" style="', 'class="cv" style="width:100%;aspect-ratio:2/3;');
+  let html = `<div class="sec">${parts.length} books</div>`;
+  for (let i = 0; i < parts.length; i += 3)
+    html += `<div class="shelf">` + parts.slice(i, i + 3).map(b => `<div data-open="${esc(b.id)}" style="width:30%" title="${esc(b.title)}">${fill(coverHTML(b, 0, 0))}</div>`).join('') + `</div><div class="plank"></div>`;
+  html += parts.map(b => `<button class="row" data-open="${esc(b.id)}">${coverHTML(b, 46, 68, 7)}<div class="in"><h3>${esc(partName(b))}</h3><p>${b.recording ? `<span class="rec">Recording</span> · ${readyCount(b)} of ${b.chapters.length} chapters ready` : fmtLong(b.duration)}</p><div class="pb"><i style="width:${pct(b)}%"></i></div></div></button>`).join('');
+  coverHTML.parts = false;
+  $('serBody').innerHTML = html;
+  show('series');
+}
+$('serBody').addEventListener('click', e => { const b = e.target.closest('[data-open]'); if (b) openBook(b.dataset.open); });
+$('serBack').onclick = () => { show('lib'); renderLib(); };
+$('goVoices').onclick = () => openVoices();
+$('goReq').onclick = () => openRequest();
 $('openSet').onclick = () => { renderSaved(); $('whoAmI').textContent = admin ? 'Owner' : (store.get('name', '') || 'Reader'); show('set'); };
 $('setBack').onclick = () => { show('lib'); renderLib(); };
 
@@ -544,13 +630,27 @@ $('voiceList').addEventListener('click', e => {
 });
 vAudio.addEventListener('ended', () => $('voiceList').querySelectorAll('.vplay').forEach(x => x.innerHTML = ICON_PLAY));
 $('vReq').onclick = () => { vAudio.pause(); openRequest(); };
-document.querySelectorAll('[data-back]').forEach(b => b.onclick = () => { vAudio.pause(); openLibrary(); });
+document.querySelectorAll('[data-back]').forEach(b => b.onclick = () => { vAudio.pause(); renderSaved(); show('set'); });
+const MSG_TITLE = '💬 Message';
+let qMode = 'req';
+function setQMode(m) {
+  qMode = m;
+  $('qMode').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === m));
+  document.querySelectorAll('#request .qreq').forEach(e => e.classList.toggle('hidden', m === 'msg'));
+  if (m === 'req') { const lib = !!$('qBook').value; $('qTitleBox').classList.toggle('hidden', lib); $('qFileBox').classList.toggle('hidden', lib); }
+  $('qNoteLbl').textContent = m === 'msg' ? 'Your message' : 'Note (optional)';
+  $('qNote').placeholder = m === 'msg' ? 'Write anything: a question, a problem, a thank-you…' : '';
+  $('qSend').textContent = m === 'msg' ? 'Send message' : 'Send request';
+  $('qErr').textContent = '';
+}
+$('qMode').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setQMode(b.dataset.v); });
 async function openRequest() {
   show('request');
   $('qBook').innerHTML = `<option value="">A new book (type the title)</option>` + books.map(b => `<option value="${esc(b.id)}">${esc(b.title)} (in another voice)</option>`).join('');
   $('qTitleBox').classList.remove('hidden');
   await loadVoices();
   $('qVoice').innerHTML = `<option value="">Any voice</option>` + voices.map(v => `<option>${esc(v.name)}</option>`).join('');
+  setQMode(qMode);
   renderMyReqs();
 }
 $('qBook').onchange = () => { const lib = !!$('qBook').value; $('qTitleBox').classList.toggle('hidden', lib); $('qFileBox').classList.toggle('hidden', lib); };
@@ -560,15 +660,17 @@ $('qFile').onchange = () => {
   if (f && !$('qTitle').value.trim()) $('qTitle').value = f.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ');
 };
 $('qSend').onclick = async () => {
-  const bookId = $('qBook').value, b = books.find(x => x.id === bookId);
-  const title = b ? b.title : $('qTitle').value.trim();
+  const msg = qMode === 'msg';
+  const bookId = msg ? '' : $('qBook').value, b = books.find(x => x.id === bookId);
+  const title = msg ? MSG_TITLE : b ? b.title : $('qTitle').value.trim();
+  if (msg && !$('qNote').value.trim()) { $('qErr').textContent = 'Please write your message.'; return; }
   if (!title) { $('qErr').textContent = 'Please type the book title.'; return; }
   if (DEV || !user || !fb) { $('qErr').textContent = 'Please sign in first.'; return; }
-  const file = bookId ? null : $('qFile').files[0];
+  const file = bookId || msg ? null : $('qFile').files[0];
   if (file && file.size > 95 * 1048576) { $('qErr').textContent = 'That file is too big (95 MB at most).'; return; }
   $('qSend').disabled = true; $('qErr').textContent = '';
   try {
-    const doc = { uid: user.uid, name: store.get('name', '') || (admin ? 'Owner' : 'Reader'), title, bookId: bookId || '', voice: $('qVoice').value, note: $('qNote').value.trim(), status: 'new', created: fb.f.serverTimestamp() };
+    const doc = { uid: user.uid, name: store.get('name', '') || (admin ? 'Owner' : 'Reader'), title, bookId: bookId || '', voice: msg ? '' : $('qVoice').value, note: $('qNote').value.trim(), status: 'new', created: fb.f.serverTimestamp() };
     if (file) {
       $('qSend').textContent = 'Sending the file…';
       let r = await fetch('/api/inbox/' + encodeURIComponent(file.name) + '?k=' + encodeURIComponent(key || ''), { method: 'PUT', body: file });
@@ -579,10 +681,10 @@ $('qSend').onclick = async () => {
     }
     await fb.f.addDoc(fb.f.collection(db, 'bookRequests'), doc);
     $('qTitle').value = ''; $('qNote').value = ''; $('qFile').value = ''; $('qFileLbl').textContent = '📎 Attach EPUB, PDF or Word';
-    toast('Request sent. Thank you!');
+    toast(msg ? 'Message sent. Thank you!' : 'Request sent. Thank you!');
     renderMyReqs();
   } catch (e) { $('qErr').textContent = 'Could not send. Check the internet and try again.'; console.error(e); }
-  $('qSend').disabled = false; $('qSend').textContent = 'Send request';
+  $('qSend').disabled = false; $('qSend').textContent = msg ? 'Send message' : 'Send request';
 };
 async function renderMyReqs() {
   const el = $('myReqs');
@@ -592,7 +694,9 @@ async function renderMyReqs() {
     const snap = await fb.f.getDocs(q);
     const rows = snap.docs.map(d => d.data()).sort((a, b) => (b.created?.seconds || 0) - (a.created?.seconds || 0));
     const word = { new: 'Waiting', done: 'Done ✓', declined: 'Not this time' };
-    el.innerHTML = rows.length ? rows.map(r => `<div class="req"><span class="stt">${word[r.status] || esc(r.status)}</span>${esc(r.title)}<br><small>${r.voice ? 'Voice: ' + esc(r.voice) : 'Any voice'}${r.fileName ? ' · 📎 ' + esc(r.fileName) : ''}</small></div>`).join('') : '<div class="req"><small>None yet.</small></div>';
+    el.innerHTML = rows.length ? rows.map(r => r.title === MSG_TITLE
+      ? `<div class="req"><span class="stt">${r.status === 'new' ? 'Sent' : 'Read ✓'}</span>💬 Message<br><small>${esc(r.note)}</small></div>`
+      : `<div class="req"><span class="stt">${word[r.status] || esc(r.status)}</span>${esc(r.title)}<br><small>${r.voice ? 'Voice: ' + esc(r.voice) : 'Any voice'}${r.fileName ? ' · 📎 ' + esc(r.fileName) : ''}</small></div>`).join('') : '<div class="req"><small>None yet.</small></div>';
   } catch { el.innerHTML = '<div class="req"><small>Could not load.</small></div>'; }
 }
 
@@ -669,7 +773,7 @@ function setSaveIcon() {
 }
 async function openBook(id) {
   const b = books.find(x => x.id === id); if (!b) return;
-  cur.book = b; store.set('last', id);
+  cur.book = b; store.set('last', id); openBookId = id; applyPrefs();
   const pv = (progress()[id] || {}).v;
   cur.voices = voicesOf(b); cur.vi = Math.max(0, cur.voices.findIndex(v => v.name === pv));
   setVoiceChip();
@@ -679,44 +783,60 @@ async function openBook(id) {
   const p = progress()[id] || { ch: 0, t: 0 };
   await loadChapter(Math.min(p.ch, cv().chapters.length - 1), p.t || 0, false);
 }
-async function loadChapter(ch, t, play) {
+// pages are measured with the real book font, so wait for it (at most 2 s)
+let fontsOk = null;
+const fontsReady = () => fontsOk ||= Promise.race([Promise.all(['400 19px Literata', '600 19px Literata'].map(f => document.fonts.load(f))).catch(() => {}), new Promise(r => setTimeout(r, 2000))]);
+function chapterHTML(b, ch, c, data, note) {
+  cur.sents = [];
+  let html = ch === 0 && b.cover ? `<div class="coverpg"><img src="${fileUrl(b.id, b.cover)}" alt=""><b>${esc(b.title)}</b><small>${esc(b.author || '')}</small></div>` : '';
+  html += c.title ? `<h3>${esc(c.title)}</h3>` : '';
+  html += note || '';
+  for (const para of data.paras || []) {
+    html += '<p>' + para.map(s => { cur.sents.push(s); return `<span class="s" data-i="${cur.sents.length - 1}">${esc(s.t)}</span>`; }).join(' ') + '</p>';
+  }
+  return html;
+}
+// atEnd: open on the last page (going back a chapter); fromIdx: start the audio at this sentence
+async function loadChapter(ch, t, play, atEnd, fromIdx) {
   const b = cur.book, v = cv(), c = v.chapters[ch];
   cur.ch = ch; cur.idx = -1;
   $('rChap').textContent = `Chapter ${ch + 1} of ${v.chapters.length}`;
   clearTimeout(cur.waitT); cur.waiting = false;
-  if (c.pending) return showPending(ch, play);
-  $('txt').innerHTML = '<div class="loading">Loading…</div>';
+  if (c.pending) return showPending(ch, play, atEnd);
+  renderPages('<div class="loading">Loading…</div>');
   try { cur.data = await getJSON(fileUrl(b.id, v.path + c.text)); }
-  catch { $('txt').innerHTML = '<div class="loading">Could not open this chapter. Check the internet.</div>'; return; }
-  cur.sents = [];
-  let html = ch === 0 && b.cover ? `<div class="coverpg"><img src="${fileUrl(b.id, b.cover)}" alt=""><b>${esc(b.title)}</b><small>${esc(b.author || '')}</small></div>` : '';
-  html += c.title ? `<h3>${esc(c.title)}</h3>` : '';
-  for (const para of cur.data.paras || []) {
-    html += '<p>' + para.map(s => { cur.sents.push(s); return `<span class="s" data-i="${cur.sents.length - 1}">${esc(s.t)}</span>`; }).join(' ') + '</p>';
-  }
-  $('txt').innerHTML = html;
-  cur.els = [...$('txt').querySelectorAll('.s')];
-  layout(); goPage(0, false);
-  const im = $('txt').querySelector('.coverpg img'); if (im) im.onload = im.onerror = () => layout();
+  catch { renderPages('<div class="loading">Could not open this chapter. Check the internet.</div>'); return; }
+  await fontsReady();
+  renderPages(chapterHTML(b, ch, c, cur.data, ''), atEnd ? 1e9 : 0);
+  if (fromIdx != null && cur.sents[fromIdx]) t = cur.sents[fromIdx].s;
+  if (atEnd) userScrollAt = Date.now();
   audio.src = fileUrl(b.id, v.path + c.audio);
-  audio.playbackRate = prefs.speed;
-  const go = () => { audio.currentTime = t || 0; audio.playbackRate = prefs.speed; tick(true); };
+  audio.playbackRate = bookPref('speed');
+  const go = () => { audio.currentTime = t || 0; audio.playbackRate = bookPref('speed'); tick(!atEnd); };
   if (audio.readyState >= 1) go(); else audio.addEventListener('loadedmetadata', go, { once: true });
   setMedia();
   if (play) audio.play().catch(() => {});
   updatePlay();
 }
-// a chapter the Recorder hasn't finished yet: say when it'll be ready, check every 45 s, start by itself
-function showPending(ch, play) {
+// a chapter the Recorder hasn't finished yet: show its text if we have it, say when the audio is ready,
+// check every 45 s, and start by itself if the listener got here by listening
+const pendNote = (c, play) => `🎙 Being recorded · audio ready ${soon(c.ready)}${play ? ' · it starts by itself' : ''}`;
+async function showPending(ch, play, atEnd) {
   const b = cur.book, v = cv(), c = v.chapters[ch];
   cur.waiting = true; cur.waitPlay = !!play; cur.data = null; cur.sents = []; cur.els = [];
   audio.pause(); audio.removeAttribute('src'); audio.load();
-  let html = ch === 0 && b.cover ? `<div class="coverpg"><img src="${fileUrl(b.id, b.cover)}" alt=""><b>${esc(b.title)}</b><small>${esc(b.author || '')}</small></div>` : '';
-  html += c.title ? `<h3>${esc(c.title)}</h3>` : '';
-  html += `<div class="pendpg"><div class="mic">🎙</div><b>This chapter is being recorded</b><div class="eta">Ready ${soon(c.ready)}</div><small>${readyCount(v)} of ${v.chapters.length} chapters are ready. ${play ? 'It will start by itself when it\'s ready.' : 'Press play when it\'s ready.'}</small></div>`;
-  $('txt').innerHTML = html;
-  layout(); goPage(ch === 0 && b.cover ? 1 : 0, false);
-  const im = $('txt').querySelector('.coverpg img'); if (im) im.onload = im.onerror = () => layout();
+  let html = '';
+  if (c.draft) {
+    try { const d = await getJSON(fileUrl(b.id, v.path + c.draft)); html = chapterHTML(b, ch, c, d, `<div class="draftnote">${pendNote(c, play)}</div>`); } catch {}
+  }
+  if (!html) {
+    html = ch === 0 && b.cover ? `<div class="coverpg"><img src="${fileUrl(b.id, b.cover)}" alt=""><b>${esc(b.title)}</b><small>${esc(b.author || '')}</small></div>` : '';
+    html += c.title ? `<h3>${esc(c.title)}</h3>` : '';
+    html += `<div class="pendpg"><div class="mic">🎙</div><b>This chapter is being recorded</b><div class="eta">Ready ${soon(c.ready)}</div><small>${readyCount(v)} of ${v.chapters.length} chapters are ready. ${play ? 'It will start by itself when it\'s ready.' : 'Press play when it\'s ready.'}</small></div>`;
+  }
+  await fontsReady();
+  if (cur.ch !== ch || !cur.waiting) return;
+  renderPages(html, atEnd ? 1e9 : (ch === 0 && b.cover ? 1 : 0));
   setMedia(); updatePlay();
   cur.waitT = setTimeout(checkPending, 45000);
 }
@@ -729,8 +849,15 @@ async function checkPending() {
       const name = cv().name; cur.book = nb; cur.voices = voicesOf(nb);
       cur.vi = Math.max(0, cur.voices.findIndex(v => v.name === name)); setVoiceChip();
       const c = cv().chapters[cur.ch];
-      if (c && !c.pending) { const p = cur.waitPlay; await loadChapter(cur.ch, 0, p); if (p) toast('Ready: ' + (c.title || 'Chapter ' + (cur.ch + 1))); return; }
-      if (cur.waiting) return showPending(cur.ch, cur.waitPlay);
+      if (c && !c.pending) {   // ready: start where they are reading (or at the top if they were listening)
+        const p = cur.waitPlay, first = $('book').querySelector(`.pg[data-n="${pager.page}"] .s`);
+        await loadChapter(cur.ch, 0, p, false, p || !first ? null : +first.dataset.i);
+        toast('Audio ready: ' + (c.title || 'Chapter ' + (cur.ch + 1))); return;
+      }
+      if (cur.waiting && c) {
+        document.querySelectorAll('.draftnote').forEach(e => e.textContent = pendNote(c, cur.waitPlay));
+        document.querySelectorAll('.pendpg .eta').forEach(e => e.textContent = 'Ready ' + soon(c.ready));
+      }
     }
   } catch {}
   if (cur.waiting) cur.waitT = setTimeout(checkPending, 45000);
@@ -742,150 +869,150 @@ function sentAt(t) {
 }
 function highlight(i, force) {
   if (i === cur.idx && !force) return;
-  if (cur.els[cur.idx]) cur.els[cur.idx].classList.remove('cur');
+  (cur.els[cur.idx] || []).forEach(e => e.classList.remove('cur'));
   cur.idx = i;
-  const el = cur.els[i]; if (!el) return;
-  el.classList.add('cur');
-  if (Date.now() - userScrollAt > 6000 || force) {
-    const pg = pageOf(el);
-    if (pg !== pager.page) goPage(pg, !force);
-  }
+  const els = cur.els[i]; if (!els) return;
+  els.forEach(e => e.classList.add('cur'));
+  if (Date.now() - userScrollAt > 6000 || force) goPage(pageOfIdx(i), !force);
 }
-function keepPlace() { layout(); if (cur.idx >= 0) highlight(cur.idx, true); else goPage(0, false); }
 
-// ---------- pages: turn like a real paper page (0.5.0) ----------
-// Two layers: #layT (the real text) and #layU (a copy). During a turn the top layer is cut at the fold line,
-// the folded-over back of the page (#fold) sits left of the fold, and the page underneath shows on the right.
-const pager = { page: 0, pages: 1, w: 0, busy: false };
-function layout() {
-  const pg = $('page'), W = pg.clientWidth, H = pg.clientHeight - 30;
-  pager.w = W;
-  for (const tx of [$('txt'), $('txtU')]) {
-    tx.style.width = W + 'px'; tx.style.height = H + 'px';
-    tx.style.columnWidth = (W - 48) + 'px'; tx.style.columnGap = '48px';
+// ---------- pages: a real paper page curl (StPageFlip, MIT) — 0.8.0 ----------
+// The chapter is cut into page-sized pieces (sentence by sentence, long sentences split by words).
+// Upright phone = one page; sideways = an open book with two pages.
+const pager = { page: 0, pages: 1, land: false, pf: null, html: '' };
+function pageSize() {
+  const pg = $('page'), W = pg.clientWidth, H = pg.clientHeight;
+  const land = W > H * 1.15 && W > 560;
+  const ph = Math.max(120, Math.floor(H - (land ? 6 : 10))), pw = Math.floor(land ? Math.min((W - 32) / 2, ph * 0.95) : W - 20);
+  return { land, pw, ph };
+}
+function paginate(src, pw, ph) {
+  const meas = $('meas'); meas.innerHTML = '';
+  const pages = []; let inn;
+  const newPage = () => {
+    const pg = document.createElement('div'); pg.className = 'pg'; pg.style.cssText = `position:relative;width:${pw}px;height:${ph}px`;
+    inn = document.createElement('div'); inn.className = 'txt'; pg.appendChild(inn); meas.appendChild(pg); pages.push(pg);
+  };
+  // the content must end above the page number (scrollHeight ignores the bottom padding in some browsers)
+  let pb = null;
+  const fits = () => { const last = inn.lastElementChild; if (!last) return true;
+    if (pb === null) pb = parseFloat(getComputedStyle(inn).paddingBottom) || 0;
+    return last.getBoundingClientRect().bottom <= inn.getBoundingClientRect().bottom - pb + 0.5; };
+  newPage();
+  for (const node of [...src.children]) {
+    if (node.classList.contains('coverpg')) { if (inn.childNodes.length) newPage(); inn.appendChild(node); newPage(); continue; }
+    if (node.tagName !== 'P') { inn.appendChild(node); if (!fits() && inn.childNodes.length > 1) { node.remove(); newPage(); inn.appendChild(node); } continue; }
+    let p = document.createElement('p'); inn.appendChild(p);
+    for (const s of [...node.childNodes]) {
+      p.appendChild(s);
+      if (s.nodeType !== 1 || fits()) continue;
+      // flow like a real book: fill this page word by word, carry the rest of the sentence to the next page
+      const words = s.textContent.split(' '); s.textContent = ''; let part = s;
+      for (const w of words) {
+        const before = part.textContent;
+        part.textContent = before ? before + ' ' + w : w;
+        if (fits()) continue;
+        part.textContent = before;
+        if (!before && part === s) {   // not even one word fits here: move the sentence to the next page
+          s.remove(); const had = [...p.childNodes].some(n => n.nodeType === 1); if (!had) p.remove();
+          newPage(); p = document.createElement('p'); if (had) p.className = 'pcont'; inn.appendChild(p); p.appendChild(s); s.textContent = w;
+        } else if (before) {
+          newPage(); p = document.createElement('p'); p.className = 'pcont'; inn.appendChild(p);
+          part = s.cloneNode(); part.textContent = w; p.appendChild(part);
+        }
+      }
+    }
   }
-  const tx = $('txt'), last = tx.lastElementChild;
-  let right = 0;
-  if (last) for (const r of last.getClientRects()) right = Math.max(right, r.right);
-  const left0 = tx.getBoundingClientRect().left + pager.page * W;
-  pager.pages = Math.max(1, Math.ceil((right - left0 - 24) / W));
-  if (pager.page >= pager.pages) pager.page = pager.pages - 1;
-  setPage();
+  if (!inn.childNodes.length && pages.length > 1) pages.pop().remove();
+  pages.forEach((pg, i) => { const no = document.createElement('div'); no.className = 'pgno'; no.textContent = `Page ${i + 1} of ${pages.length}`; pg.appendChild(no); });
+  return pages;
 }
-function pageOf(el) {
-  const r = el.getClientRects()[0]; if (!r) return pager.page;
-  const x = r.left - $('txt').getBoundingClientRect().left;
-  return Math.max(0, Math.min(pager.pages - 1, Math.floor(x / pager.w)));
+// html = the chapter; at = page to open on
+function renderPages(html, at = 0) {
+  pager.html = html;
+  const { land, pw, ph } = pageSize(); pager.land = land;
+  const src = document.createElement('div'); src.innerHTML = html;
+  const pages = paginate(src, pw, ph);
+  pager.pages = pages.length;
+  if (land && pages.length % 2) { const pg = document.createElement('div'); pg.className = 'pg'; pg.appendChild(Object.assign(document.createElement('div'), { className: 'txt' })); pages.push(pg); }
+  if (pager.pf) { try { pager.pf.destroy(); } catch {} pager.pf = null; }
+  const old = $('book'); if (old) old.remove();
+  const book = document.createElement('div'); book.id = 'book';
+  book.style.width = (land ? pw * 2 : pw) + 'px'; book.style.height = ph + 'px';
+  $('page').insertBefore(book, $('meas'));
+  pages.forEach((pg, i) => { pg.style.position = ''; pg.dataset.n = i; book.appendChild(pg); });
+  pager.page = Math.max(0, Math.min(at, pages.length - 1));
+  cur.els = [];
+  book.querySelectorAll('.s').forEach(el => (cur.els[+el.dataset.i] ||= []).push(el));
+  const pf = new St.PageFlip(book, { width: pw, height: ph, size: 'fixed', usePortrait: !land, showCover: false, drawShadow: true,
+    maxShadowOpacity: 0.55, flippingTime: 700, mobileScrollSupport: false, swipeDistance: 25, showPageCorners: true,
+    disableFlipByClick: true, startPage: pager.page, autoSize: false });
+  pf.loadFromHTML(book.querySelectorAll('.pg'));
+  pf.on('flip', e => { pager.page = e.data; });
+  pf.on('changeState', e => { if (e.data === 'user_fold' || e.data === 'fold_corner') userScrollAt = Date.now(); });
+  pager.pf = pf;
 }
-const showAt = (tx, n) => tx.style.transform = `translateX(${-n * pager.w}px)`;
-function setPage() {
-  showAt($('txt'), pager.page);
-  $('pgno').textContent = `Page ${pager.page + 1} of ${pager.pages}`;
-}
-// f = where the fold is, 0..W. Top layer shows [0,f], the back of the page covers [2f-W, f], the page below shows [f, W].
-function drawFold(f) {
-  const W = pager.w, top = curl.dir > 0 ? $('layT') : $('layU');
-  top.style.clipPath = `inset(0 ${Math.max(0, W - f)}px 0 0)`;
-  const fold = $('fold'), bw = Math.max(0, W - f);
-  fold.style.display = bw > 1 && f > 0 ? 'block' : 'none';
-  fold.style.left = (f - Math.min(bw, f)) + 'px'; fold.style.width = Math.min(bw, f) + 'px';
-  fold.style.setProperty('--k', Math.min(1, bw / W * 2).toFixed(3));
-}
-const curl = { dir: 0, f: 0 };
-function startCurl(dir) {
-  // copy the text into the second layer; forward: copy shows the NEXT page under the real one;
-  // backward: copy shows the PREVIOUS page lying down on top of the real one.
-  curl.dir = dir;
-  const U = $('txtU');
-  U.innerHTML = $('txt').innerHTML;
-  showAt(U, pager.page + dir);
-  $('layU').style.zIndex = dir > 0 ? 1 : 3; $('layT').style.zIndex = 2;
-  curl.f = dir > 0 ? pager.w : 0;
-  drawFold(curl.f);
-}
-function endCurl() {
-  $('layT').style.clipPath = $('layU').style.clipPath = '';
-  $('fold').style.display = 'none';
-  $('layU').style.zIndex = 1; $('txtU').innerHTML = '';
-  curl.dir = 0;
-}
-function animFold(to, ms) {
-  return new Promise(res => {
-    const from = curl.f, t0 = performance.now();
-    const step = now => {
-      const k = Math.min(1, (now - t0) / ms), e = 1 - Math.pow(1 - k, 3);
-      curl.f = from + (to - from) * e; drawFold(curl.f);
-      if (k < 1) requestAnimationFrame(step); else res();
-    };
-    requestAnimationFrame(step);
-  });
-}
-async function goPage(n, anim = true) {
+const pageOfIdx = i => { const el = (cur.els[i] || [])[0]; const pg = el && el.closest('.pg'); return pg ? +pg.dataset.n : pager.page; };
+const spread = n => pager.land ? n >> 1 : n;
+function goPage(n, anim = true) {
+  const pf = pager.pf; if (!pf) return;
   n = Math.max(0, Math.min(pager.pages - 1, n));
-  if (n === pager.page) return setPage();
-  if (!anim || Math.abs(n - pager.page) > 1 || pager.busy || !pager.w) { pager.page = n; endCurl(); return setPage(); }
-  pager.busy = true;
-  const dir = n > pager.page ? 1 : -1;
-  startCurl(dir);
-  await animFold(dir > 0 ? 0 : pager.w, 650);
-  pager.page = n; setPage(); endCurl();
-  pager.busy = false;
+  if (spread(n) === spread(pager.page)) return;
+  if (pf.getState && pf.getState() !== 'read') return;   // never fight a finger
+  const near = Math.abs(spread(n) - spread(pager.page)) === 1;
+  pager.page = n;
+  if (anim && near) pf.flip(n, 'top'); else pf.turnToPage(n);
+}
+function keepPlace() {
+  if (!cur.book || !pager.html || !$('reader').classList.contains('on')) return;
+  const i = cur.idx, at = i >= 0 ? null : pager.page;
+  // re-cut the pages for the new size, then open on the page with the current sentence
+  renderPages(pager.html, 0);
+  if (i >= 0) { cur.idx = -1; highlight(i, true); } else goPage(at, false);
 }
 async function turn(dir) {
   userScrollAt = Date.now();
-  if (dir > 0 && pager.page >= pager.pages - 1) {
+  const last = spread(pager.pages - 1);
+  if (dir > 0 && spread(pager.page) >= last) {
     if (cur.ch < cv().chapters.length - 1) await loadChapter(cur.ch + 1, 0, !audio.paused);
     return;
   }
-  if (dir < 0 && pager.page <= 0) {
-    if (cur.ch > 0) { const playing = !audio.paused; await loadChapter(cur.ch - 1, 0, false); pager.page = pager.pages - 1; setPage(); userScrollAt = Date.now(); if (playing) audio.play().catch(() => {}); }
+  if (dir < 0 && pager.page <= (pager.land ? 1 : 0)) {
+    if (cur.ch > 0) { const playing = !audio.paused; await loadChapter(cur.ch - 1, 0, false, true); userScrollAt = Date.now(); if (playing) audio.play().catch(() => {}); }
     return;
   }
-  await goPage(pager.page + dir);
+  if (pager.pf) dir > 0 ? pager.pf.flipNext('top') : pager.pf.flipPrev('top');
 }
 (() => {
   const pg = $('page');
-  pg.addEventListener('scroll', () => { pg.scrollLeft = 0; pg.scrollTop = 0; });   // the page never scrolls; it only turns
-  let x0 = null, y0 = 0, dx = 0, swiping = false, left0 = 0;
-  pg.addEventListener('pointerdown', e => { if (pager.busy) return; x0 = e.clientX; y0 = e.clientY; dx = 0; swiping = false; left0 = pg.getBoundingClientRect().left; });
-  pg.addEventListener('pointermove', e => {
+  pg.addEventListener('scroll', () => { pg.scrollLeft = 0; pg.scrollTop = 0; });
+  // taps on a sentence + swipes past the first/last page (StPageFlip handles the curl itself)
+  let x0 = null, y0 = 0, t0 = 0, p0 = 0;
+  pg.addEventListener('pointerdown', e => { x0 = e.clientX; y0 = e.clientY; t0 = Date.now(); p0 = pager.page; });
+  pg.addEventListener('pointerup', e => {
     if (x0 === null) return;
-    dx = e.clientX - x0;
-    if (!swiping && Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(e.clientY - y0)) {
-      const dir = dx < 0 ? 1 : -1;
-      if ((dir > 0 && pager.page >= pager.pages - 1) || (dir < 0 && pager.page <= 0)) { swiping = 'edge'; return; }
-      swiping = true; try { pg.setPointerCapture(e.pointerId); } catch {}
-      startCurl(dir);
+    const dx = e.clientX - x0, dy = e.clientY - y0; x0 = null;
+    if (Math.abs(dx) < 10 && Math.abs(dy) < 10 && Date.now() - t0 < 500) {
+      const s = e.target.closest('.s'); if (!s || cur.waiting || !cur.sents[+s.dataset.i] || cur.sents[+s.dataset.i].s == null) return;
+      seek(cur.sents[+s.dataset.i].s); if (audio.paused) audio.play().catch(() => {});
+      return;
     }
-    if (swiping === true) {   // the fold follows the finger
-      const x = Math.max(0, Math.min(pager.w, e.clientX - left0));
-      curl.f = curl.dir > 0 ? Math.min(pager.w, x + (pager.w - (x0 - left0)) * 0) : x;
-      if (curl.dir > 0) curl.f = Math.max(0, Math.min(pager.w, pager.w + dx * 1.2));
-      else curl.f = Math.max(0, Math.min(pager.w, dx * 1.2));
-      drawFold(curl.f);
+    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) && pager.page === p0) {
+      if (dx < 0 && spread(pager.page) >= spread(pager.pages - 1)) turn(1);
+      else if (dx > 0 && pager.page <= (pager.land ? 1 : 0)) turn(-1);
     }
   });
-  const end = async () => {
-    if (x0 === null) return;
-    x0 = null;
-    if (!swiping) return;
-    turn.blockClick = Date.now();
-    if (swiping === 'edge') { swiping = false; return turn(dx < 0 ? 1 : -1); }
-    swiping = false;
-    const dir = curl.dir, done = dir > 0 ? dx < -50 : dx > 50;
-    pager.busy = true; userScrollAt = Date.now();
-    await animFold(done === (dir > 0) ? 0 : pager.w, done ? 420 : 260);
-    if (done) { pager.page += dir; setPage(); }
-    endCurl(); pager.busy = false;
-  };
-  pg.addEventListener('pointerup', end); pg.addEventListener('pointercancel', end);
+  pg.addEventListener('pointercancel', () => { x0 = null; });
   addEventListener('keydown', e => {
     if (!$('reader').classList.contains('on') || e.target.closest('input,textarea,select')) return;
     if (e.key === 'ArrowRight' || e.key === 'PageDown') turn(1);
     if (e.key === 'ArrowLeft' || e.key === 'PageUp') turn(-1);
     if (e.key === ' ') { e.preventDefault(); $('bPlay').click(); }
   });
-  let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (cur.book) keepPlace(); }, 150); });
+  let rz, lastW = 0, lastH = 0;
+  addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => {
+    const W = pg.clientWidth, H = pg.clientHeight; if (Math.abs(W - lastW) < 2 && Math.abs(H - lastH) < 40) return;
+    lastW = W; lastH = H; if (cur.book && $('reader').classList.contains('on')) keepPlace(); }, 200); });
 })();
 let dragging = false;
 function tick(force) {
@@ -932,12 +1059,6 @@ $('bNext').onclick = () => {
   if (i + 1 < cur.sents.length) seek(cur.sents[i + 1].s);
   else if (cur.ch < cv().chapters.length - 1) loadChapter(cur.ch + 1, 0, !audio.paused);
 };
-$('txt').addEventListener('click', e => {
-  if (Date.now() - (turn.blockClick || 0) < 400) return;
-  const s = e.target.closest('.s'); if (!s) return;
-  seek(cur.sents[+s.dataset.i].s);
-  if (audio.paused) audio.play().catch(() => {});
-});
 $('page').addEventListener('wheel', e => { if (Math.abs(e.deltaX) + Math.abs(e.deltaY) < 30 || Date.now() - (turn.wheelAt || 0) < 500) return; turn.wheelAt = Date.now(); turn((e.deltaX || e.deltaY) > 0 ? 1 : -1); }, { passive: true });
 // progress bar: tap or drag
 (() => {

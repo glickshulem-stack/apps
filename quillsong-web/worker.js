@@ -12,7 +12,7 @@
 //   DELETE /api/book/<bookId>  or  /api/book/<bookId>/v/<Voice>   Authorization: Bearer <Su's ID token>
 //   PUT /api/inbox/<file name>?k=KEY  a reader's own book file -> {file:'_inbox/<uid>/<time>-<name>'}; GET/DELETE /api/inbox/<uid>/<time>-<name> (Su only)
 //   PUT /api/upload/_voices/<Name>.m4a | voices.json, DELETE /api/voice/<Name>.m4a   (Su only)
-const VER = '0.7.0';
+const VER = '0.8.0';
 const KEY_DAYS = 14;
 const FILE_RE = /^(book\.json|cover\.(jpg|png)|ch\d{3}\.(json|m4a|draft\.json))$/;
 // Voice samples: _voices/voices.json = [{name, sample:'<Name>.m4a', note?}] and _voices/<Name>.m4a
@@ -284,7 +284,7 @@ async function reindex(env) {
       if (!vs.length) continue;
       const voices = vs.map(v => {   // a book still recording lists unrecorded chapters as {pending, ready}
         const chapters = (v.b.chapters || []).map(c => c.pending || !c.audio || !c.text
-          ? { title: c.title, pending: true, ready: +c.ready || 0 }
+          ? { title: c.title, pending: true, ready: +c.ready || 0, ...(typeof c.draft === 'string' && FILE_RE.test(c.draft) ? { draft: c.draft } : {}) }
           : { title: c.title, audio: c.audio, text: c.text, duration: c.duration });
         const rec = !!v.b.recording || chapters.some(c => c.pending);
         return { name: v.name, path: v.path, duration: v.b.duration || chapters.reduce((a, c) => a + (c.duration || 0), 0), chapters,
@@ -294,7 +294,8 @@ async function reindex(env) {
       const cover = b.cover || ((await env.BOOKS.head(id + '/cover.jpg')) ? 'cover.jpg' : null);
       const added = vs.map(v => String(v.at)).sort()[0];
       books.push({ id, title: b.title || id, author: b.author || '', cover, duration: voices[0].duration, voice: voices[0].name,
-        added, chapters: voices[0].chapters, voices, ...(voices[0].recording ? { recording: true, eta: voices[0].eta } : {}) });
+        added, chapters: voices[0].chapters, voices, ...(voices[0].recording ? { recording: true, eta: voices[0].eta } : {}),
+        ...(b.series && b.series.id ? { series: { id: String(b.series.id).slice(0, 120), title: String(b.series.title || b.series.id).slice(0, 200), number: +b.series.number || 0, of: +b.series.of || 0 } } : {}) });
     }
     cursor = l.truncated ? l.cursor : null;
   } while (cursor);
