@@ -101,8 +101,14 @@ input,textarea{font:inherit}
 #reader .top .t{flex:1;min-width:0}
 #reader .top h1{font:600 16px Cinzel,serif;letter-spacing:.5px;color:var(--gold2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:0}
 #reader .top small{font-size:12px;color:var(--muted)}
-.page{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;position:relative}
-.txt{padding:12px 24px 40vh;font:400 var(--fs)/1.65 Literata,Georgia,serif;max-width:720px;margin:0 auto}
+.page{flex:1;overflow:hidden;position:relative;touch-action:pan-y;user-select:none;-webkit-user-select:none}
+.txt{position:absolute;left:0;top:0;padding:18px 24px 0;font:400 var(--fs)/1.65 Literata,Georgia,serif;column-fill:auto;will-change:transform}
+.txt.anim{transition:transform .32s cubic-bezier(.2,.7,.2,1)}
+.coverpg{break-after:column;-webkit-column-break-after:always;height:calc(100% - 4px);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:14px}
+.coverpg img{max-width:72%;max-height:72%;border-radius:6px;box-shadow:0 10px 30px #0007}
+.coverpg b{font:600 1.1em Literata,serif}.coverpg small{opacity:.7;font:400 .8em Inter,sans-serif}
+.pgno{position:absolute;left:0;right:0;bottom:8px;text-align:center;font:600 12px Inter,sans-serif;color:var(--muted);pointer-events:none}
+#reader[data-look=paper] .pgno{color:#8a7650}
 .txt h3{font:600 1.15em Literata,serif;margin:.4em 0 1em;text-align:center}
 .txt p{margin:0 0 .8em}
 .s{border-radius:5px;transition:background .2s,color .2s;cursor:pointer;-webkit-box-decoration-break:clone;box-decoration-break:clone;padding:1px 0}
@@ -253,7 +259,7 @@ input,textarea{font:inherit}
     <button class="ic" id="rToc" aria-label="Chapters"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
     <button class="ic" id="rSave" aria-label="Save on this phone"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 20h14"/></svg></button>
   </div>
-  <div class="page" id="page"><div class="txt" id="txt"></div></div>
+  <div class="page" id="page"><div class="txt" id="txt"></div><div class="pgno" id="pgno"></div></div>
   <div class="pl"><div class="in">
     <div class="bar" id="bar"><div class="tr"></div><div class="fi" id="fill"></div><div class="kn" id="knob"></div></div>
     <div class="tm"><span id="tNow">0:00</span><span id="tLeft">-0:00</span></div>
@@ -279,7 +285,7 @@ input,textarea{font:inherit}
 <div class="toast" id="toast"></div>
 
 <script type="module">
-const VERSION = '0.3.0';
+const VERSION = '0.4.0';
 const FB_CONFIG = { apiKey:'AIzaSyC9HRHjPw7WebTY-6OaRipAcC5rtNMH8dA', authDomain:'app-vault-962b9.firebaseapp.com', projectId:'app-vault-962b9' };
 const FB_SDK = 'https://www.gstatic.com/firebasejs/10.14.1/';
 const DEV = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && new URLSearchParams(location.search).has('dev');
@@ -317,7 +323,7 @@ function segHandler(seg, key, num) {
     const b = e.target.closest('button'); if (!b) return;
     prefs[key] = num ? +b.dataset.v : b.dataset.v; store.set('prefs', prefs); applyPrefs();
     if (key === 'lib') renderLib();
-    if (key === 'size' && cur.book) keepPlace();
+    if ((key === 'size' || key === 'look') && cur.book) requestAnimationFrame(keepPlace);
   });
 }
 segHandler('segLook', 'look'); segHandler('segLib', 'lib'); segHandler('segSize', 'size', true); segHandler('segSpeed', 'speed', true);
@@ -420,6 +426,10 @@ async function getJSON(url) {
 let books = store.get('books', []);
 async function openLibrary() {
   show('lib'); renderLib();
+  if (admin && user && Date.now() - store.get('coversAt', 0) > 6 * 3600e3) {   // owner: find covers for books that have none
+    store.set('coversAt', Date.now());
+    user.getIdToken().then(t => fetch('/api/covers', { method: 'POST', headers: { authorization: 'Bearer ' + t } })).then(r => r.ok && openLibrary.again && openLibrary.again()).catch(() => {});
+  }
   try { const j = await getJSON('/api/books?k=' + encodeURIComponent(key || '')); books = j.books || []; store.set('books', books); }
   catch { if (!books.length) toast('Could not load the library. Check the internet.'); }
   renderLib();
@@ -572,14 +582,29 @@ async function removeSaved(id) {
   const saved = store.get('saved', {}); delete saved[id]; store.set('saved', saved);
   if (b && cur.book === b) setSaveIcon();
 }
+const mb = n => n >= 1073741824 ? (n / 1073741824).toFixed(1) + ' GB' : Math.max(1, Math.round(n / 1048576)) + ' MB';
+async function savedSizes() {   // bytes per saved book, from the saved files' sizes
+  const out = {};
+  if (!('caches' in window)) return out;
+  const cache = await caches.open(CACHE);
+  for (const req of await cache.keys()) {
+    const m = /^\/f\/([^/]+)\//.exec(new URL(req.url).pathname); if (!m) continue;
+    const id = decodeURIComponent(m[1]);
+    const r = await cache.match(req);
+    let n = +(r && r.headers.get('content-length')) || 0;
+    if (!n && r) n = (await r.blob()).size;
+    out[id] = (out[id] || 0) + n;
+  }
+  return out;
+}
 async function renderSaved() {
   const saved = store.get('saved', {}), ids = Object.keys(saved);
   const el = $('savedList');
   if (!ids.length) { el.innerHTML = `<div class="saved"><small>Nothing saved yet. Open a book and tap the ↓ button to save it for offline.</small></div>`; return; }
-  let sizes = {};
-  try { const est = await navigator.storage.estimate(); sizes.total = est.usage; } catch {}
-  el.innerHTML = `<div class="saved"><span>${ids.length} book${ids.length > 1 ? 's' : ''}</span><small>${sizes.total ? Math.round(sizes.total / 1048576) + ' MB' : ''}</small></div>` +
-    ids.map(id => `<div class="saved"><span>${esc(saved[id].title)}</span><button class="del" data-del="${esc(id)}">Remove</button></div>`).join('');
+  el.innerHTML = `<div class="saved"><small>Counting…</small></div>`;
+  const sz = await savedSizes(), total = ids.reduce((a, id) => a + (sz[id] || 0), 0);
+  el.innerHTML = `<div class="saved"><span><b>${ids.length} book${ids.length > 1 ? 's' : ''}</b></span><b style="color:var(--gold3)">${mb(total)}</b></div>` +
+    ids.map(id => `<div class="saved"><span>${esc(saved[id].title)}</span><small>${mb(sz[id] || 0)}</small><button class="del" data-del="${esc(id)}">Remove</button></div>`).join('');
 }
 $('savedList').addEventListener('click', async e => {
   const b = e.target.closest('[data-del]'); if (!b) return;
@@ -612,13 +637,15 @@ async function loadChapter(ch, t, play) {
   try { cur.data = await getJSON(fileUrl(b.id, c.text)); }
   catch { $('txt').innerHTML = '<div class="loading">Could not open this chapter. Check the internet.</div>'; return; }
   cur.sents = [];
-  let html = c.title ? `<h3>${esc(c.title)}</h3>` : '';
+  let html = ch === 0 && b.cover ? `<div class="coverpg"><img src="${fileUrl(b.id, b.cover)}" alt=""><b>${esc(b.title)}</b><small>${esc(b.author || '')}</small></div>` : '';
+  html += c.title ? `<h3>${esc(c.title)}</h3>` : '';
   for (const para of cur.data.paras || []) {
     html += '<p>' + para.map(s => { cur.sents.push(s); return `<span class="s" data-i="${cur.sents.length - 1}">${esc(s.t)}</span>`; }).join(' ') + '</p>';
   }
   $('txt').innerHTML = html;
   cur.els = [...$('txt').querySelectorAll('.s')];
-  $('page').scrollTop = 0;
+  layout(); goPage(0, false);
+  const im = $('txt').querySelector('.coverpg img'); if (im) im.onload = im.onerror = () => layout();
   audio.src = fileUrl(b.id, c.audio);
   audio.playbackRate = prefs.speed;
   const go = () => { audio.currentTime = t || 0; audio.playbackRate = prefs.speed; tick(true); };
@@ -638,13 +665,80 @@ function highlight(i, force) {
   cur.idx = i;
   const el = cur.els[i]; if (!el) return;
   el.classList.add('cur');
-  if (Date.now() - userScrollAt > 4000 || force) {
-    const pg = $('page'), r = el.getBoundingClientRect(), pr = pg.getBoundingClientRect();
-    if (force || r.top < pr.top + 40 || r.bottom > pr.top + pg.clientHeight * 0.62)
-      pg.scrollTo({ top: pg.scrollTop + r.top - pr.top - pg.clientHeight * 0.28, behavior: force ? 'auto' : 'smooth' });
+  if (Date.now() - userScrollAt > 6000 || force) {
+    const pg = pageOf(el);
+    if (pg !== pager.page) goPage(pg, !force);
   }
 }
-function keepPlace() { if (cur.idx >= 0) highlight(cur.idx, true); }
+function keepPlace() { layout(); if (cur.idx >= 0) highlight(cur.idx, true); else goPage(0, false); }
+
+// ---------- pages (swipe like a real book) ----------
+const pager = { page: 0, pages: 1, w: 0 };
+function layout() {
+  const pg = $('page'), tx = $('txt');
+  const W = pg.clientWidth, H = pg.clientHeight - 30;
+  pager.w = W;
+  tx.style.width = W + 'px'; tx.style.height = H + 'px';
+  tx.style.columnWidth = (W - 48) + 'px'; tx.style.columnGap = '48px';
+  const last = tx.lastElementChild;
+  let right = 0;
+  if (last) for (const r of last.getClientRects()) right = Math.max(right, r.right);
+  const off = -pager.page * W;
+  pager.pages = Math.max(1, Math.ceil((right - (tx.getBoundingClientRect().left - off) - 24) / W));
+  if (pager.page >= pager.pages) pager.page = pager.pages - 1;
+  setPage(false);
+}
+function pageOf(el) {
+  const tx = $('txt'), r = el.getClientRects()[0]; if (!r) return pager.page;
+  const x = r.left - tx.getBoundingClientRect().left;
+  return Math.max(0, Math.min(pager.pages - 1, Math.floor(x / pager.w)));
+}
+function setPage(anim, dx = 0) {
+  const tx = $('txt');
+  tx.classList.toggle('anim', !!anim);
+  tx.style.transform = `translateX(${-pager.page * pager.w + dx}px)`;
+  $('pgno').textContent = `Page ${pager.page + 1} of ${pager.pages}`;
+}
+function goPage(n, anim = true) { pager.page = Math.max(0, Math.min(pager.pages - 1, n)); setPage(anim); }
+async function turn(dir) {
+  userScrollAt = Date.now();
+  if (dir > 0 && pager.page >= pager.pages - 1) {
+    if (cur.ch < cur.book.chapters.length - 1) await loadChapter(cur.ch + 1, 0, !audio.paused);
+    return;
+  }
+  if (dir < 0 && pager.page <= 0) {
+    if (cur.ch > 0) { const playing = !audio.paused; await loadChapter(cur.ch - 1, 0, false); goPage(pager.pages - 1, false); userScrollAt = Date.now(); if (playing) audio.play().catch(() => {}); }
+    return;
+  }
+  goPage(pager.page + dir);
+}
+(() => {
+  const pg = $('page');
+  pg.addEventListener('scroll', () => { pg.scrollLeft = 0; pg.scrollTop = 0; });   // the page never scrolls; it only turns
+  let x0 = null, y0 = 0, dx = 0, swiping = false;
+  pg.addEventListener('pointerdown', e => { x0 = e.clientX; y0 = e.clientY; dx = 0; swiping = false; });
+  pg.addEventListener('pointermove', e => {
+    if (x0 === null) return;
+    dx = e.clientX - x0;
+    if (!swiping && Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(e.clientY - y0)) { swiping = true; try { pg.setPointerCapture(e.pointerId); } catch {} }
+    if (swiping) setPage(false, dx);
+  });
+  const end = () => {
+    if (x0 === null) return;
+    x0 = null;
+    if (!swiping) return;
+    turn.blockClick = Date.now();
+    if (dx < -50) turn(1); else if (dx > 50) turn(-1); else setPage(true);
+  };
+  pg.addEventListener('pointerup', end); pg.addEventListener('pointercancel', end);
+  addEventListener('keydown', e => {
+    if (!$('reader').classList.contains('on') || e.target.closest('input,textarea,select')) return;
+    if (e.key === 'ArrowRight' || e.key === 'PageDown') turn(1);
+    if (e.key === 'ArrowLeft' || e.key === 'PageUp') turn(-1);
+    if (e.key === ' ') { e.preventDefault(); $('bPlay').click(); }
+  });
+  let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (cur.book) keepPlace(); }, 150); });
+})();
 let dragging = false;
 function tick(force) {
   const d = audio.duration || cur.book?.chapters[cur.ch]?.duration || 0, t = audio.currentTime || 0;
@@ -691,11 +785,12 @@ $('bNext').onclick = () => {
   else if (cur.ch < cur.book.chapters.length - 1) loadChapter(cur.ch + 1, 0, !audio.paused);
 };
 $('txt').addEventListener('click', e => {
+  if (Date.now() - (turn.blockClick || 0) < 400) return;
   const s = e.target.closest('.s'); if (!s) return;
   seek(cur.sents[+s.dataset.i].s);
   if (audio.paused) audio.play().catch(() => {});
 });
-['wheel', 'touchmove'].forEach(ev => $('page').addEventListener(ev, () => userScrollAt = Date.now(), { passive: true }));
+$('page').addEventListener('wheel', e => { if (Math.abs(e.deltaX) + Math.abs(e.deltaY) < 30 || Date.now() - (turn.wheelAt || 0) < 500) return; turn.wheelAt = Date.now(); turn((e.deltaX || e.deltaY) > 0 ? 1 : -1); }, { passive: true });
 // progress bar: tap or drag
 (() => {
   const bar = $('bar');
