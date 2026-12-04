@@ -29,6 +29,13 @@
   .err{color:#f0a3a3}
   footer{display:flex;justify-content:space-between;align-items:center;font-size:13px;color:var(--muted);margin-top:6px}
   a{color:var(--gold2);cursor:pointer}
+  .seg{display:flex;border:1px solid var(--line);border-radius:9px;overflow:hidden}
+  .seg button{border-radius:0;background:var(--input);color:var(--muted);font-weight:500}
+  .seg button.on{background:linear-gradient(#f6dc9c,#c9993f);color:#2a1d10;font-weight:600}
+  textarea,input{width:100%;background:var(--input);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font:14px "Segoe UI",sans-serif}
+  input{width:180px}
+  .idea{display:inline-block;background:var(--input);border:1px solid var(--line);border-radius:14px;padding:4px 10px;margin:0 6px 6px 0;font-size:13px;cursor:pointer;color:var(--text)}
+  .idea:hover{border-color:var(--gold)}
 </style>
 </head>
 <body>
@@ -37,8 +44,22 @@
 <div class="card" id="setup">
   <div id="setupMsg">Getting ready…</div>
   <div class="bar"><i id="setupBar" style="width:0"></i></div>
-  <div class="muted" style="font-size:13px;margin-top:6px" id="setupNote">The first time takes a while: about 4.5 GB is downloaded once.</div>
+  <div class="muted" style="font-size:13px;margin-top:6px" id="setupNote">The first time takes a while: a few GB are downloaded once.</div>
   <div id="setupFail" style="display:none;margin-top:10px" class="row"><button onclick="post('/retry',{})">Try again</button><button class="plain" onclick="copyLog()">Copy log for Claude</button></div>
+</div>
+
+<div class="card row" id="engineCard">
+  <span>Voice engine</span>
+  <div class="seg"><button id="eng-breeze" onclick="setEngine('breeze')">Breeze</button><button id="eng-voxtral" onclick="setEngine('voxtral')">Voxtral</button></div>
+</div>
+
+<div class="card" id="designCard" style="display:none">
+  <div style="font-weight:600;color:var(--goldhi)">Make a new voice</div>
+  <div class="muted" style="font-size:13px;margin:2px 0 8px">Describe the voice you want, or tap an idea. Each try makes a different voice: keep the one you love.</div>
+  <div id="ideas"></div>
+  <textarea id="desc" rows="2" placeholder="A warm, deep male narrator…"></textarea>
+  <div class="row" style="margin-top:8px"><button id="makeBtn" onclick="makeVoice()">Make a voice</button><span class="muted" id="makeMsg" style="font-size:13px"></span></div>
+  <div class="row" id="keepRow" style="display:none;margin-top:8px"><button class="plain" onclick="playNew()">▶ Play again</button><input id="vname" placeholder="Name, e.g. Clara"><button onclick="keepVoice()">Keep this voice</button></div>
 </div>
 
 <div class="card row" id="voiceCard" style="display:none">
@@ -94,6 +115,30 @@ async function copyLog(){
   try{ await navigator.clipboard.writeText(t); alert('Log copied. Paste it in the chat with Claude.'); }
   catch(e){ const w = window.open(); w.document.body.innerText = t; }
 }
+let newAudio = null;
+async function setEngine(e){
+  if (state && state.engine===e) return;
+  const r = await post('/engine',{engine:e}); if (r.error) alert(r.error); refresh();
+}
+async function makeVoice(){
+  const d = $('desc').value.trim(); if(!d){ $('desc').focus(); return; }
+  $('makeBtn').disabled = true; $('makeMsg').textContent = 'Making a voice… (up to a minute)';
+  try{
+    const r = await fetch('/design',{method:'POST',body:JSON.stringify({desc:d})});
+    if(!r.ok) throw new Error((await r.json()).error);
+    if(newAudio) newAudio.pause();
+    newAudio = new Audio(URL.createObjectURL(await r.blob())); newAudio.play();
+    $('makeMsg').textContent = 'Like it? Keep it. Not quite? Press Make a voice again.';
+    $('keepRow').style.display = 'flex';
+  }catch(e){ $('makeMsg').textContent = 'Could not: '+e.message; }
+  $('makeBtn').disabled = false;
+}
+function playNew(){ if(newAudio){ newAudio.currentTime=0; newAudio.play(); } }
+async function keepVoice(){
+  const r = await post('/keep',{name:$('vname').value});
+  $('keepRow').style.display='none'; $('vname').value=''; $('makeMsg').textContent = 'Kept as "'+r.name.replace(/_/g,' ')+'". It is now the voice for new books.';
+  refresh();
+}
 function nice(v){ return v.replace(/_/g,' ').replace(/\b\w/g,c=>c.toUpperCase()); }
 
 function render(s){
@@ -104,10 +149,13 @@ function render(s){
   $('setupMsg').innerHTML = s.setup==='failed' ? '<span class="err">Something went wrong: '+esc(s.setupMsg)+'</span>' : esc(s.setupMsg);
   $('setupBar').style.width = (s.setupPct||0)+'%';
   $('setupFail').style.display = s.setup==='failed' ? 'flex' : 'none';
-  $('voiceCard').style.display = ready ? 'flex' : 'none';
-  drop.classList.toggle('off', !ready);
+  $('voiceCard').style.display = ready && s.voices.length ? 'flex' : 'none';
+  $('eng-breeze').classList.toggle('on', s.engine==='breeze'); $('eng-voxtral').classList.toggle('on', s.engine==='voxtral');
+  $('designCard').style.display = ready && s.engine==='breeze' ? '' : 'none';
+  if (s.ideas && !$('ideas').childElementCount) $('ideas').innerHTML = s.ideas.map((t,i)=>'<span class="idea" title="'+esc(t)+'" onclick="$(\'desc\').value=this.title">Idea '+(i+1)+': '+esc(t.split(',')[0].replace(/^An? /,''))+'</span>').join('');
+  drop.classList.toggle('off', !ready || !s.voices.length);
   const sel = $('voice');
-  if (sel.options.length !== s.voices.length){
+  if (sel.dataset.v !== s.voices.join()){ sel.dataset.v = s.voices.join();
     sel.innerHTML = s.voices.map(v=>'<option value="'+esc(v)+'">'+esc(nice(v))+'</option>').join('');
   }
   if (s.voice && document.activeElement !== sel) sel.value = s.voice;

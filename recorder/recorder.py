@@ -23,7 +23,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import books
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 
 HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
@@ -35,11 +35,6 @@ SETTINGS = os.path.join(HOME, "settings.json")
 
 ENGINE_ZIP = "https://github.com/CrispStrobe/CrispASR/releases/latest/download/crispasr-windows-x86_64-cuda.zip"
 FFMPEG_ZIP = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip"
-MODELS = {  # quality name -> file on Hugging Face
-    "q8": "voxtral-4b-tts-q8_0.gguf",   # 4.3 GB, fits a 12 GB card
-    "f16": "voxtral-4b-tts-f16.gguf",   # 8.2 GB, full quality, tight on 12 GB
-}
-MODEL_URL = "https://huggingface.co/cstr/voxtral-4b-tts-GGUF/resolve/main/"
 VOICE_GUESSES = ["neutral_female", "casual_female", "cheerful_female", "neutral_male", "casual_male", "cheerful_male"]
 ENGINE_PORT = 18765
 
@@ -76,7 +71,7 @@ def save_settings(s):
 
 # ---------------------------------------------------------------- state shown in the window
 STATE = {"version": VERSION, "setup": "starting", "setupMsg": "Getting ready…", "setupPct": 0,
-         "voices": [], "voice": None, "quality": "q8", "jobs": [], "outDir": OUT, "error": None}
+         "voices": [], "voice": None, "engine": "breeze", "ideas": None, "jobs": [], "outDir": OUT, "error": None}
 LOCK = threading.Lock()
 JOBQ = queue.Queue()
 
@@ -148,14 +143,6 @@ def ensure_ffmpeg():
     return os.path.join(FFMPEG_DIR, "ffmpeg.exe")
 
 
-def ensure_model(quality):
-    os.makedirs(MODEL_DIR, exist_ok=True)
-    path = os.path.join(MODEL_DIR, MODELS[quality])
-    if not os.path.exists(path):
-        download(MODEL_URL + MODELS[quality], path, "Voxtral voice")
-    return path
-
-
 def find_file(root, name):
     for d, _, files in os.walk(root):
         if name in files:
@@ -164,24 +151,42 @@ def find_file(root, name):
 
 
 # ---------------------------------------------------------------- the voice engine
+VOICE_DIR = os.path.join(HOME, "voices")
+DESIGN_TEXT = ("It was a quiet evening when the letter finally arrived. She read it twice by the window, "
+               "and then, smiling to herself, she folded it away.")
+VOICE_IDEAS = [  # ready-made descriptions for Breeze's "make a voice"
+    "A warm, rich female narrator in her forties with a soft British accent, calm and expressive, reading an audiobook.",
+    "A deep, smooth male narrator with an American accent, calm, warm and confident, reading an audiobook.",
+    "A gentle young woman with a clear American accent, friendly and lively, telling a story.",
+    "An older man with a rich, gravelly British voice, slow and dramatic, reading a classic novel.",
+]
+ATTEST = {"consent_attestation": "Designed voice made with Breeze voice design, not a recording of a real person.",
+          "marking_attestation": "I will disclose this is AI-generated.", "spoken_disclaimer": False}
+
+
 class Engine:
     def __init__(self):
         self.proc = None
+        self.kind = None
         self.url = os.environ.get("QR_ENGINE_URL")  # tests point this at a pretend engine
 
-    def start(self, exe, model):
-        if self.url:
+    def start(self, exe, kind, model=None):
+        self.kind = kind
+        if os.environ.get("QR_ENGINE_URL"):
             return
         self.stop()
+        os.makedirs(VOICE_DIR, exist_ok=True)
         logf = open(os.path.join(HOME, "engine-log.txt"), "w", encoding="utf-8", errors="replace")
-        cmd = [exe, "--server", "--backend", "voxtral-tts", "-m", model, "--host", "127.0.0.1", "--port", str(ENGINE_PORT),
-               "--tts-max-input-chars", "0"]
+        backend = {"breeze": "bt2-tts", "voxtral": "voxtral-tts"}[kind]
+        cmd = [exe, "--server", "--backend", backend, "-m", model or "auto:q8_0", "--cache-dir", MODEL_DIR,
+               "--host", "127.0.0.1", "--port", str(ENGINE_PORT), "--tts-max-input-chars", "0",
+               "--voice-dir", VOICE_DIR, "--no-spoken-disclaimer", "--accept-marking-responsibility"]
         log("engine start:", " ".join(cmd))
         flags = 0x08000000 if os.name == "nt" else 0  # no black console window
         self.proc = subprocess.Popen(cmd, cwd=os.path.dirname(exe), stdout=logf, stderr=subprocess.STDOUT, creationflags=flags)
         url = "http://127.0.0.1:%d" % ENGINE_PORT
         t0 = time.time()
-        while time.time() - t0 < 600:
+        while time.time() - t0 < 3600:  # the first start also downloads the voice (a few GB)
             if self.proc.poll() is not None:
                 raise RuntimeError("The voice engine stopped while loading (code %s). See engine-log.txt" % self.proc.returncode)
             try:
@@ -198,17 +203,33 @@ class Engine:
     def stop(self):
         if self.proc and self.proc.poll() is None:
             self.proc.terminate()
+            try:
+                self.proc.wait(20)
+            except Exception:
+                self.proc.kill()
         self.proc = None
         if not os.environ.get("QR_ENGINE_URL"):
             self.url = None
 
-    def say(self, text, voice):
-        """Returns (sample_rate, 16-bit mono PCM bytes)."""
-        body = json.dumps({"input": text, "voice": voice, "response_format": "wav"}).encode()
+    def say(self, text, voice=None, design=None):
+        """Returns (sample_rate, 16-bit mono PCM bytes). design = a voice description (Breeze only)."""
+        req = {"input": text, "response_format": "wav"}
+        if design:
+            req["instructions"] = design
+        elif voice:
+            req["voice"] = voice
+            if self.kind == "breeze":
+                req.update(ATTEST)
+                try:
+                    with open(os.path.join(VOICE_DIR, voice + ".txt"), encoding="utf-8") as f:
+                        req["ref_text"] = f.read().strip()
+                except OSError:
+                    pass
+        body = json.dumps(req).encode()
         req = urllib.request.Request(self.url + "/v1/audio/speech", data=body, headers={"Content-Type": "application/json"})
         for attempt in range(3):
             try:
-                with urllib.request.urlopen(req, timeout=600) as r:
+                with urllib.request.urlopen(req, timeout=900) as r:
                     data = r.read()
                 break
             except urllib.error.HTTPError as e:
@@ -231,46 +252,78 @@ class Engine:
 ENGINE = Engine()
 
 
+def wav_bytes(rate, pcm):
+    import io
+    b = io.BytesIO()
+    with wave.open(b, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(pcm)
+    return b.getvalue()
+
+
+def breeze_voices():
+    os.makedirs(VOICE_DIR, exist_ok=True)
+    return sorted(f[:-4] for f in os.listdir(VOICE_DIR) if f.endswith(".wav") and not f.startswith("_"))
+
+
 def find_voices():
+    if ENGINE.kind == "breeze":
+        return breeze_voices()
     found = []
-    try:
-        with urllib.request.urlopen(ENGINE.url + "/v1/voices", timeout=10) as r:
-            for v in json.load(r).get("voices", []):
-                found.append(v["name"])
-    except Exception:
-        pass
-    if not found:
-        for v in VOICE_GUESSES:
-            try:
-                ENGINE.say("Hi.", v)
-                found.append(v)
-            except ValueError:
-                log("voice not available:", v)
+    for v in VOICE_GUESSES:
+        try:
+            ENGINE.say("Hi.", v)
+            found.append(v)
+        except ValueError:
+            log("voice not available:", v)
     return found
+
+
+def design_voice(desc):
+    """Breeze makes a brand new voice from a description; it is kept as a short sample (_new.wav) to try."""
+    rate, pcm = ENGINE.say(DESIGN_TEXT, design=desc)
+    os.makedirs(VOICE_DIR, exist_ok=True)
+    with open(os.path.join(VOICE_DIR, "_new.wav"), "wb") as f:
+        f.write(wav_bytes(rate, trim(pcm, rate)))
+    with open(os.path.join(VOICE_DIR, "_new.txt"), "w", encoding="utf-8") as f:
+        f.write(DESIGN_TEXT)
+    return wav_bytes(rate, pcm)
+
+
+def keep_voice(name):
+    name = re.sub(r"[^A-Za-z0-9 _-]+", "", name).strip().replace(" ", "_")[:40] or "Narrator"
+    for ext in (".wav", ".txt"):
+        shutil.copyfile(os.path.join(VOICE_DIR, "_new" + ext), os.path.join(VOICE_DIR, name + ext))
+    return name
 
 
 def setup_thread():
     try:
         s = load_settings()
-        q = s.get("quality", "q8")
+        kind = s.get("engine", "breeze")
         with LOCK:
-            STATE["quality"] = q
+            STATE["engine"] = kind
+            STATE["voices"] = []
         if not os.environ.get("QR_ENGINE_URL"):
             set_setup("download", "Getting the voice engine…", 0)
             exe = ensure_engine()
             set_setup("download", "Getting sound tools…", 0)
             ensure_ffmpeg()
-            set_setup("download", "Getting the Voxtral voice…", 0)
-            model = ensure_model(q)
-            set_setup("loading", "Waking up the voice on your graphics card… (about a minute)", 100)
-            ENGINE.start(exe, model)
-        set_setup("loading", "Checking which voices are there…", 100)
+            set_setup("loading", "Starting %s on your graphics card… The first time it downloads the voice (about 3 GB), "
+                      "so this can take a while." % kind.title(), 100)
+            ENGINE.start(exe, kind)
+        else:
+            ENGINE.kind = kind
+        set_setup("loading", "Checking the voices…", 100)
         voices = find_voices()
-        if not voices:
+        if not voices and kind == "voxtral":
             raise RuntimeError("The engine started but none of the English voices answered. See log.txt")
         with LOCK:
             STATE["voices"] = voices
-            STATE["voice"] = s.get("voice") if s.get("voice") in voices else voices[0]
+            saved = s.get("voice_" + kind)
+            STATE["voice"] = saved if saved in voices else (voices[0] if voices else None)
         set_setup("ready", "Ready", 100)
     except Exception as e:
         log("setup failed:", traceback.format_exc())
@@ -336,7 +389,7 @@ def record(job):
     total = sum(len(s) for c in chapters for p in c["paras"] for s in p) or 1
     done = 0
     t_start = time.time()
-    meta = {"format": 1, "title": book["title"], "author": book["author"], "voice": voice, "engine": "voxtral",
+    meta = {"format": 1, "title": book["title"], "author": book["author"], "voice": voice, "engine": ENGINE.kind,
             "recorder": VERSION, "cover": "cover.jpg" if book.get("cover") else None, "chapters": []}
     for ci, ch in enumerate(chapters):
         if job.get("cancel"):
@@ -348,7 +401,7 @@ def record(job):
         if os.path.exists(m4a) and os.path.exists(cj):  # already recorded earlier: resume
             with open(cj, encoding="utf-8") as f:
                 info = json.load(f)
-            if info.get("voice") == voice:
+            if info.get("voice") == voice and info.get("engine", "voxtral") == ENGINE.kind:
                 meta["chapters"].append({"title": ch["title"], "audio": name + ".m4a", "text": name + ".json",
                                          "duration": info["duration"]})
                 done += chars
@@ -368,7 +421,7 @@ def record(job):
             for si, s in enumerate(para):
                 if job.get("cancel"):
                     raise InterruptedError()
-                r, clip = ENGINE.say(s, voice)
+                r, clip = ENGINE.say(books.speakable(s), voice)
                 if rate is None:
                     rate = r
                     silence(CHAP_LEAD)
@@ -391,7 +444,7 @@ def record(job):
             w.writeframes(bytes(pcm))
         encode(ffmpeg, tmp, m4a)
         os.remove(tmp)
-        info = {"title": ch["title"], "voice": voice, "duration": round(t, 2), "paras": paras_out}
+        info = {"title": ch["title"], "voice": voice, "engine": ENGINE.kind, "duration": round(t, 2), "paras": paras_out}
         with open(cj, "w", encoding="utf-8") as f:
             json.dump(info, f, ensure_ascii=False, separators=(",", ":"))
         meta["chapters"].append({"title": ch["title"], "audio": name + ".m4a", "text": name + ".json", "duration": round(t, 2)})
@@ -454,20 +507,14 @@ class Handler(BaseHTTPRequestHandler):
             with LOCK:
                 s = dict(STATE)
                 s["jobs"] = public_jobs()
+                s["ideas"] = VOICE_IDEAS
             return self.send(200, s)
         if self.path.startswith("/sample"):
             try:
-                v = self.path.split("voice=")[-1]
+                v = urllib.request.unquote(self.path.split("voice=")[-1])
                 rate, pcm = ENGINE.say("It is a truth universally acknowledged, that a single man in possession of a good "
                                        "fortune, must be in want of a wife.", v)
-                import io
-                b = io.BytesIO()
-                with wave.open(b, "wb") as w:
-                    w.setnchannels(1)
-                    w.setsampwidth(2)
-                    w.setframerate(rate)
-                    w.writeframes(pcm)
-                return self.send(200, b.getvalue(), "audio/wav")
+                return self.send(200, wav_bytes(rate, pcm), "audio/wav")
             except Exception as e:
                 return self.send(500, {"error": str(e)})
         if self.path == "/log":
@@ -493,6 +540,8 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 log("read failed", name, traceback.format_exc())
                 return self.send(400, {"error": str(e)})
+            if not STATE["voice"]:
+                return self.send(400, {"error": "Make a voice first (Make a new voice)."})
             job = {"id": str(int(time.time() * 1000)), "name": name, "title": book["title"], "book": book,
                    "status": "waiting", "pct": 0, "chapters": len(book["chapters"]), "voice": STATE["voice"]}
             with LOCK:
@@ -504,9 +553,33 @@ class Handler(BaseHTTPRequestHandler):
             with LOCK:
                 STATE["voice"] = body["voice"]
             s = load_settings()
-            s["voice"] = body["voice"]
+            s["voice_" + STATE["engine"]] = body["voice"]
             save_settings(s)
             return self.send(200, {"ok": True})
+        if self.path == "/engine":
+            if any(j["status"] in ("recording", "waiting") for j in STATE["jobs"]):
+                return self.send(400, {"error": "Wait until the books in the list are done."})
+            s = load_settings()
+            s["engine"] = body["engine"]
+            save_settings(s)
+            set_setup("loading", "Switching voice engine…", 100)
+            threading.Thread(target=setup_thread, daemon=True).start()
+            return self.send(200, {"ok": True})
+        if self.path == "/design":
+            try:
+                return self.send(200, design_voice(body["desc"]), "audio/wav")
+            except Exception as e:
+                log("design failed", traceback.format_exc())
+                return self.send(500, {"error": str(e)[:300]})
+        if self.path == "/keep":
+            name = keep_voice(body.get("name") or "Narrator")
+            with LOCK:
+                STATE["voices"] = breeze_voices()
+                STATE["voice"] = name
+            s = load_settings()
+            s["voice_breeze"] = name
+            save_settings(s)
+            return self.send(200, {"ok": True, "name": name})
         if self.path == "/cancel":
             for j in STATE["jobs"]:
                 if j["id"] == body.get("id"):

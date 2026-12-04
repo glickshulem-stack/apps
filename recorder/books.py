@@ -307,3 +307,66 @@ def sentences(para, limit=300):
         if s:
             final.append(s)
     return final
+
+
+# ---------------------------------------------------------------- text the voice can read
+ONES = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen " \
+       "seventeen eighteen nineteen".split()
+TENS = "_ _ twenty thirty forty fifty sixty seventy eighty ninety".split()
+
+
+def num_words(n):
+    if n < 20:
+        return ONES[n]
+    if n < 100:
+        return TENS[n // 10] + ("-" + ONES[n % 10] if n % 10 else "")
+    if n < 1000:
+        return ONES[n // 100] + " hundred" + (" and " + num_words(n % 100) if n % 100 else "")
+    for size, word in ((10 ** 9, "billion"), (10 ** 6, "million"), (1000, "thousand")):
+        if n >= size:
+            rest = n % size
+            return num_words(n // size) + " " + word + (" " + num_words(rest) if rest else "")
+    return str(n)
+
+
+def year_words(n):
+    hi, lo = divmod(n, 100)
+    if lo == 0:
+        return num_words(hi) + " hundred"
+    if hi % 10 == 0 and lo < 10:  # 2005 -> two thousand five
+        return num_words(n)
+    return num_words(hi) + " " + ("oh " + ONES[lo] if lo < 10 else num_words(lo))
+
+
+SAY_ABBR = [(r"\bMr\.", "Mister"), (r"\bMrs\.", "Missus"), (r"\bMs\.", "Miz"), (r"\bDr\.", "Doctor"),
+            (r"\bProf\.", "Professor"), (r"\bSt\.(?= [A-Z])", "Saint"), (r"\bMt\.", "Mount"), (r"\bvs\.", "versus"),
+            (r"\betc\.", "et cetera"), (r"\bJr\.", "Junior"), (r"\bSr\.", "Senior"), (r"\bCapt\.", "Captain"),
+            (r"\bLt\.", "Lieutenant"), (r"\bSgt\.", "Sergeant"), (r"\bGen\.", "General"), (r"\bRev\.", "Reverend")]
+
+
+def speakable(s):
+    """Spell out what voice models read badly: Mr., years, numbers, %, $."""
+    for pat, rep in SAY_ABBR:
+        s = re.sub(pat, rep, s)
+    s = re.sub(r"\$(\d[\d,]*)(?!\.\d)", lambda m: num_words(int(m.group(1).replace(",", ""))) + " dollars", s)
+    s = re.sub(r"\b(\d{1,3}(?:,\d{3})+)\b", lambda m: num_words(int(m.group(1).replace(",", ""))), s)
+    s = re.sub(r"(\d)%", r"\1 percent", s)
+    s = re.sub(r"\b(1[1-9]|20)(\d0)s\b", lambda m: year_words(int(m.group(1) + m.group(2)))[:-1] + "ies"
+               if not m.group(2).endswith("00") else year_words(int(m.group(1) + m.group(2))) + "s", s)
+    s = re.sub(r"\b(1[1-9]\d\d|20\d\d)\b", lambda m: year_words(int(m.group(1))), s)
+    s = re.sub(r"\b(\d+)(st|nd|rd|th)\b", lambda m: ordinal(int(m.group(1))), s)
+    s = re.sub(r"\b\d{1,9}\b", lambda m: num_words(int(m.group())), s)
+    s = s.replace("[", "").replace("]", "")
+    return s
+
+
+def ordinal(n):
+    w = num_words(n)
+    special = {"one": "first", "two": "second", "three": "third", "five": "fifth", "eight": "eighth", "nine": "ninth",
+               "twelve": "twelfth"}
+    last = re.split(r"[ -]", w)[-1]
+    if last in special:
+        return w[: len(w) - len(last)] + special[last]
+    if last.endswith("y"):
+        return w[:-1] + "ieth"
+    return w + "th"
