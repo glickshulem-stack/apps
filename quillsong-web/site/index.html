@@ -232,6 +232,9 @@ input,textarea{font:inherit}
   <div class="scroll"><div class="wrap st">
     <div class="fld" style="margin-top:8px"><label for="qBook">Book</label><select id="qBook"></select></div>
     <div class="fld" id="qTitleBox"><label for="qTitle">Book title (and author)</label><input id="qTitle" maxlength="200" placeholder="e.g. Little Women, Louisa May Alcott"></div>
+    <div class="fld" id="qFileBox"><label>Your own book file (optional)</label>
+      <label class="sbtn" style="display:block;text-align:center;cursor:pointer" for="qFile" id="qFileLbl">📎 Attach EPUB, PDF or Word</label>
+      <input type="file" id="qFile" accept=".epub,.pdf,.docx,.doc,.txt,application/epub+zip,application/pdf" class="hidden"></div>
     <div class="fld"><label for="qVoice">Voice</label><select id="qVoice"></select></div>
     <div class="fld"><label for="qNote">Note (optional)</label><textarea id="qNote" maxlength="500"></textarea></div>
     <button class="gbtn" id="qSend">Send request</button>
@@ -276,7 +279,7 @@ input,textarea{font:inherit}
 <div class="toast" id="toast"></div>
 
 <script type="module">
-const VERSION = '0.2.0';
+const VERSION = '0.3.0';
 const FB_CONFIG = { apiKey:'AIzaSyC9HRHjPw7WebTY-6OaRipAcC5rtNMH8dA', authDomain:'app-vault-962b9.firebaseapp.com', projectId:'app-vault-962b9' };
 const FB_SDK = 'https://www.gstatic.com/firebasejs/10.14.1/';
 const DEV = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && new URLSearchParams(location.search).has('dev');
@@ -498,20 +501,36 @@ async function openRequest() {
   $('qVoice').innerHTML = `<option value="">Any voice</option>` + voices.map(v => `<option>${esc(v.name)}</option>`).join('');
   renderMyReqs();
 }
-$('qBook').onchange = () => $('qTitleBox').classList.toggle('hidden', !!$('qBook').value);
+$('qBook').onchange = () => { const lib = !!$('qBook').value; $('qTitleBox').classList.toggle('hidden', lib); $('qFileBox').classList.toggle('hidden', lib); };
+$('qFile').onchange = () => {
+  const f = $('qFile').files[0];
+  $('qFileLbl').textContent = f ? '📎 ' + f.name : '📎 Attach EPUB, PDF or Word';
+  if (f && !$('qTitle').value.trim()) $('qTitle').value = f.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ');
+};
 $('qSend').onclick = async () => {
   const bookId = $('qBook').value, b = books.find(x => x.id === bookId);
   const title = b ? b.title : $('qTitle').value.trim();
   if (!title) { $('qErr').textContent = 'Please type the book title.'; return; }
   if (DEV || !user || !fb) { $('qErr').textContent = 'Please sign in first.'; return; }
+  const file = bookId ? null : $('qFile').files[0];
+  if (file && file.size > 95 * 1048576) { $('qErr').textContent = 'That file is too big (95 MB at most).'; return; }
   $('qSend').disabled = true; $('qErr').textContent = '';
   try {
-    await fb.f.addDoc(fb.f.collection(db, 'bookRequests'), { uid: user.uid, name: store.get('name', '') || (admin ? 'Owner' : 'Reader'), title, bookId: bookId || '', voice: $('qVoice').value, note: $('qNote').value.trim(), status: 'new', created: fb.f.serverTimestamp() });
-    $('qTitle').value = ''; $('qNote').value = '';
+    const doc = { uid: user.uid, name: store.get('name', '') || (admin ? 'Owner' : 'Reader'), title, bookId: bookId || '', voice: $('qVoice').value, note: $('qNote').value.trim(), status: 'new', created: fb.f.serverTimestamp() };
+    if (file) {
+      $('qSend').textContent = 'Sending the file…';
+      let r = await fetch('/api/inbox/' + encodeURIComponent(file.name) + '?k=' + encodeURIComponent(key || ''), { method: 'PUT', body: file });
+      if (r.status === 401) { await newSession(); r = await fetch('/api/inbox/' + encodeURIComponent(file.name) + '?k=' + encodeURIComponent(key || ''), { method: 'PUT', body: file }); }
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || 'upload');
+      doc.file = j.file; doc.fileName = j.name; doc.size = file.size;
+    }
+    await fb.f.addDoc(fb.f.collection(db, 'bookRequests'), doc);
+    $('qTitle').value = ''; $('qNote').value = ''; $('qFile').value = ''; $('qFileLbl').textContent = '📎 Attach EPUB, PDF or Word';
     toast('Request sent. Thank you!');
     renderMyReqs();
   } catch (e) { $('qErr').textContent = 'Could not send. Check the internet and try again.'; console.error(e); }
-  $('qSend').disabled = false;
+  $('qSend').disabled = false; $('qSend').textContent = 'Send request';
 };
 async function renderMyReqs() {
   const el = $('myReqs');
@@ -521,7 +540,7 @@ async function renderMyReqs() {
     const snap = await fb.f.getDocs(q);
     const rows = snap.docs.map(d => d.data()).sort((a, b) => (b.created?.seconds || 0) - (a.created?.seconds || 0));
     const word = { new: 'Waiting', done: 'Done ✓', declined: 'Not this time' };
-    el.innerHTML = rows.length ? rows.map(r => `<div class="req"><span class="stt">${word[r.status] || esc(r.status)}</span>${esc(r.title)}<br><small>${r.voice ? 'Voice: ' + esc(r.voice) : 'Any voice'}</small></div>`).join('') : '<div class="req"><small>None yet.</small></div>';
+    el.innerHTML = rows.length ? rows.map(r => `<div class="req"><span class="stt">${word[r.status] || esc(r.status)}</span>${esc(r.title)}<br><small>${r.voice ? 'Voice: ' + esc(r.voice) : 'Any voice'}${r.fileName ? ' · 📎 ' + esc(r.fileName) : ''}</small></div>`).join('') : '<div class="req"><small>None yet.</small></div>';
   } catch { el.innerHTML = '<div class="req"><small>Could not load.</small></div>'; }
 }
 

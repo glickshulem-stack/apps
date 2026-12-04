@@ -102,6 +102,20 @@ public class Notifier extends BroadcastReceiver {
                 JSONObject f = d.optJSONObject("fields"); if (f == null) continue;
                 now.add(new Item("b:" + id(d), "Wants to join Beta", str(f, "name"), "people"));
             }
+            // Quillsong reading website (Studio app 0.8.0): new readers and book requests
+            try {
+            for (JSONObject d : query(token, "", "readers", "status", "pending")) {
+                JSONObject f = d.optJSONObject("fields"); if (f == null) continue;
+                String note = str(f, "note");
+                now.add(new Item("q:" + id(d), "Wants to read your books", str(f, "name") + (note.isEmpty() ? "" : ": " + note), "people"));
+            }
+            for (JSONObject d : query(token, "", "bookRequests", "status", "new")) {
+                JSONObject f = d.optJSONObject("fields"); if (f == null) continue;
+                String voice = str(f, "voice"), file = str(f, "fileName");
+                now.add(new Item("k:" + id(d), "Book request from " + str(f, "name"),
+                    str(f, "title") + (voice.isEmpty() ? "" : " · voice " + voice) + (file.isEmpty() ? "" : " · sent a file"), "people"));
+            }
+            } catch (Exception e) { }   // rules not pasted yet: keep the App Vault notifications working
         } else {
             for (JSONObject d : query(token, "", "reports", "uid", uid)) {
                 JSONObject f = d.optJSONObject("fields"); if (f == null) continue;

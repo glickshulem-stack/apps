@@ -135,7 +135,8 @@ service cloud.firestore {
         && request.resource.data.title is string && request.resource.data.title.size() > 0 && request.resource.data.title.size() <= 200
         && request.resource.data.voice is string && request.resource.data.voice.size() <= 40
         && request.resource.data.note is string && request.resource.data.note.size() <= 500
-        && request.resource.data.keys().hasOnly(['uid', 'name', 'title', 'bookId', 'voice', 'note', 'status', 'created']);
+        && (!('file' in request.resource.data) || (request.resource.data.file is string && request.resource.data.file.size() <= 300))
+        && request.resource.data.keys().hasOnly(['uid', 'name', 'title', 'bookId', 'voice', 'note', 'status', 'created', 'file', 'fileName', 'size']);
       allow update, delete: if isSu();
     }
   }
