@@ -27,12 +27,12 @@ Each app folder has a `NOTES.md` with more detail. Read it before starting work 
 
 | App | Folder | Current version | Status | Next to-do |
 |---|---|---|---|---|
-| App Vault Studio | `studio/` (page) + `android/hubstudio/` (app) | page 0.20.1 (notifications with On/Off switch; Beta channel; Messages fixes), app 0.7.0 (notifications) | testing | Su updates the Studio app, allows notifications, tests. Next: one version number for App Vault and Studio |
+| App Vault Studio | `studio/` (page) + `android/hubstudio/` (app) | page 0.21.0 (Quillsong book readers in People), app 0.8.0 (also Quillsong notifications) | testing | Su updates the Studio app, allows notifications, tests. Next: one version number for App Vault and Studio |
 | App Vault | `hub/` (page) + `android/hub/` (app) | page 0.36.0 public, 0.38.0 in Studio (notifications when the developer replies, On/Off switch); app 0.13.0 public, 0.14.0 in Studio (notifications) | testing | Su publishes App Vault app 0.14.0 and page 0.38.0 after trying them |
 | Gambit (chess) | `apps/chess/` + `android/chess/` | 0.31.0 in Studio (0.27.0 public) | in progress | Puzzles (0.11 step of the plan), then stats and saved games, then 1.0 |
 | Quillsong | `apps/quillsong/` (icon only, source kept outside the repo) | 1.9.1 | testing | Su tests 1.9.1 in Studio (years read as words), and the Gentle voice power setting |
 | Chok L'Reb Yoel (daily shiur) | `apps/shiur/` + `android/shiur/` | 0.8.1 in Studio | testing | Su tests 0.8.1 (today card, simpler settings). Next: improve phone, later calendar + catch-up program. Next: see NOTES |
-| Quillsong reading website | `quillsong-web/` (Cloudflare Worker + R2) | 0.2.0 (read.quillsong-books.workers.dev) | in progress | Su pastes Firestore rules; Recorder thread adds sign-in, auto-upload, voices, approvals |
+| Quillsong reading website | `quillsong-web/` (Cloudflare Worker + R2) | 0.3.0 (read.quillsong-books.workers.dev) | in progress | Su pastes Firestore rules; Recorder thread adds sign-in, auto-upload, voices, approvals |
 | Quillsong Recorder (PC program for the Quillsong website) | `recorder/` | 0.4.6 | testing | Su installs 0.4.1 once by link (has Update button), then tests the control room: sign in, auto-upload, voices, readers, requests |
 | App Vault for Windows | `hub/` installed from Edge/Chrome | (uses the App Vault page) | in progress | PR #26 waits for Su's go |
 | Aurum Studio (video/audio editor) | `apps/studio/` + `android/studio/` | 0.2.0 | paused | Removed from App Vault; nothing to do unless Su asks |

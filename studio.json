@@ -64,12 +64,12 @@
       "name": "App Vault Studio",
       "icon": "✦",
       "package": "com.glickshulem.hubstudio",
-      "version": "0.7.0",
+      "version": "0.8.0",
       "iconUrl": "studio/icon.svg",
       "tagline": "Where Su makes and publishes apps",
       "private": true,
-      "note": "Notifications for new messages and requests"
+      "note": "Notifications for Quillsong book readers and book requests"
     }
   ],
-  "studioPage": "0.20.1"
+  "studioPage": "0.21.0"
 }

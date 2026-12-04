@@ -251,6 +251,13 @@
       <div class="pplhead"><h3>Approved</h3></div>
       <div class="apps" id="ppl-ok"></div>
       <div id="ppl-no-wrap" hidden><button class="btn" id="ppl-showno" style="margin-top:22px">Show removed</button><div id="ppl-no-box" hidden><div class="pplhead"><h3>Declined or removed</h3></div><div class="apps" id="ppl-no"></div></div></div>
+      <div id="qs" style="margin-top:34px;border-top:1px solid var(--line,#2a3753);padding-top:8px">
+        <div class="pplhead"><h3>📖 Quillsong books · requests</h3></div>
+        <div class="apps" id="qs-req"></div>
+        <div class="pplhead"><h3>📖 Book readers</h3></div>
+        <div class="apps" id="qs-ok"></div>
+        <div id="qs-no-wrap" hidden><button class="btn" id="qs-showno" style="margin-top:22px">Show removed readers</button><div id="qs-no-box" hidden><div class="apps" id="qs-no"></div></div></div>
+      </div>
     </div>
     <div id="ppl-load" class="empty">Loading people…</div>
   </section>
@@ -307,7 +314,7 @@
 <input type="file" id="pick-shots" accept="image/png,image/jpeg,image/webp" multiple hidden>
 
 <script>
-const VERSION = '0.20.1';
+const VERSION = '0.21.0';
 const OWNER = 'glickshulem-stack', REPO_NAME = 'apps', REPO = `${OWNER}/${REPO_NAME}`;
 const API = `https://api.github.com/repos/${REPO}`;
 const SITE = `https://${OWNER}.github.io/${REPO_NAME}/`;
@@ -1026,7 +1033,7 @@ function pplRender() {
   $('ppl-req').innerHTML = (req.map(pplCard).join('') + breq.map(betaReqCard).join('')) || '<div class="empty" style="padding:24px">No new requests. When someone asks to join App Vault, they show up here.</div>';
   $('ppl-ok').innerHTML = ok.map(pplCard).join('') || '<div class="empty" style="padding:24px">Nobody approved yet.</div>';
   $('ppl-no').innerHTML = no.map(pplCard).join(''); $('ppl-no-wrap').hidden = !no.length;
-  pplCount(req.length + breq.length);
+  pplCount(req.length + breq.length + ((typeof qsRender !== 'undefined' && qsRender.n) || 0));
 }
 $('t-people').onclick = e => {
   if (e.target.closest('#ppl-showno')) { const box = $('ppl-no-box'); box.hidden = !box.hidden; $('ppl-showno').textContent = box.hidden ? 'Show removed' : 'Hide removed'; return; }
@@ -1077,6 +1084,71 @@ $('ppl-out').onclick = () => confirmBox('Sign out of People?', 'You will need yo
       else { if (ppl.off) { ppl.off(); ppl.off = null; } ppl.list = []; pplCount(0); pplView('signin'); }
     });
   } catch (x) { console.warn(x); pplView('error'); $('ppl-load').textContent = 'Could not load People. Check the internet and reopen Studio.'; }
+})();
+</script>
+<script>
+// ---------- Quillsong reading website (Studio 0.21.0) ----------
+// readers/{uid} = {name, note, device, status pending|approved|declined|removed} — a books-only list, separate from App Vault members.
+// bookRequests/{id} = {uid, name, title, bookId, voice, note, file?, fileName?, status new|done|declined}. The Recorder on the PC shows the same lists.
+const qs = { readers:[], reqs:[], offs:[] };
+function qsCard(p) {
+  const av = `<div class="av">${esc((p.name || '?').trim().charAt(0).toUpperCase())}</div>`;
+  if (p.status === 'approved') return `<div class="app person" data-qs="${esc(p.uid)}"><div class="h">${av}<div class="t"><b>${esc(p.name)}</b><small>📱 ${esc(p.device || 'Unknown device')} · Approved ${pplDay(p.decided)}</small></div>
+    <button class="btn" data-qdo="removed">Remove access</button></div></div>`;
+  const acts = p.status === 'pending' ? `<button class="gold" data-qdo="approved">Approve</button><button class="btn" data-qdo="declined">Decline</button>`
+    : `<button class="btn" data-qdo="approved">Approve</button><button class="btn" data-qdo="delete" title="They can ask again">Delete</button>`;
+  const when = p.status === 'pending' ? 'Asked ' + pplDay(p.created) : (p.status === 'removed' ? 'Removed ' : 'Declined ') + pplDay(p.decided);
+  return `<div class="app person${p.status === 'pending' ? ' ready' : ' old'}" data-qs="${esc(p.uid)}"><div class="h">${av}<div class="t"><b>${esc(p.name)} <span class="betatag">BOOKS</span></b><small>📱 ${esc(p.device || 'Unknown device')} · ${when}</small></div></div>
+    ${p.note ? `<p class="quote">“${esc(p.note)}”</p>` : ''}<div class="acts">${acts}</div></div>`;
+}
+function qsReqCard(r) {
+  return `<div class="app person ready" data-qr="${esc(r.id)}"><div class="h"><div class="av">📖</div><div class="t"><b>${esc(r.title)}</b>
+    <small>${esc(r.name || 'Reader')} · ${r.bookId ? 'in another voice' : 'new book'}${r.voice ? ' · voice ' + esc(r.voice) : ''}${r.fileName ? ' · 📎 ' + esc(r.fileName) : ''} · ${pplDay(r.created)}</small></div></div>
+    ${r.note ? `<p class="quote">“${esc(r.note)}”</p>` : ''}<div class="acts"><button class="gold" data-rdo="done">Done</button><button class="btn" data-rdo="declined">Decline</button></div></div>`;
+}
+function qsRender() {
+  const R = qs.readers, pend = R.filter(p => p.status === 'pending'), ok = R.filter(p => p.status === 'approved'), no = R.filter(p => p.status === 'declined' || p.status === 'removed');
+  const open = qs.reqs.filter(r => r.status === 'new');
+  $('qs-req').innerHTML = (pend.map(qsCard).join('') + open.map(qsReqCard).join('')) || '<div class="empty" style="padding:24px">No new readers or book requests. They come from the Quillsong website.</div>';
+  $('qs-ok').innerHTML = ok.map(qsCard).join('') || '<div class="empty" style="padding:24px">No book readers yet.</div>';
+  $('qs-no').innerHTML = no.map(qsCard).join(''); $('qs-no-wrap').hidden = !no.length;
+  qsRender.n = pend.length + open.length;
+  const t = document.querySelector('.tab[data-tab="people"] i');
+  const base = ppl.list.filter(p => p.status === 'pending' || (p.status === 'approved' && p.beta === 'asked')).length;
+  t.hidden = !(base + qsRender.n); t.textContent = base + qsRender.n;
+}
+$('qs').addEventListener('click', e => {
+  if (e.target.closest('#qs-showno')) { const b = $('qs-no-box'); b.hidden = !b.hidden; $('qs-showno').textContent = b.hidden ? 'Show removed readers' : 'Hide removed readers'; return; }
+  const { F, db } = ppl.fb;
+  const rb = e.target.closest('[data-rdo]');
+  if (rb) {
+    const r = qs.reqs.find(x => x.id === rb.closest('[data-qr]').dataset.qr); if (!r) return;
+    rb.disabled = true;
+    F.updateDoc(F.doc(db, 'bookRequests', r.id), { status:rb.dataset.rdo }).then(() => toast(rb.dataset.rdo === 'done' ? `“${r.title}” marked done` : `“${r.title}” declined`))
+      .catch(x => { rb.disabled = false; console.warn(x); toast('That did not work. Check the internet and try again.'); });
+    return;
+  }
+  const b = e.target.closest('[data-qdo]'); if (!b) return;
+  const p = qs.readers.find(x => x.uid === b.closest('[data-qs]').dataset.qs); if (!p) return;
+  const ref = F.doc(db, 'readers', p.uid), to = b.dataset.qdo;
+  const run = async () => { await (to === 'delete' ? F.deleteDoc(ref) : F.updateDoc(ref, { status:to, decided:F.serverTimestamp() })); toast({ approved:`${p.name} can read your books`, declined:`${p.name} was declined`, removed:`${p.name} can no longer read your books`, delete:`${p.name} was deleted` }[to]); };
+  if (to === 'removed') return confirmBox(`Remove ${p.name}?`, `${p.name} will no longer be able to open your books on the Quillsong website.`, 'Remove access', run);
+  if (to === 'delete') return confirmBox(`Delete ${p.name}?`, `This clears their request. They can ask to join again.`, 'Delete', run);
+  b.disabled = true; run().catch(x => { b.disabled = false; console.warn(x); toast('That did not work. Check the internet and try again.'); });
+});
+function qsListen() {
+  const { F, db } = ppl.fb;
+  qs.offs.forEach(f => f()); qs.offs = [];
+  const by = (a, b) => ((b.created && b.created.seconds) || 9e9) - ((a.created && a.created.seconds) || 9e9);
+  const bad = x => { console.warn(x); $('qs-req').innerHTML = `<div class="empty" style="padding:24px">${x.code === 'permission-denied' ? 'Paste the new Firebase rules to see Quillsong readers.' : 'Could not load Quillsong readers.'}</div>`; };
+  qs.offs.push(F.onSnapshot(F.collection(db, 'readers'), s => { qs.readers = s.docs.map(d => ({ uid:d.id, ...d.data() })).sort(by); qsRender(); }, bad));
+  qs.offs.push(F.onSnapshot(F.collection(db, 'bookRequests'), s => { qs.reqs = s.docs.map(d => ({ id:d.id, ...d.data() })).sort(by); qsRender(); }, bad));
+}
+(async () => {
+  try {
+    const { A, auth } = await pplLoad();
+    A.onAuthStateChanged(auth, u => { if (u && u.email) qsListen(); else { qs.offs.forEach(f => f()); qs.offs = []; } });
+  } catch (x) { console.warn(x); }
 })();
 </script>
 <script>

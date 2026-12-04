@@ -10,8 +10,9 @@
 //   GET  /f/<bookId>/<file>?k=KEY   the file itself (Range supported, so audio can stream and jump)
 //   PUT  /api/upload/<bookId>/<file>  Authorization: Bearer <Su's ID token>   (book.json last: it updates the library)
 //   DELETE /api/book/<bookId>        Authorization: Bearer <Su's ID token>
+//   PUT /api/inbox/<file name>?k=KEY  a reader's own book file -> {file:'_inbox/<uid>/<time>-<name>'}; GET/DELETE /api/inbox/<uid>/<time>-<name> (Su only)
 //   PUT /api/upload/_voices/<Name>.m4a | voices.json, DELETE /api/voice/<Name>.m4a   (Su only)
-const VER = '0.2.0';
+const VER = '0.3.0';
 const KEY_DAYS = 14;
 const FILE_RE = /^(book\.json|cover\.(jpg|png)|ch\d{3}\.(json|m4a))$/;
 // Voice samples: _voices/voices.json = [{name, sample:'<Name>.m4a', note?}] and _voices/<Name>.m4a
@@ -34,6 +35,9 @@ export default {
       if (p.startsWith('/f/') && (req.method === 'GET' || req.method === 'HEAD')) return await file(req, env, url);
       if (p.startsWith('/api/upload/') && req.method === 'PUT') return await upload(req, env, p);
       if (p.startsWith('/api/book/') && req.method === 'DELETE') return await removeBook(req, env, p);
+      if (p.startsWith('/api/inbox/') && req.method === 'PUT') return await inboxPut(req, env, url);
+      if (p.startsWith('/api/inbox/') && req.method === 'GET') return await inboxGet(req, env, p);
+      if (p.startsWith('/api/inbox/') && req.method === 'DELETE') return await inboxDel(req, env, p);
       if (p.startsWith('/api/voice/') && req.method === 'DELETE') return await removeVoice(req, env, p);
       return json({ error: 'not found' }, 404);
     } catch (e) {
@@ -165,6 +169,36 @@ async function upload(req, env, p) {
   const type = name.endsWith('.m4a') ? 'audio/mp4' : name.endsWith('.json') ? 'application/json' : name.endsWith('.png') ? 'image/png' : 'image/jpeg';
   await env.BOOKS.put(id + '/' + name, req.body, { httpMetadata: { contentType: type } });
   if (name === 'book.json' && id !== '_voices') await reindex(env);
+  return json({ ok: true });
+}
+
+// Readers send their own book file (EPUB/PDF/Word) to Su: _inbox/<uid>/<time>-<name>
+const INBOX_MAX = 95 * 1024 * 1024;
+async function inboxPut(req, env, url) {
+  const k = url.searchParams.get('k');
+  if (!(await checkKey(k, env))) return json({ error: 'key' }, 401);
+  const uid = k.split('.')[0];
+  const raw = decodeURIComponent(url.pathname.slice('/api/inbox/'.length));
+  const ext = (/\.(epub|pdf|docx|doc|txt)$/i.exec(raw) || [])[1];
+  if (!ext) return json({ error: 'Only EPUB, PDF or Word files' }, 400);
+  const len = +req.headers.get('content-length') || 0;
+  if (len > INBOX_MAX) return json({ error: 'File too big (max 95 MB)' }, 413);
+  const name = raw.replace(/[^A-Za-z0-9 ._()-]+/g, '').replace(/\s+/g, ' ').trim().slice(-120) || ('book.' + ext);
+  const key = `_inbox/${uid}/${Date.now()}-${name}`;
+  await env.BOOKS.put(key, req.body, { httpMetadata: { contentDisposition: `attachment; filename="${name}"` } });
+  return json({ ok: true, file: key, name });
+}
+async function inboxGet(req, env, p) {
+  try { await requireSu(req, env); } catch (e) { return json({ error: e.message }, e.status || 401); }
+  const key = '_inbox/' + decodeURIComponent(p.slice('/api/inbox/'.length));
+  const o = await env.BOOKS.get(key);
+  if (!o) return json({ error: 'not found' }, 404);
+  const h = new Headers(); o.writeHttpMetadata(h); h.set('content-length', String(o.size));
+  return new Response(o.body, { headers: h });
+}
+async function inboxDel(req, env, p) {
+  try { await requireSu(req, env); } catch (e) { return json({ error: e.message }, e.status || 401); }
+  await env.BOOKS.delete('_inbox/' + decodeURIComponent(p.slice('/api/inbox/'.length)));
   return json({ ok: true });
 }
 
