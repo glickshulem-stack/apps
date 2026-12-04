@@ -240,12 +240,17 @@ async function loadVoices(){
     let acts = '<button class="plain" onclick="playVoice(\''+esc(v.name)+'\')">▶</button>';
     if (on && !v.online && v.up!=='uploading') acts += '<button onclick="voiceAct(\''+esc(v.name)+'\',\'publish\')">Put on website</button>';
     if (on && v.online) acts += '<button class="plain" onclick="voiceAct(\''+esc(v.name)+'\',\'unpublish\')">Take off website</button>';
+    acts += '<button class="plain" onclick="renameVoice(\''+esc(v.name)+'\')">Rename</button>';
     acts += '<button class="plain" onclick="if(confirm(\'Delete the voice '+esc(nice(v.name))+'?\'))voiceAct(\''+esc(v.name)+'\',\'delete\')">Delete</button>';
     return '<div class="item"><div><b>'+esc(nice(v.name))+'</b><div class="m">'+(v.desc?esc(v.desc.slice(0,110))+(v.desc.length>110?'…':'')+' · ':'')+st+'</div></div><div class="acts">'+acts+'</div></div>';
   }).join('') : '<div class="muted">No voices yet. Make one above.</div>';
 }
 let vAudio = null;
 function playVoice(n){ if(vAudio) vAudio.pause(); vAudio = new Audio('/voicefile?name='+encodeURIComponent(n)); vAudio.play(); }
+async function renameVoice(name){
+  const to = prompt('New name for '+nice(name)+':', nice(name)); if(!to || to.trim()===nice(name)) return;
+  const r = await post('/voiceact',{name, action:'rename', to}); if(r.error) alert(r.error); refresh(); setTimeout(loadVoices, 400);
+}
 async function voiceAct(name, action){ await post('/voiceact',{name, action}); refresh(); setTimeout(loadVoices, 400); }
 setInterval(() => { if (tab==='books') loadBooks(); if (tab==='voices') loadVoices(); }, 3000);
 setInterval(() => { if (state && state.signedIn) { loadList('readers'); loadList('requests'); } }, 120000);

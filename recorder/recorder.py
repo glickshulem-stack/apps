@@ -24,7 +24,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import books
 import cloud
 
-VERSION = "0.4.5"
+VERSION = "0.4.6"
 
 HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
@@ -694,6 +694,40 @@ def delete_voice_files(name):
             pass
 
 
+def rename_voice(old, new):
+    """Rename a saved voice; if it was on the website, take the old one off and re-make the 'Hi, I'm <Name>' sample."""
+    new = re.sub(r"[^A-Za-z0-9 _-]+", "", new).strip().replace(" ", "_")[:40]
+    if not new or new == old:
+        raise RuntimeError("Type a new name.")
+    if os.path.exists(os.path.join(VOICE_DIR, new + ".wav")):
+        raise RuntimeError("There is already a voice called " + new.replace("_", " ") + ".")
+    was_online = old in load_settings().get("online_voices", {})
+    for ext in (".wav", ".txt", ".desc"):
+        src = os.path.join(VOICE_DIR, old + ext)
+        if os.path.exists(src):
+            os.replace(src, os.path.join(VOICE_DIR, new + ext))
+    try:
+        os.remove(os.path.join(VOICE_DIR, old + ".m4a"))
+    except OSError:
+        pass
+    with LOCK:
+        if STATE["engine"] == "breeze":
+            STATE["voices"] = breeze_voices()
+        if STATE["voice"] == old:
+            STATE["voice"] = new
+    if was_online:
+        def redo():
+            safe(unpublish_voice, old)
+            safe(publish_voice, new)
+        threading.Thread(target=redo, daemon=True).start()
+    st = load_settings()
+    if st.get("voice_breeze") == old:
+        st["voice_breeze"] = new
+        save_settings(st)
+    log("voice renamed", old, "->", new)
+    return new
+
+
 def voices_info():
     online = load_settings().get("online_voices", {})
     out = []
@@ -886,6 +920,11 @@ class Handler(BaseHTTPRequestHandler):
                 threading.Thread(target=lambda: safe(publish_voice, n), daemon=True).start()
             elif act == "unpublish":
                 threading.Thread(target=lambda: safe(unpublish_voice, n), daemon=True).start()
+            elif act == "rename":
+                try:
+                    rename_voice(n, body.get("to") or "")
+                except Exception as e:
+                    return self.send(400, {"error": str(e)})
             elif act == "delete":
                 delete_voice_files(n)
                 with LOCK:
