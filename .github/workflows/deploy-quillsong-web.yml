@@ -1,0 +1,47 @@
+name: Deploy Quillsong reading website
+on:
+  push:
+    branches: [main]
+    paths: ['quillsong-web/**', '.github/workflows/deploy-quillsong-web.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the Cloudflare secrets are there
+        run: |
+          if [ -z "$CF_TOKEN" ] || [ -z "$CF_ACCOUNT" ]; then
+            echo "::error::Add CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID in GitHub > Settings > Secrets > Actions"; exit 1; fi
+          curl -s -H "Authorization: Bearer $CF_TOKEN" https://api.cloudflare.com/client/v4/user/tokens/verify | jq '{success, status: .result.status}'
+      - name: Make sure the account has a workers.dev address
+        run: |
+          api=https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/workers/subdomain
+          cur=$(curl -s -H "Authorization: Bearer $CF_TOKEN" $api | jq -r '.result.subdomain // empty')
+          if [ -z "$cur" ]; then
+            for name in quillsong-books quillsong-reader quillsong-library; do
+              r=$(curl -s -X PUT -H "Authorization: Bearer $CF_TOKEN" -H 'content-type: application/json' --data "{\"subdomain\":\"$name\"}" $api)
+              echo "$r" | jq -c '{success, errors}'
+              if [ "$(echo "$r" | jq -r .success)" = true ]; then cur=$name; break; fi
+            done
+          fi
+          echo "workers.dev subdomain: $cur"
+          echo "SUB=$cur" >> $GITHUB_ENV
+      - uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: quillsong-web
+          command: deploy
+      - name: Check the site answers
+        run: |
+          sleep 10
+          url=https://read.$SUB.workers.dev
+          echo "Website: $url"
+          curl -s $url/api/ping
+          echo "## Website: $url" >> $GITHUB_STEP_SUMMARY
