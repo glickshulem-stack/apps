@@ -24,7 +24,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import books
 import cloud
 
-VERSION = "0.4.2"
+VERSION = "0.4.3"
 
 HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
@@ -1010,7 +1010,7 @@ def install_update():
                     'move /y "%s" "%s" >nul 2>&1 || goto wait\r\nstart "" "%s"\r\ndel "%%~f0"\r\n' % (new, exe, exe))
         log("installing update", up.get("version"))
         STATE["updating"] = "Restarting…"
-        subprocess.Popen(["cmd", "/c", bat], creationflags=0x08000000)
+        subprocess.Popen(["cmd", "/c", bat], creationflags=0x08000000, env=clean_env())
         time.sleep(1.5)
         ENGINE.stop()
         os._exit(0)
@@ -1031,7 +1031,61 @@ def already_running():
         return False
 
 
+def clean_env():
+    """A new copy of the program must not reuse this copy's unpacked files (they vanish when it quits)."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("_MEI", "_PYI", "PYINSTALLER"))}
+    env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+    return env
+
+
+INSTALL_DIR = os.path.join(os.environ.get("LOCALAPPDATA", HOME), "QuillsongRecorder")
+INSTALLED = os.path.join(INSTALL_DIR, "QuillsongRecorder.exe")
+
+
+def install_self():
+    """Keep ONE copy in a fixed folder with Start menu + desktop shortcuts; tidy downloaded copies.
+    Returns True when this copy handed over to the installed one and should quit."""
+    if os.name != "nt" or not getattr(sys, "frozen", False):
+        return False
+    me = os.path.abspath(sys.executable)
+    try:
+        if os.path.normcase(me) != os.path.normcase(INSTALLED):
+            os.makedirs(INSTALL_DIR, exist_ok=True)
+            vf = os.path.join(INSTALL_DIR, "version.txt")
+            have = open(vf).read().strip() if os.path.exists(vf) and os.path.exists(INSTALLED) else "0"
+            if vtuple(VERSION) >= vtuple(have):
+                shutil.copy2(me, INSTALLED)
+                with open(vf, "w") as f:
+                    f.write(VERSION)
+                log("installed to", INSTALLED)
+        for link in (os.path.join(os.environ.get("APPDATA", ""), r"Microsoft\Windows\Start Menu\Programs\Quillsong Recorder.lnk"),
+                     os.path.join(os.path.expanduser("~"), "Desktop", "Quillsong Recorder.lnk")):
+            if not os.path.exists(link):
+                ps = ("$s=(New-Object -ComObject WScript.Shell).CreateShortcut('%s');$s.TargetPath='%s';"
+                      "$s.WorkingDirectory='%s';$s.Save()" % (link, INSTALLED, INSTALL_DIR))
+                subprocess.run(["powershell", "-NoProfile", "-Command", ps], creationflags=0x08000000, timeout=30)
+        if os.path.normcase(me) != os.path.normcase(INSTALLED):
+            subprocess.Popen([INSTALLED], env=clean_env(), cwd=INSTALL_DIR)
+            return True
+        with open(os.path.join(INSTALL_DIR, "version.txt"), "w") as f:
+            f.write(VERSION)
+        # running from the installed copy: remove downloaded copies like QuillsongRecorder (2).exe
+        dl = os.path.join(os.path.expanduser("~"), "Downloads")
+        for f in os.listdir(dl) if os.path.isdir(dl) else []:
+            if re.match(r"^QuillsongRecorder( ?\(\d+\))?\.exe$", f, re.I):
+                try:
+                    os.remove(os.path.join(dl, f))
+                    log("removed old copy", f)
+                except OSError:
+                    pass
+    except Exception:
+        log("install failed:", traceback.format_exc())
+    return False
+
+
 def main():
+    if not os.environ.get("QR_PORT") and install_self():
+        return
     if not os.environ.get("QR_PORT") and already_running():
         return
     log("Quillsong Recorder", VERSION, "starting")
