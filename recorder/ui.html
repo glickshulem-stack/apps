@@ -151,7 +151,7 @@ async function setEngines(n){ await post('/engines',{n}); refresh(); }
 async function loadGpu(){ try{ const g = await (await fetch('/gpu')).json();
   $('gpu').innerHTML = g.error ? 'Could not read the graphics card.' : esc(g.name)+' · working <b>'+g.use+'%</b> · '+g.temp+'°C · fan '+g.fan+'% · memory '+(g.mem/1024).toFixed(1)+' of '+(g.memTotal/1024).toFixed(0)+' GB · '+Math.round(g.power)+' W'; }catch(e){} }
 setInterval(()=>{ if(tab==='books') loadGpu(); }, 3000);
-async function jobAct(id, action, voice){ const b=event&&event.target&&event.target.tagName==='BUTTON'?event.target:null; if(b){ b.textContent={resume:'Resuming…',pause:'Pausing…',stop:'Stopping…',remove:'Removing…'}[action]||'…'; b.disabled=true; } post('/jobact',{id, action, voice}).then(refresh); }
+async function jobAct(id, action, voice){ const b=event&&event.target&&event.target.tagName==='BUTTON'?event.target:null; if(b){ b.textContent={resume:'Resuming…',pause:'Pausing…',stop:'Stopping…',remove:'Removing…',uploadnow:'Uploading…'}[action]||'…'; b.disabled=true; } post('/jobact',{id, action, voice}).then(refresh); }
 async function checkUpd(){ $('updInfo').textContent='Checking…'; await post('/checkupdate',{}); refresh(); }
 async function doUpdate(){ if(state && state.jobs.some(j=>['recording','waiting','paused'].includes(j.status)) && !confirm('A book is recording. Update now? It pauses and carries on by itself after the update (finished chapters are kept).')) return; const r = await post('/update',{}); if(!r.ok) say(r.error); }
 function post(path, body){ return fetch(path,{method:'POST',body:JSON.stringify(body)}).then(r=>r.json()); }
@@ -368,6 +368,7 @@ function render(s){
     const vsel = '<select onchange="jobAct(\''+id+'\',\'voice\',this.value)">'+state.voices.map(v=>'<option value="'+esc(v)+'"'+(v===j.voice?' selected':'')+'>'+esc(nice(v))+'</option>').join('')+'</select>';
     const pub = '<label style="margin-left:8px;white-space:nowrap"><input type="checkbox" '+(j.publish?'checked':'')+' onchange="post(\'/jobact\',{id:\''+id+'\',action:\'publish\',on:this.checked})"> Publish when done</label>';
     const live = '<label style="margin-left:8px;white-space:nowrap"><input type="checkbox" '+(j.live?'checked':'')+' onchange="post(\'/jobact\',{id:\''+id+'\',action:\'live\',on:this.checked})"> Publish each chapter as it\'s done</label>';
+    const upNow = !j.live && (j.status==='recording'||j.status==='paused') ? A('uploadnow','⬆ Upload now') : '';
     const upl = j.live && j.status==='recording' ? '<div class="done" style="font-size:12px;margin-top:2px">On the website: '+(j.uploaded||0)+' of '+j.chapters+' chapters'+(j.uploadEta?' · all ready about '+new Date(j.uploadEta).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'}):'')+'</div>' : '';
     const vchk = state.voices.map(v=>'<label style="margin-right:10px;white-space:nowrap"><input type="checkbox" name="v'+id+'" value="'+esc(v)+'"'+(v===j.voice?' checked':'')+'> '+esc(nice(v))+'</label>').join('');
     const picked = (pickedV[id] || [j.voice]).filter(Boolean);
@@ -375,8 +376,8 @@ function render(s){
     const psel = '<select class="pubsel" onchange="pubMode(\''+id+'\',this.value)"><option value="live"'+(j.live?' selected':'')+'>Each chapter as it\'s done</option><option value="done"'+(!j.live&&j.publish?' selected':'')+'>When the whole book is done</option><option value="no"'+(!j.publish?' selected':'')+'>Not yet (I\'ll listen first)</option></select>';
     if (j.status==='ready') { line='<div class="jrow"><span class="lbl">Voices</span>'+vdrop+'<span class="lbl">Website</span>'+psel+'</div>'; btn='<button class="gold" onclick="startJob(\''+id+'\')">▶ Start</button>'+rm; }
     else if (j.status==='waiting') { place++; line = live+'<br>'+(!firstRec && place===1) ? 'Starting…' : 'Waiting in line ('+(place+(firstRec?1:0))+(place+(firstRec?1:0)===2?'nd':place+(firstRec?1:0)===3?'rd':'th')+'), starts when the book before it is done'; btn=A('pause','Pause')+A('stop','Stop')+rm; }
-    else if (j.status==='recording') { line='Recording chapter '+esc(j.chapter||'1')+' · '+(j.pct||0)+'% · '+eta(j.eta)+pub; btn=A('pause','⏸ Pause')+A('stop','Stop','plain','Stop this book? What is done so far is kept, and Start goes on from there.')+rm; }
-    else if (j.status==='paused') { line='Paused at '+(j.pct||0)+'% '+live; btn=A('resume','▶ Resume','gold')+A('stop','Stop')+rm; }
+    else if (j.status==='recording') { line='Recording chapter '+esc(j.chapter||'1')+' · '+(j.pct||0)+'% · '+eta(j.eta)+pub+upl; btn=upNow+A('pause','⏸ Pause')+A('stop','Stop','plain','Stop this book? What is done so far is kept, and Start goes on from there.')+rm; }
+    else if (j.status==='paused') { line=(j.note?esc(j.note):'Paused at '+(j.pct||0)+'%')+upl; btn=upNow+A('resume','▶ Resume','gold')+A('stop','Stop')+rm; }
     else if (j.status==='stopped' || j.status==='cancelled') { line='Stopped at '+(j.pct||0)+'%. Start goes on from where it stopped. Voice: '+vsel+live; btn=A('start','▶ Start','gold')+rm; }
     else if (j.status==='failed') { line='<span class="err">Failed: '+esc(j.error)+'</span>'; btn=A('start','Try again','gold')+'<button class="plain" onclick="copyLog()">Copy log</button>'+rm; }
     if (j.skipped && j.skipped.length) line += '<div class="err" style="margin-top:4px">⚠ '+j.skipped.length+(j.skipped.length>1?' lines':' line')+' could not be read and were skipped:</div>' + j.skipped.map(k=>'<div class="err" style="font-size:12px">• '+esc(k.chapter)+': “'+esc(k.text)+'”</div>').join('');
