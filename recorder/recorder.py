@@ -26,7 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import books
 import cloud
 
-VERSION = "0.6.5"
+VERSION = "0.6.6"
 
 HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
@@ -572,6 +572,7 @@ def record(job):
         chapters.append({"title": ch["title"], "paras": [books.sentences(p) for p in ch["paras"]]})
     total = sum(len(s) for c in chapters for p in c["paras"] for s in p) or 1
     done = 0
+    done0 = [0]  # chapters recorded before this start don't count toward the speed
     t_start = time.time()
     meta = {"format": 1, "title": book["title"], "author": book["author"], "voice": voice, "engine": ENGINE.kind,
             "recorder": VERSION, "cover": "cover.jpg" if book.get("cover") else None, "chapters": []}
@@ -605,6 +606,8 @@ def record(job):
                 meta["chapters"].append({"title": ch["title"], "audio": name + ".m4a", "text": name + ".json",
                                          "duration": info["duration"]})
                 done += chars
+                done0[0] += chars
+                t_start = time.time()
                 if want_live():
                     live.chapter_done(ci, name, 0)
                 continue
@@ -637,7 +640,9 @@ def record(job):
             for si, s in enumerate(para):
                 while job.get("paused") and not job.get("cancel"):
                     job["status"] = "paused"
+                    want_live()  # "Upload now" works while paused too
                     time.sleep(0.5)
+                job.pop("note", None)
                 if job["status"] == "paused":
                     job["status"] = "recording"
                 if job.get("cancel"):
@@ -659,7 +664,9 @@ def record(job):
                 done += len(s)
                 el = time.time() - t_start
                 job["pct"] = round(done * 100.0 / total, 1)
-                job["eta"] = int(el / max(done, 1) * (total - done))
+                new = done - done0[0]
+                job["eta"] = int(el / new * (total - done)) if new > 2000 else None  # real speed, after a little work
+                want_live()  # "Upload now" pressed in the middle of a chapter
             paras_out.append(sents)
         pool.shutdown(wait=False)
         tmp = os.path.join(folder, name + ".wav")
@@ -840,6 +847,11 @@ def worker(eng=None, need=None):
             log("record failed:", traceback.format_exc())
             job["status"], job["error"] = "failed", str(e)[:300]
         job["_running"] = False
+        if eng is ENGINE:  # the other book was paused by "one book at a time": it goes on now
+            for j in STATE["jobs"]:
+                if j.get("autopaused") and j["status"] == "paused":
+                    j["paused"] = j["autopaused"] = False
+                    break
 
 
 # ---------------------------------------------------------------- the website (cloud.py)
@@ -1072,7 +1084,7 @@ def voices_info():
 def public_jobs():
     out = []
     for j in STATE["jobs"]:
-        out.append({k: j.get(k) for k in ("id", "name", "title", "status", "pct", "eta", "chapter", "chapters", "error", "voice", "folder", "skipped")}
+        out.append({k: j.get(k) for k in ("id", "name", "title", "status", "pct", "eta", "chapter", "chapters", "error", "voice", "folder", "skipped", "note")}
                     | {"publish": j.get("publish", True), "live": j.get("live"), "uploaded": j.get("uploaded"), "uploadEta": j.get("uploadEta"),
                        "eng2": j.get("_eng") is ENGINE2})
     return out
@@ -1232,6 +1244,9 @@ class Handler(BaseHTTPRequestHandler):
                     continue
                 if act == "publish":
                     j["publish"] = bool(body.get("on"))
+                elif act == "uploadnow":
+                    j["live"] = j["publish"] = True
+                    j["note"] = "Uploading the finished chapters…"
                 elif act == "live":
                     j["live"] = bool(body.get("on"))
                     if j["live"]:
@@ -1360,7 +1375,11 @@ class Handler(BaseHTTPRequestHandler):
                 STATE.pop("engine2Err", None)
                 threading.Thread(target=start_second, daemon=True).start()
             elif st["engines"] == 1:
-                STATE["engine2"] = None  # a book already on it finishes first
+                STATE["engine2"] = None
+                for j in STATE["jobs"]:  # Su: going back to one book at a time pauses the second book
+                    if j.get("_eng") is ENGINE2 and j["status"] == "recording":
+                        j["paused"], j["autopaused"] = True, True
+                        j["note"] = "Paused: one book at a time. It continues when the other book is done."
                 threading.Thread(target=lambda: (time.sleep(1), not any(j.get("_eng") is ENGINE2 and j["status"] in ("recording", "paused") for j in STATE["jobs"]) and ENGINE2.stop()), daemon=True).start()
             return self.send(200, {"ok": True})
         if self.path == "/checkupdate":
