@@ -1,0 +1,79 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Page turn demo</title>
+<link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0f1626;--gold:#d4a64a;--paper:#f6efe0}
+html,body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;margin:0;height:100%;background:var(--bg);overflow:hidden;font-family:Inter,sans-serif;color:#f1f3f8}
+#top{height:52px;display:flex;align-items:center;justify-content:space-between;padding:0 16px;padding-top:env(safe-area-inset-top)}
+#top b{font:600 15px Inter;color:#e2bc6a}#top small{color:#a8b2c7}
+#stage{position:absolute;left:0;right:0;top:calc(52px + env(safe-area-inset-top));bottom:calc(40px + env(safe-area-inset-bottom));display:flex;align-items:center;justify-content:center}
+#book{margin:0 auto}
+.pg{background:var(--paper);color:#2b2418;overflow:hidden}
+.pg .in{position:absolute;inset:0;padding:22px 24px 34px;font:400 19px/1.65 Literata,Georgia,serif}
+.pg.--left .in{box-shadow:inset -18px 0 24px -18px #8a765066}
+.pg.--right .in{box-shadow:inset 18px 0 24px -18px #8a765066}
+.pg p{margin:0 0 .8em;text-indent:1.2em}.pg p.cont{text-indent:0}
+.pg h3{font:600 1.15em Literata,serif;margin:.4em 0 1em;text-align:center}
+.pg .no{position:absolute;bottom:10px;left:0;right:0;text-align:center;font:600 12px Inter;color:#8a7650}
+.cur{background:#efd9a6;border-radius:3px}
+#meas{position:absolute;visibility:hidden;left:-9999px;top:0}
+body.land #hint{display:none}body.land #stage{bottom:calc(6px + env(safe-area-inset-bottom))}body.land #top{height:40px}body.land #stage{top:40px}body.land .pg .in{font-size:17px;padding:16px 22px 30px}
+#hint{position:absolute;bottom:calc(10px + env(safe-area-inset-bottom));left:0;right:0;text-align:center;color:#a8b2c7;font-size:13px}
+</style></head><body>
+<div id="top"><b>Pride and Prejudice</b><small>Page turn demo</small></div>
+<div id="stage"><div id="book"></div></div>
+<div id="hint">Swipe or drag a page corner. Turn the phone sideways for a two-page book.</div>
+<div id="meas"></div>
+<script src="page-flip.browser.js"></script>
+<script>
+const PARAS = [["It is a truth universally acknowledged, that a single man in possession of a good fortune, must be in want of a wife."], ["However little known the feelings or views of such a man may be on his first entering a neighbourhood, this truth is so well fixed in the minds of the surrounding families, that he is considered the rightful property of some one or other of their daughters."], ["\u201cMy dear Mr. Bennet,\u201d said his lady to him one day, \u201chave you heard that Netherfield Park is let at last?\u201d", "Mr. Bennet replied that he had not."], ["\u201cBut it is,\u201d returned she; \u201cfor Mrs. Long has just been here, and she told me all about it.\u201d", "Mr. Bennet made no answer."], ["It is a truth universally acknowledged, that a single man in possession of a good fortune, must be in want of a wife."], ["However little known the feelings or views of such a man may be on his first entering a neighbourhood, this truth is so well fixed in the minds of the surrounding families, that he is considered the rightful property of some one or other of their daughters."], ["\u201cMy dear Mr. Bennet,\u201d said his lady to him one day, \u201chave you heard that Netherfield Park is let at last?\u201d", "Mr. Bennet replied that he had not."], ["\u201cBut it is,\u201d returned she; \u201cfor Mrs. Long has just been here, and she told me all about it.\u201d", "Mr. Bennet made no answer."], ["It is a truth universally acknowledged, that a single man in possession of a good fortune, must be in want of a wife."], ["However little known the feelings or views of such a man may be on his first entering a neighbourhood, this truth is so well fixed in the minds of the surrounding families, that he is considered the rightful property of some one or other of their daughters."], ["\u201cMy dear Mr. Bennet,\u201d said his lady to him one day, \u201chave you heard that Netherfield Park is let at last?\u201d", "Mr. Bennet replied that he had not."], ["\u201cBut it is,\u201d returned she; \u201cfor Mrs. Long has just been here, and she told me all about it.\u201d", "Mr. Bennet made no answer."]];
+let pf = null;
+function paginate(w, h) {
+  const meas = document.getElementById('meas'); meas.innerHTML = '';
+  const pages = [];
+  const newPage = () => { const pg = document.createElement('div'); pg.className = 'pg'; pg.style.cssText = `position:relative;width:${w}px;height:${h}px`;
+    const inn = document.createElement('div'); inn.className = 'in'; pg.appendChild(inn); meas.appendChild(pg); pages.push(pg); return inn; };
+  let inn = newPage();
+  const fits = () => inn.scrollHeight <= inn.clientHeight;
+  let n = 0;
+  for (let rep = 0; rep < 3; rep++) {
+    const h3 = document.createElement('h3'); h3.textContent = 'Chapter ' + (rep + 1); inn.appendChild(h3);
+    if (!fits()) { h3.remove(); inn = newPage(); inn.appendChild(h3); }
+    for (const para of PARAS) {
+      let p = document.createElement('p'); inn.appendChild(p);
+      for (const t of para) {
+        const s = document.createElement('span'); s.className = 's'; s.dataset.i = n++; s.textContent = t + ' ';
+        p.appendChild(s);
+        if (!fits()) { s.remove(); const had = p.childNodes.length; if (!had) p.remove(); inn = newPage(); p = document.createElement('p'); if (had) p.className = 'cont'; inn.appendChild(p); p.appendChild(s);
+          if (!fits()) {   // one sentence taller than a page: split it by words
+            const words = s.textContent.split(' '); s.textContent = ''; let part = s;
+            for (const w of words) { part.textContent += w + ' '; if (!fits()) { part.textContent = part.textContent.slice(0, -(w.length + 1));
+              inn = newPage(); p = document.createElement('p'); p.className = 'cont'; inn.appendChild(p); part = s.cloneNode(); part.textContent = w + ' '; p.appendChild(part); } }
+          } }
+      }
+    }
+  }
+  pages.forEach((pg, i) => { const no = document.createElement('div'); no.className = 'no'; no.textContent = (i + 1) + ' / ' + pages.length; pg.appendChild(no); });
+  if (pages.length % 2) { const inn2 = newPage(); }
+  return pages;
+}
+function build() {
+  document.body.classList.toggle('land', innerWidth > innerHeight && innerWidth > 560);
+  const st = document.getElementById('stage'), W = st.clientWidth, H = st.clientHeight, land = document.body.classList.contains('land');
+  const ph = Math.floor(land ? H - 8 : H - 8), pw = Math.floor(land ? Math.min((W - 60) / 2, ph * 1.1) : W - 24);
+  if (pf) { try { pf.destroy(); } catch {} pf = null; st.innerHTML = '<div id="book"></div>'; }
+  const pages = paginate(pw, ph);
+  pages.forEach(p => { p.style.position = ''; });
+  const book = document.getElementById('book');
+  book.style.width = (land ? pw * 2 : pw) + 'px'; book.style.height = ph + 'px';
+  pages.forEach(p => book.appendChild(p));
+  pf = new St.PageFlip(book, { width: pw, height: ph, size: 'fixed', usePortrait: !land, showCover: false, drawShadow: true,
+    maxShadowOpacity: 0.6, flippingTime: 750, mobileScrollSupport: false, swipeDistance: 20, showPageCorners: true });
+  pf.loadFromHTML(book.querySelectorAll('.pg'));
+  book.querySelectorAll('.s[data-i="1"]').forEach(e => e.classList.add('cur'));
+  window.pf = pf;
+}
+let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(build, 250); });
+Promise.all([document.fonts.load('400 19px Literata'), document.fonts.load('600 19px Literata')]).catch(() => {}).then(() => document.fonts.ready).then(build);
+</script></body></html>
