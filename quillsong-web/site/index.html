@@ -117,10 +117,10 @@ input,textarea{font:inherit}
 #meas{position:absolute;left:-9999px;top:0;visibility:hidden;pointer-events:none}
 .pg{background:var(--paper);overflow:hidden}
 .pg .txt{position:absolute;inset:0;padding:18px 22px 30px;will-change:auto}
-.pg.--left .txt{box-shadow:inset -16px 0 22px -16px rgba(0,0,0,.28)}
-.pg.--right .txt{box-shadow:inset 16px 0 22px -16px rgba(0,0,0,.28)}
-#reader[data-look=paper] .pg.--left .txt{box-shadow:inset 0 0 30px #d9c8a3,inset -18px 0 24px -16px rgba(80,60,20,.35)}
-#reader[data-look=paper] .pg.--right .txt{box-shadow:inset 0 0 30px #d9c8a3,inset 18px 0 24px -16px rgba(80,60,20,.35)}
+.pg.--left .txt{box-shadow:inset -26px 0 26px -20px rgba(0,0,0,.35)}
+.pg.--right .txt{box-shadow:inset 26px 0 26px -20px rgba(0,0,0,.35)}
+#reader[data-look=paper] .pg.--left .txt{box-shadow:inset 0 0 22px rgba(170,140,90,.14),inset -26px 0 26px -20px rgba(90,70,30,.30)}
+#reader[data-look=paper] .pg.--right .txt{box-shadow:inset 0 0 22px rgba(170,140,90,.14),inset 26px 0 26px -20px rgba(90,70,30,.30)}
 .coverpg{height:100%;overflow:hidden}.pg .coverpg img{max-height:58%;min-height:0}
 .draftnote{margin:0 0 1em;padding:8px 12px;border-radius:10px;border:1px dashed currentColor;opacity:.8;font:600 13px/1.4 Inter,sans-serif;text-align:center}
 .pgno{z-index:5;position:absolute;left:0;right:0;bottom:8px;text-align:center;font:600 12px Inter,sans-serif;color:var(--muted);pointer-events:none}
@@ -192,9 +192,9 @@ input,textarea{font:inherit}
 #reader[data-look=navy] .s.cur{background:#d4a64a33}
 #reader[data-look=navy] .pl{background:var(--card);border-top:1px solid var(--line)}
 
-#reader[data-look=paper]{background:var(--bg);--paper:#f6efe0;--paper2:#e6dcc4;--paper3:#fffaf0}
+#reader[data-look=paper]{background:var(--bg);--paper:#fbf6ea;--paper2:#ece3cf;--paper3:#fffcf4}
 #reader[data-look=paper] .page{background:transparent}
-#reader[data-look=paper] .pg .txt{box-shadow:inset 0 0 30px #d9c8a3}
+#reader[data-look=paper] .pg .txt{box-shadow:inset 0 0 22px rgba(170,140,90,.16)}
 #reader[data-look=paper] .txt{color:#2b2418}
 #reader[data-look=paper] .s.cur{background:#efd9a6}
 
@@ -203,6 +203,21 @@ input,textarea{font:inherit}
 #reader[data-look=night] .s.cur{color:#fff8e6;text-shadow:0 0 14px #d4a64a66}
 #reader[data-look=night] .pl{margin:0 12px calc(10px + var(--safe-b));padding:12px 16px 14px;background:#141a28;border:1px solid #d4a64a55;border-radius:22px}
 #reader[data-look=night] .pp{background:transparent;border:2px solid var(--gold2);color:var(--gold2);width:58px;height:58px}
+/* full-screen book: the bars float over the page and hide after a few seconds (tap the middle to show them) */
+#reader{--barbg:rgba(15,22,38,.96);--cover1:#6b2a35;--cover2:#45161f;--stk1:#d9cfb7;--stk2:#f3ecdc}
+#reader[data-look=night]{--barbg:rgba(7,9,15,.96);--cover1:#1a2030;--cover2:#0d1018;--stk1:#2a3142;--stk2:#151a26}
+#reader[data-look=navy]{--cover1:#2a3753;--cover2:#172136;--stk1:#2a3753;--stk2:#1f2b43}
+#reader .top{position:absolute;left:0;right:0;top:0;z-index:30;background:var(--barbg);transition:transform .3s,opacity .3s}
+#reader .pl{position:absolute;left:0;right:0;bottom:0;z-index:30;background:var(--barbg);transition:transform .3s,opacity .3s}
+#reader.immersive .top{transform:translateY(-100%);opacity:0;pointer-events:none}
+#reader.immersive .pl{transform:translateY(100%);opacity:0;pointer-events:none}
+#reader .page{padding:calc(14px + var(--safe-t)) 0 calc(14px + var(--safe-b))}
+#book{position:relative}
+#book::before{content:'';position:absolute;inset:-8px -10px;border-radius:7px;background:linear-gradient(135deg,var(--cover1),var(--cover2));box-shadow:0 16px 40px rgba(0,0,0,.55);z-index:-2}
+#book::after{content:'';position:absolute;top:3px;bottom:3px;left:-5px;right:-5px;z-index:-1;border-radius:2px;
+  background:linear-gradient(to right,var(--stk1) 0,var(--stk2) 1px,var(--stk1) 2px,var(--stk2) 3px,var(--stk1) 4px,transparent 5px,transparent calc(100% - 5px),var(--stk1) calc(100% - 4px),var(--stk2) calc(100% - 3px),var(--stk1) calc(100% - 2px),var(--stk2) calc(100% - 1px),var(--stk1) 100%)}
+.backread{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(150px + var(--safe-b));z-index:31;padding:10px 18px;border-radius:999px;background:linear-gradient(var(--btn1),var(--btn2));color:var(--btntext);font-weight:600;font-size:14px;box-shadow:0 6px 18px rgba(0,0,0,.45)}
+#reader.immersive .backread{bottom:calc(22px + var(--safe-b))}
 /* phone sideways: slim top bar and a one-row player so the open book gets the room */
 @media (orientation:landscape) and (max-height:540px){
   #reader .hd{padding:calc(4px + var(--safe-t)) 18px 2px}
@@ -322,6 +337,7 @@ input,textarea{font:inherit}
     <button class="ic" id="rSave" aria-label="Save on this phone"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 20h14"/></svg></button>
   </div>
   <div class="page" id="page"><div id="book"></div><div id="meas" aria-hidden="true"></div></div>
+  <button class="backread hidden" id="backRead">↩ Back to reading</button>
   <div class="pl"><div class="in">
     <button class="vchip hidden" id="rVoice"></button>
     <div class="bar" id="bar"><div class="tr"></div><div class="fi" id="fill"></div><div class="kn" id="knob"></div></div>
@@ -352,7 +368,7 @@ input,textarea{font:inherit}
 
 <script src="/page-flip.browser.js"></script>
 <script type="module">
-const VERSION = '0.8.0';
+const VERSION = '0.9.0';
 const FB_CONFIG = { apiKey:'AIzaSyC9HRHjPw7WebTY-6OaRipAcC5rtNMH8dA', authDomain:'app-vault-962b9.firebaseapp.com', projectId:'app-vault-962b9' };
 const FB_SDK = 'https://www.gstatic.com/firebasejs/10.14.1/';
 const DEV = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && new URLSearchParams(location.search).has('dev');
@@ -779,7 +795,7 @@ async function openBook(id) {
   setVoiceChip();
   $('rTitle').textContent = b.title;
   setSaveIcon();
-  show('reader');
+  show('reader'); showUI(true);
   const p = progress()[id] || { ch: 0, t: 0 };
   await loadChapter(Math.min(p.ch, cv().chapters.length - 1), p.t || 0, false);
 }
@@ -799,7 +815,7 @@ function chapterHTML(b, ch, c, data, note) {
 // atEnd: open on the last page (going back a chapter); fromIdx: start the audio at this sentence
 async function loadChapter(ch, t, play, atEnd, fromIdx) {
   const b = cur.book, v = cv(), c = v.chapters[ch];
-  cur.ch = ch; cur.idx = -1;
+  cur.ch = ch; cur.idx = -1; pager.browsing = false; $('backRead').classList.add('hidden');
   $('rChap').textContent = `Chapter ${ch + 1} of ${v.chapters.length}`;
   clearTimeout(cur.waitT); cur.waiting = false;
   if (c.pending) return showPending(ch, play, atEnd);
@@ -809,7 +825,7 @@ async function loadChapter(ch, t, play, atEnd, fromIdx) {
   await fontsReady();
   renderPages(chapterHTML(b, ch, c, cur.data, ''), atEnd ? 1e9 : 0);
   if (fromIdx != null && cur.sents[fromIdx]) t = cur.sents[fromIdx].s;
-  if (atEnd) userScrollAt = Date.now();
+  if (atEnd) { userScrollAt = Date.now(); pager.browsing = true; }
   audio.src = fileUrl(b.id, v.path + c.audio);
   audio.playbackRate = bookPref('speed');
   const go = () => { audio.currentTime = t || 0; audio.playbackRate = bookPref('speed'); tick(!atEnd); };
@@ -873,17 +889,19 @@ function highlight(i, force) {
   cur.idx = i;
   const els = cur.els[i]; if (!els) return;
   els.forEach(e => e.classList.add('cur'));
-  if (Date.now() - userScrollAt > 6000 || force) goPage(pageOfIdx(i), !force);
+  if (force) pager.browsing = false;
+  if (!pager.browsing) goPage(pageOfIdx(i), !force);
+  updBack();
 }
 
 // ---------- pages: a real paper page curl (StPageFlip, MIT) — 0.8.0 ----------
 // The chapter is cut into page-sized pieces (sentence by sentence, long sentences split by words).
 // Upright phone = one page; sideways = an open book with two pages.
-const pager = { page: 0, pages: 1, land: false, pf: null, html: '' };
+const pager = { page: 0, pages: 1, land: false, pf: null, html: '', browsing: false, userFlip: false };
 function pageSize() {
-  const pg = $('page'), W = pg.clientWidth, H = pg.clientHeight;
+  const pg = $('page'), cs = getComputedStyle(pg), W = pg.clientWidth, H = pg.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
   const land = W > H * 1.15 && W > 560;
-  const ph = Math.max(120, Math.floor(H - (land ? 6 : 10))), pw = Math.floor(land ? Math.min((W - 32) / 2, ph * 0.95) : W - 20);
+  const ph = Math.max(120, Math.floor(H - 6)), pw = Math.floor(land ? Math.min((W - 48) / 2, ph * 0.95) : W - 30);
   return { land, pw, ph };
 }
 function paginate(src, pw, ph) {
@@ -948,10 +966,26 @@ function renderPages(html, at = 0) {
     maxShadowOpacity: 0.55, flippingTime: 700, mobileScrollSupport: false, swipeDistance: 25, showPageCorners: true,
     disableFlipByClick: true, startPage: pager.page, autoSize: false });
   pf.loadFromHTML(book.querySelectorAll('.pg'));
-  pf.on('flip', e => { pager.page = e.data; });
-  pf.on('changeState', e => { if (e.data === 'user_fold' || e.data === 'fold_corner') userScrollAt = Date.now(); });
+  pf.on('flip', e => { pager.page = e.data; if (pager.userFlip) { pager.browsing = true; pager.userFlip = false; } updBack(); });
+  pf.on('changeState', e => { if (e.data === 'user_fold' || e.data === 'fold_corner') { pager.userFlip = true; userScrollAt = Date.now(); } });
   pager.pf = pf;
+  if (renderPages.sized) renderPages.sized();
 }
+// bars: shown when the book opens or the middle is tapped, hidden again after 4 s (not while a sheet is open)
+let uiT = 0;
+function showUI(on) {
+  $('reader').classList.toggle('immersive', !on);
+  clearTimeout(uiT);
+  if (on) uiT = setTimeout(function hide() { if (document.querySelector('.sheet.on') || dragging) { uiT = setTimeout(hide, 2000); return; } $('reader').classList.add('immersive'); }, 4000);
+}
+for (const el of document.querySelectorAll('#reader .top, #reader .pl')) el.addEventListener('pointerdown', () => showUI(true));
+// "Back to reading": shown while you look at other pages than the one being read
+function updBack() {
+  const away = pager.browsing && cur.idx >= 0 && spread(pageOfIdx(cur.idx)) !== spread(pager.page);
+  if (pager.browsing && cur.idx >= 0 && !away) pager.browsing = false;   // you turned back to it yourself
+  $('backRead').classList.toggle('hidden', !away);
+}
+$('backRead').onclick = () => { pager.browsing = false; goPage(pageOfIdx(cur.idx), true); updBack(); };
 const pageOfIdx = i => { const el = (cur.els[i] || [])[0]; const pg = el && el.closest('.pg'); return pg ? +pg.dataset.n : pager.page; };
 const spread = n => pager.land ? n >> 1 : n;
 function goPage(n, anim = true) {
@@ -961,7 +995,7 @@ function goPage(n, anim = true) {
   if (pf.getState && pf.getState() !== 'read') return;   // never fight a finger
   const near = Math.abs(spread(n) - spread(pager.page)) === 1;
   pager.page = n;
-  if (anim && near) pf.flip(n, 'top'); else pf.turnToPage(n);
+  if (anim && near) pf.flip(n, 'bottom'); else pf.turnToPage(n);
 }
 function keepPlace() {
   if (!cur.book || !pager.html || !$('reader').classList.contains('on')) return;
@@ -981,20 +1015,31 @@ async function turn(dir) {
     if (cur.ch > 0) { const playing = !audio.paused; await loadChapter(cur.ch - 1, 0, false, true); userScrollAt = Date.now(); if (playing) audio.play().catch(() => {}); }
     return;
   }
-  if (pager.pf) dir > 0 ? pager.pf.flipNext('top') : pager.pf.flipPrev('top');
+  pager.browsing = true;
+  if (pager.pf) dir > 0 ? pager.pf.flipNext('bottom') : pager.pf.flipPrev('bottom');
 }
 (() => {
   const pg = $('page');
   pg.addEventListener('scroll', () => { pg.scrollLeft = 0; pg.scrollTop = 0; });
   // taps on a sentence + swipes past the first/last page (StPageFlip handles the curl itself)
-  let x0 = null, y0 = 0, t0 = 0, p0 = 0;
+  let x0 = null, y0 = 0, t0 = 0, p0 = 0, lastTap = { t: 0 };
   pg.addEventListener('pointerdown', e => { x0 = e.clientX; y0 = e.clientY; t0 = Date.now(); p0 = pager.page; });
   pg.addEventListener('pointerup', e => {
     if (x0 === null) return;
     const dx = e.clientX - x0, dy = e.clientY - y0; x0 = null;
     if (Math.abs(dx) < 10 && Math.abs(dy) < 10 && Date.now() - t0 < 500) {
-      const s = e.target.closest('.s'); if (!s || cur.waiting || !cur.sents[+s.dataset.i] || cur.sents[+s.dataset.i].s == null) return;
-      seek(cur.sents[+s.dataset.i].s); if (audio.paused) audio.play().catch(() => {});
+      // tap the sides = turn the page; tap the middle = show/hide the bars; double-tap a sentence = read from there
+      const r = pg.getBoundingClientRect(), fx = (e.clientX - r.left) / r.width;
+      if (fx < 0.18) return turn(-1);
+      if (fx > 0.82) return turn(1);
+      const s = e.target.closest('.s'), now = Date.now();
+      if (s && now - lastTap.t < 350 && lastTap.i === s.dataset.i) {
+        clearTimeout(lastTap.timer); lastTap.t = 0;
+        if (cur.waiting || !cur.sents[+s.dataset.i] || cur.sents[+s.dataset.i].s == null) return;
+        seek(cur.sents[+s.dataset.i].s); if (audio.paused) audio.play().catch(() => {});
+        return;
+      }
+      lastTap = { t: now, i: s && s.dataset.i, timer: setTimeout(() => showUI($('reader').classList.contains('immersive')), 300) };
       return;
     }
     if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) && pager.page === p0) {
@@ -1009,10 +1054,14 @@ async function turn(dir) {
     if (e.key === 'ArrowLeft' || e.key === 'PageUp') turn(-1);
     if (e.key === ' ') { e.preventDefault(); $('bPlay').click(); }
   });
-  let rz, lastW = 0, lastH = 0;
-  addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => {
-    const W = pg.clientWidth, H = pg.clientHeight; if (Math.abs(W - lastW) < 2 && Math.abs(H - lastH) < 40) return;
-    lastW = W; lastH = H; if (cur.book && $('reader').classList.contains('on')) keepPlace(); }, 200); });
+  // turning the phone: re-cut the pages whenever the page size changes (iPhone reports the new size late, so check twice)
+  let rz, rz2, lastKey = '';
+  const check = () => { if (!cur.book || !$('reader').classList.contains('on')) return;
+    const k = JSON.stringify(pageSize()); if (k === lastKey) return; lastKey = k; keepPlace(); };
+  const onSize = () => { clearTimeout(rz); clearTimeout(rz2); rz = setTimeout(check, 250); rz2 = setTimeout(check, 800); };
+  addEventListener('resize', onSize); addEventListener('orientationchange', onSize);
+  if (window.visualViewport) visualViewport.addEventListener('resize', onSize);
+  renderPages.sized = () => { lastKey = JSON.stringify(pageSize()); };
 })();
 let dragging = false;
 function tick(force) {

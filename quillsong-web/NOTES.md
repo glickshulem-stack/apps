@@ -42,3 +42,9 @@ An invite-only website where approved readers read Su's books with the audio the
 - Books with "series": {id,title,number,of} group into one stack on the shelf -> series screen (partName() strips the omnibus title).
 - Speed + text size saved per book in localStorage qs-bookPrefs; new books start at the defaults.
 - Voices + "Message or request a book" moved to Settings › More. A message = bookRequests doc with title "💬 Message", text in note (no rules change).
+
+## 0.9.0: full-screen book
+- Top bar + player float over the book (absolute) and hide after 4 s (#reader.immersive); single tap in the middle toggles them, tap the side 18% = turn page, DOUBLE-tap a sentence = read from there.
+- No more auto-return after 6 s: turning away sets pager.browsing and shows "↩ Back to reading"; turning back yourself clears it.
+- Book look: leather cover behind (#book::before), page-stack edges (#book::after), lighter cream paper, soft fold at the spine. Pages lift from the bottom corner.
+- Rotation: re-cut pages when pageSize() changes (resize + orientationchange + visualViewport, checked at 250 and 800 ms).
