@@ -19,12 +19,13 @@ import urllib.request
 import wave
 import webbrowser
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import books
 import cloud
 
-VERSION = "0.4.8"
+VERSION = "0.4.9"
 
 HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
@@ -75,6 +76,7 @@ STATE = {"version": VERSION, "setup": "starting", "setupMsg": "Getting ready…"
          "voices": [], "voice": None, "engine": "breeze", "ideas": None, "jobs": [], "outDir": OUT, "error": None}
 LOCK = threading.Lock()
 JOBQ = queue.Queue()
+POWER = {"gentle": 1, "normal": 2, "full": 4}
 QUEUE_DIR = os.path.join(HOME, "queue")  # unfinished books survive closing, crashes and restarts
 QUEUE_FILE = os.path.join(QUEUE_DIR, "queue.json")
 
@@ -545,6 +547,20 @@ def record(job):
             pcm.extend(b"\0\0" * n)
             t += n / rate
 
+        flat = [x for para in ch["paras"] for x in para]
+        pool = ThreadPoolExecutor(max_workers=4)
+        futs, nxt = {}, [0]
+
+        def next_clip():
+            ahead = POWER.get(load_settings().get("power", "normal"), 2)  # sentences made at the same time; can change mid-book
+            k = nxt[0]
+            for j in range(k, min(k + ahead, len(flat))):
+                if j not in futs:
+                    futs[j] = pool.submit(say_robust, books.speakable(flat[j]), voice)
+            nxt[0] += 1
+            return futs.pop(k).result()
+
+        job["_pool"] = pool
         for pi, para in enumerate(ch["paras"]):
             sents = []
             for si, s in enumerate(para):
@@ -555,7 +571,7 @@ def record(job):
                     job["status"] = "recording"
                 if job.get("cancel"):
                     raise InterruptedError()
-                r, clip = say_robust(books.speakable(s), voice)
+                r, clip = next_clip()
                 if clip is None:  # the voice could not say it at all: a short pause instead of stopping the book
                     log("SKIPPED sentence (voice gave no audio):", s)
                     job.setdefault("skipped", []).append({"chapter": ch["title"], "text": s})
@@ -574,6 +590,7 @@ def record(job):
                 job["pct"] = round(done * 100.0 / total, 1)
                 job["eta"] = int(el / max(done, 1) * (total - done))
             paras_out.append(sents)
+        pool.shutdown(wait=False)
         tmp = os.path.join(folder, name + ".wav")
         with wave.open(tmp, "wb") as w:
             w.setnchannels(1)
@@ -614,6 +631,8 @@ def worker():
             if CLOUD.signed_in():  # put it on the website in the background; the next book can start recording
                 threading.Thread(target=upload_then, args=(job,), daemon=True).start()
         except InterruptedError:
+            if job.get("_pool"):
+                job["_pool"].shutdown(wait=False, cancel_futures=True)
             job["status"] = "stopped"
             if job.get("remove"):
                 remove_job_files(job)
@@ -853,12 +872,22 @@ class Handler(BaseHTTPRequestHandler):
         if self.path in ("/", "/index.html"):
             with open(os.path.join(HERE, "ui.html"), "rb") as f:
                 return self.send(200, f.read(), "text/html; charset=utf-8")
+        if self.path == "/gpu":
+            try:
+                out = subprocess.run(["nvidia-smi", "--query-gpu=name,utilization.gpu,temperature.gpu,fan.speed,memory.used,memory.total,power.draw",
+                                      "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=5,
+                                     creationflags=0x08000000 if os.name == "nt" else 0).stdout.strip().splitlines()[0]
+                n, u, t, fan, mu, mt, pw = [x.strip() for x in out.split(",")]
+                return self.send(200, {"name": n, "use": u, "temp": t, "fan": fan, "mem": mu, "memTotal": mt, "power": pw})
+            except Exception as e:
+                return self.send(200, {"error": str(e)[:100]})
         if self.path == "/state":
             LAST_POLL[0] = time.time()
             with LOCK:
                 s = dict(STATE)
                 s["jobs"] = public_jobs()
                 s["signedIn"] = CLOUD.signed_in()
+                s["power"] = load_settings().get("power", "normal")
                 s["email"] = CLOUD.email()
             return self.send(200, s)
         if self.path.startswith("/sample"):
@@ -1065,6 +1094,11 @@ class Handler(BaseHTTPRequestHandler):
             save_settings(s)
             log("Breeze license accepted by the user")
             threading.Thread(target=setup_thread, daemon=True).start()
+            return self.send(200, {"ok": True})
+        if self.path == "/speed":
+            st = load_settings()
+            st["power"] = body.get("power") if body.get("power") in POWER else "normal"
+            save_settings(st)
             return self.send(200, {"ok": True})
         if self.path == "/checkupdate":
             check_update(once=True)
