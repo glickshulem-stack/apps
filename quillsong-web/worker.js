@@ -12,7 +12,7 @@
 //   DELETE /api/book/<bookId>        Authorization: Bearer <Su's ID token>
 //   PUT /api/inbox/<file name>?k=KEY  a reader's own book file -> {file:'_inbox/<uid>/<time>-<name>'}; GET/DELETE /api/inbox/<uid>/<time>-<name> (Su only)
 //   PUT /api/upload/_voices/<Name>.m4a | voices.json, DELETE /api/voice/<Name>.m4a   (Su only)
-const VER = '0.3.0';
+const VER = '0.4.0';
 const KEY_DAYS = 14;
 const FILE_RE = /^(book\.json|cover\.(jpg|png)|ch\d{3}\.(json|m4a))$/;
 // Voice samples: _voices/voices.json = [{name, sample:'<Name>.m4a', note?}] and _voices/<Name>.m4a
@@ -35,6 +35,13 @@ export default {
       if (p.startsWith('/f/') && (req.method === 'GET' || req.method === 'HEAD')) return await file(req, env, url);
       if (p.startsWith('/api/upload/') && req.method === 'PUT') return await upload(req, env, p);
       if (p.startsWith('/api/book/') && req.method === 'DELETE') return await removeBook(req, env, p);
+      if (p === '/api/covers' && req.method === 'POST') {   // Su: find covers for books that have none, then rebuild the list
+        try { await requireSu(req, env); } catch (e) { return json({ error: e.message }, e.status || 401); }
+        const idx = await (await env.BOOKS.get('index.json'))?.json() || { books: [] };
+        for (const b of idx.books) if (!b.cover) await findCover(env, b.id);
+        await reindex(env);
+        return json({ ok: true });
+      }
       if (p.startsWith('/api/inbox/') && req.method === 'PUT') return await inboxPut(req, env, url);
       if (p.startsWith('/api/inbox/') && req.method === 'GET') return await inboxGet(req, env, p);
       if (p.startsWith('/api/inbox/') && req.method === 'DELETE') return await inboxDel(req, env, p);
@@ -168,7 +175,7 @@ async function upload(req, env, p) {
   if (extra !== undefined || !okPath(id, name)) return json({ error: 'bad name' }, 400);
   const type = name.endsWith('.m4a') ? 'audio/mp4' : name.endsWith('.json') ? 'application/json' : name.endsWith('.png') ? 'image/png' : 'image/jpeg';
   await env.BOOKS.put(id + '/' + name, req.body, { httpMetadata: { contentType: type } });
-  if (name === 'book.json' && id !== '_voices') await reindex(env);
+  if (name === 'book.json' && id !== '_voices') { await findCover(env, id); await reindex(env); }
   return json({ ok: true });
 }
 
@@ -224,6 +231,22 @@ async function removeBook(req, env, p) {
   return json({ ok: true });
 }
 
+// A book without its own cover gets one from Open Library (by title + author), saved as <id>/cover.jpg.
+async function findCover(env, id) {
+  try {
+    if (await env.BOOKS.head(id + '/cover.jpg')) return;
+    const b = await (await env.BOOKS.get(id + '/book.json')).json();
+    const q = new URLSearchParams({ title: b.title || id, limit: '5', fields: 'cover_i,title,author_name' });
+    if (b.author) q.set('author', b.author);
+    const r = await fetch('https://openlibrary.org/search.json?' + q, { headers: { 'user-agent': 'QuillsongReader/1.0' } });
+    const doc = ((await r.json()).docs || []).find(d => d.cover_i);
+    if (!doc) return;
+    const img = await fetch(`https://covers.openlibrary.org/b/id/${doc.cover_i}-L.jpg`);
+    if (!img.ok) return;
+    await env.BOOKS.put(id + '/cover.jpg', await img.arrayBuffer(), { httpMetadata: { contentType: 'image/jpeg' } });
+  } catch {}
+}
+
 // index.json = the library list, rebuilt from every <id>/book.json.
 async function reindex(env) {
   const books = [];
@@ -237,7 +260,8 @@ async function reindex(env) {
       if (!o) continue;
       try {
         const b = await o.json();
-        books.push({ id, title: b.title || id, author: b.author || '', cover: b.cover || null, duration: b.duration || 0,
+        const cover = b.cover || ((await env.BOOKS.head(id + '/cover.jpg')) ? 'cover.jpg' : null);
+        books.push({ id, title: b.title || id, author: b.author || '', cover, duration: b.duration || 0,
           voice: b.voice || '', added: o.uploaded, chapters: (b.chapters || []).map(c => ({ title: c.title, audio: c.audio, text: c.text, duration: c.duration })) });
       } catch {}
     }
