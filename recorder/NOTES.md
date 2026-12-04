@@ -46,3 +46,5 @@ A Windows program for Su's PC. Su drops in a book (EPUB, PDF or Word) and it rec
 ## To-do
 - Su tests 0.1.0: setup, voices, one chapter.
 - Then step 2 (Cloudflare R2, private), step 3 (website with sign-in + approval).
+
+- 0.6.4: one copy only (Windows mutex), update check at most once a minute, GPU reading cached, Resume/Pause show at once, back to one engine (two engines on one card measured no faster), small downloads shown in MB, live draft upload failures logged and skipped. The "bad name" 400 was the website not yet accepting draft files (fixed on the site 05:32 UTC).

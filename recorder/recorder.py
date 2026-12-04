@@ -26,7 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import books
 import cloud
 
-VERSION = "0.6.3"
+VERSION = "0.6.4"
 
 HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
@@ -204,7 +204,7 @@ def download(url, dest, label):
                 done += len(chunk)
                 if time.time() - last > 0.5 and total:
                     last = time.time()
-                    set_setup("download", "%s: %.1f of %.1f GB" % (label, done / 1e9, total / 1e9), int(done * 100 / total))
+                    set_setup("download", "%s: %d of %d MB (small, one time)" % (label, done / 1e6, total / 1e6), int(done * 100 / total))
     os.replace(part, dest)
 
 
@@ -746,8 +746,11 @@ class Live:
                 self._put("cover.jpg", cover, "image/jpeg")
             for i, c in enumerate(self.chapters):  # readable text for every chapter right away
                 d = {"title": c["title"], "paras": [[{"t": x} for x in para] for para in c["paras"]]}
-                CLOUD.put_file(self.bid, self.prefix + "ch%03d.draft.json" % (i + 1),
-                               json.dumps(d, ensure_ascii=False, separators=(",", ":")).encode(), "application/json")
+                try:  # one bad draft must not keep the book off the website
+                    CLOUD.put_file(self.bid, self.prefix + "ch%03d.draft.json" % (i + 1),
+                                   json.dumps(d, ensure_ascii=False, separators=(",", ":")).encode(), "application/json")
+                except Exception as e:
+                    log("live: draft upload failed", self.bid, self.prefix, i + 1, e)
             self._send_book()
             log("live: book is on the website, chapters follow")
         self.pool.submit(safe, go)
@@ -1098,12 +1101,15 @@ class Handler(BaseHTTPRequestHandler):
             with open(os.path.join(HERE, "ui.html"), "rb") as f:
                 return self.send(200, f.read(), "text/html; charset=utf-8")
         if self.path == "/gpu":
+            if time.time() - GPU_CACHE[0] < 4:
+                return self.send(200, GPU_CACHE[1])
             try:
                 out = subprocess.run(["nvidia-smi", "--query-gpu=name,utilization.gpu,temperature.gpu,fan.speed,memory.used,memory.total,power.draw",
                                       "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=5,
                                      creationflags=0x08000000 if os.name == "nt" else 0).stdout.strip().splitlines()[0]
                 n, u, t, fan, mu, mt, pw = [x.strip() for x in out.split(",")]
-                return self.send(200, {"name": n, "use": u, "temp": t, "fan": fan, "mem": mu, "memTotal": mt, "power": pw})
+                GPU_CACHE[:] = [time.time(), {"name": n, "use": u, "temp": t, "fan": fan, "mem": mu, "memTotal": mt, "power": pw}]
+                return self.send(200, GPU_CACHE[1])
             except Exception as e:
                 return self.send(200, {"error": str(e)[:100]})
         if self.path == "/state":
@@ -1112,7 +1118,7 @@ class Handler(BaseHTTPRequestHandler):
                 s = dict(STATE)
                 s["jobs"] = public_jobs()
                 s["signedIn"] = CLOUD.signed_in()
-                s["engines"] = int(load_settings().get("engines", 1))
+                s["engines"] = ENGINES_N[0]
                 s["email"] = CLOUD.email()
             return self.send(200, s)
         if self.path.startswith("/sample"):
@@ -1348,6 +1354,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/engines":
             st = load_settings()
             st["engines"] = 2 if int(body.get("n", 1)) == 2 else 1
+            ENGINES_N[0] = st["engines"]
             save_settings(st)
             if st["engines"] == 2 and STATE.get("engine2") not in ("ready", "starting") and STATE["setup"] == "ready":
                 STATE.pop("engine2Err", None)
@@ -1357,7 +1364,9 @@ class Handler(BaseHTTPRequestHandler):
                 threading.Thread(target=lambda: (time.sleep(1), not any(j.get("_eng") is ENGINE2 and j["status"] in ("recording", "paused") for j in STATE["jobs"]) and ENGINE2.stop()), daemon=True).start()
             return self.send(200, {"ok": True})
         if self.path == "/checkupdate":
-            check_update(once=True)
+            if time.time() - LAST_UPD[0] > 60:  # at most once a minute, however often it is asked
+                LAST_UPD[0] = time.time()
+                check_update(once=True)
             return self.send(200, {"ok": True, "update": STATE.get("update"), "error": STATE.get("updateErr")})
         if self.path == "/update":
             if not STATE.get("update"):
@@ -1505,6 +1514,24 @@ def install_update():
         STATE["updating"] = "Update failed: %s" % e
 
 
+GPU_CACHE = [0, {}]
+LAST_UPD = [0]
+ENGINES_N = [1]
+_MUTEX = []
+
+
+def first_copy():
+    """Only one Recorder at a time: a Windows named lock that the second copy cannot take."""
+    if os.name != "nt":
+        return True
+    import ctypes
+    h = ctypes.windll.kernel32.CreateMutexW(None, False, "QuillsongRecorderOneCopy")
+    if ctypes.windll.kernel32.GetLastError() == 183:  # already exists
+        return False
+    _MUTEX.append(h)
+    return True
+
+
 def already_running():
     try:
         with open(PORT_FILE) as f:
@@ -1598,6 +1625,17 @@ def main():
         return
     if not os.environ.get("QR_PORT") and already_running():
         return
+    if not os.environ.get("QR_PORT") and not first_copy():
+        for _ in range(20):  # the other copy is still starting: show its window once it is up
+            time.sleep(1)
+            if already_running():
+                break
+        return
+    st = load_settings()
+    if not st.get("engines_one_v064"):  # two engines on one graphics card proved no faster: back to one, once
+        st["engines"], st["engines_one_v064"] = 1, True
+        save_settings(st)
+    ENGINES_N[0] = int(st.get("engines", 1))
     log("Quillsong Recorder", VERSION, "starting")
     port = int(os.environ.get("QR_PORT") or free_port())
     with open(PORT_FILE, "w") as f:

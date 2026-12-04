@@ -72,7 +72,7 @@
 <div class="card" id="setup">
   <div id="setupMsg">Getting ready…</div>
   <div class="bar"><i id="setupBar" style="width:0"></i></div>
-  <div class="muted" style="font-size:13px;margin-top:6px" id="setupNote">The first time takes a while: a few GB are downloaded once.</div>
+  <div class="muted" style="font-size:13px;margin-top:6px" id="setupNote"></div>
   <div id="licBox" style="display:none;margin-top:10px"><div class="muted" id="licText" style="font-size:13px;margin-bottom:8px"></div><div class="row"><button onclick="post('/accept',{}).then(refresh)">I accept</button></div></div>
   <div id="setupFail" style="display:none;margin-top:10px" class="row"><button onclick="post('/retry',{})">Try again</button><button class="plain" onclick="copyLog()">Copy log for Claude</button></div>
 </div>
@@ -151,7 +151,7 @@ async function setEngines(n){ await post('/engines',{n}); refresh(); }
 async function loadGpu(){ try{ const g = await (await fetch('/gpu')).json();
   $('gpu').innerHTML = g.error ? 'Could not read the graphics card.' : esc(g.name)+' · working <b>'+g.use+'%</b> · '+g.temp+'°C · fan '+g.fan+'% · memory '+(g.mem/1024).toFixed(1)+' of '+(g.memTotal/1024).toFixed(0)+' GB · '+Math.round(g.power)+' W'; }catch(e){} }
 setInterval(()=>{ if(tab==='books') loadGpu(); }, 3000);
-async function jobAct(id, action, voice){ if(event && event.target && event.target.tagName==='BUTTON'){ event.target.textContent='…'; event.target.disabled=true; } await post('/jobact',{id, action, voice}); refresh(); }
+async function jobAct(id, action, voice){ const b=event&&event.target&&event.target.tagName==='BUTTON'?event.target:null; if(b){ b.textContent={resume:'Resuming…',pause:'Pausing…',stop:'Stopping…',remove:'Removing…'}[action]||'…'; b.disabled=true; } post('/jobact',{id, action, voice}).then(refresh); }
 async function checkUpd(){ $('updInfo').textContent='Checking…'; await post('/checkupdate',{}); refresh(); }
 async function doUpdate(){ if(state && state.jobs.some(j=>['recording','waiting','paused'].includes(j.status)) && !confirm('A book is recording. Update now? It pauses and carries on by itself after the update (finished chapters are kept).')) return; const r = await post('/update',{}); if(!r.ok) say(r.error); }
 function post(path, body){ return fetch(path,{method:'POST',body:JSON.stringify(body)}).then(r=>r.json()); }
@@ -345,7 +345,7 @@ function render(s){
   $('setupFail').style.display = s.setup==='failed' ? 'flex' : 'none';
   $('licBox').style.display = s.setup==='license' ? '' : 'none'; $('licText').textContent = s.license||'';
   $('setupBar').parentNode.style.display = s.setup==='license' ? 'none' : '';
-  $('setupNote').style.display = s.setup==='license' ? 'none' : '';
+  $('setupNote').textContent = /one time\): .* GB/.test(s.setupMsg||s.setup_msg||'') ? 'This big download happens only once.' : '';
   [1,2].forEach(n=>$('en-'+n).classList.toggle('on', (s.engines||1)===n));
   $('en2').innerHTML = s.engines!==2 ? '' : s.engine2==='ready' ? '<span class="done">✓ Second Breeze is running: two books record at once.</span>' : s.engine2==='starting' ? 'Starting the second Breeze…' : s.engine2Err ? '<span class="err">'+esc(s.engine2Err)+'</span>' : '';
   $('voiceCard').style.display = ready && s.voices.length ? 'flex' : 'none';
