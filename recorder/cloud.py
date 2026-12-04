@@ -37,6 +37,24 @@ def _req(method, url, body=None, headers=None, timeout=120):
         raise CloudError("%s %s" % (e.code, msg))
 
 
+def sign_in_error(msg):
+    """Turn Firebase's code into plain words (and keep the code, so problems can be traced)."""
+    codes = [
+        ("INVALID_LOGIN_CREDENTIALS", "Firebase says this email and password don't match. If you reset the password, open the reset email and set the new one there first."),
+        ("INVALID_PASSWORD", "Wrong password for this email."),
+        ("EMAIL_NOT_FOUND", "No account with this email."),
+        ("INVALID_EMAIL", "That email address isn't written right."),
+        ("USER_DISABLED", "This account is turned off in Firebase."),
+        ("TOO_MANY_ATTEMPTS", "Too many tries. Firebase locked sign-in for a while; wait 15 minutes, or reset the password."),
+        ("OPERATION_NOT_ALLOWED", "Email + password sign-in is turned off in Firebase."),
+        ("PASSWORD_LOGIN_DISABLED", "Email + password sign-in is turned off in Firebase."),
+    ]
+    for code, words in codes:
+        if code in msg:
+            return words + " (" + code + ")"
+    return "Sign-in failed: " + msg[:200]
+
+
 class Cloud:
     def __init__(self, settings_get, settings_put):
         self.get_s, self.put_s = settings_get, settings_put
@@ -50,11 +68,12 @@ class Cloud:
         return self.get_s().get("cloud_email")
 
     def sign_in(self, email, password):
+        email, password = email.strip(), password.strip()
         try:
             r = _req("POST", IDT + API_KEY,
                      {"email": email, "password": password, "returnSecureToken": True})
         except CloudError as e:
-            raise CloudError("Wrong email or password." if "INVALID" in str(e) or "400" in str(e)[:3] else str(e))
+            raise CloudError(sign_in_error(str(e)))
         self.token, self.expires = r["idToken"], time.time() + int(r.get("expiresIn", 3600)) - 120
         s = self.get_s()
         s["cloud_refresh"], s["cloud_email"] = r["refreshToken"], email
