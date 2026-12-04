@@ -124,5 +124,19 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['seen', 'reading']));
       allow delete: if isSu();
     }
+    // Book requests from approved readers: a book (from the library or a new title) in a chosen voice.
+    // Su marks them done/declined in the Recorder (or Studio).
+    match /bookRequests/{rid} {
+      allow read: if isSu() || (request.auth != null && resource.data.uid == request.auth.uid);
+      allow create: if request.auth != null
+        && get(/databases/$(database)/documents/readers/$(request.auth.uid)).data.status == 'approved'
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.status == 'new'
+        && request.resource.data.title is string && request.resource.data.title.size() > 0 && request.resource.data.title.size() <= 200
+        && request.resource.data.voice is string && request.resource.data.voice.size() <= 40
+        && request.resource.data.note is string && request.resource.data.note.size() <= 500
+        && request.resource.data.keys().hasOnly(['uid', 'name', 'title', 'bookId', 'voice', 'note', 'status', 'created']);
+      allow update, delete: if isSu();
+    }
   }
 }
