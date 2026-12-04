@@ -48,7 +48,7 @@
 </style>
 </head>
 <body>
-<header><h1>Quillsong Recorder</h1><span class="ver" id="ver"></span><button id="upd" class="gold" style="display:none;margin-left:12px" onclick="doUpdate()"></button><span class="muted" id="who" style="margin-left:auto;font-size:13px"></span></header>
+<header><h1>Quillsong Recorder</h1><span class="ver" id="ver" title="Check for updates" style="cursor:pointer" onclick="checkUpd()"></span><button id="upd" class="gold" style="display:none;margin-left:12px" onclick="doUpdate()"></button><span class="muted" id="who" style="margin-left:auto;font-size:13px"></span></header>
 <nav class="tabs"><button data-t="books" class="on">Books</button><button data-t="voices">Voices</button><button data-t="readers">Readers<span class="dot" id="dotR"></span></button><button data-t="requests">Requests<span class="dot" id="dotQ"></span></button></nav>
 
 <div class="card" id="signin" style="display:none">
@@ -114,6 +114,8 @@
 <script>
 const $ = id => document.getElementById(id);
 let state = null, audio = null;
+async function jobAct(id, action, voice){ await post('/jobact',{id, action, voice}); refresh(); }
+async function checkUpd(){ $('ver').textContent='checking…'; const r = await post('/checkupdate',{}); if(r.error) alert(r.error); else if(!r.update) alert('You have the newest version.'); refresh(); }
 async function doUpdate(){ const r = await post('/update',{}); if(!r.ok) alert(r.error); }
 function post(path, body){ return fetch(path,{method:'POST',body:JSON.stringify(body)}).then(r=>r.json()); }
 function esc(s){ return String(s||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
@@ -307,16 +309,20 @@ function render(s){
     sel.innerHTML = s.voices.map(v=>'<option value="'+esc(v)+'">'+esc(nice(v))+'</option>').join('');
   }
   if (s.voice && document.activeElement !== sel) sel.value = s.voice;
-  $('jobs').innerHTML = s.jobs.filter(j=>j.status!=='done').map(j=>{
+  if (!(document.activeElement && document.activeElement.closest && document.activeElement.closest('#jobs'))) $('jobs').innerHTML = s.jobs.filter(j=>j.status!=='done').map(j=>{
     let line='', btn='';
-    if (j.status==='waiting') { line='Waiting'; btn='<a onclick="post(\'/cancel\',{id:\''+j.id+'\'})">Remove</a>'; }
-    else if (j.status==='recording') { line='Recording chapter '+esc(j.chapter||'1')+' · '+(j.pct||0)+'% · '+eta(j.eta); btn='<a onclick="if(confirm(\'Stop recording this book? What is done so far is kept.\'))post(\'/cancel\',{id:\''+j.id+'\'})">Stop</a>'; }
-    else if (j.status==='done') { line='<span class="done">✓ Done · '+j.chapters+' chapters</span>'; btn='<a onclick="post(\'/open\',{id:\''+j.id+'\'})">Open folder</a>'; }
-    else if (j.status==='cancelled') line='Stopped. Drop it again to continue where it stopped.';
-    else if (j.status==='failed') { line='<span class="err">Failed: '+esc(j.error)+'</span>'; btn='<a onclick="copyLog()">Copy log</a>'; }
+    const id=j.id, A=(a,label,cls,ask)=>'<button class="'+(cls||'plain')+'" onclick="'+(ask?'if(confirm(\''+ask+'\'))':'')+'jobAct(\''+id+'\',\''+a+'\')">'+label+'</button>';
+    const rm = A('remove','Remove','plain','Remove this book from the list? Half-made recordings are deleted.');
+    const vsel = '<select onchange="jobAct(\''+id+'\',\'voice\',this.value)">'+state.voices.map(v=>'<option value="'+esc(v)+'"'+(v===j.voice?' selected':'')+'>'+esc(nice(v))+'</option>').join('')+'</select>';
+    if (j.status==='ready') { line='Pick the voice, then press Start: '+vsel; btn=A('start','▶ Start','gold')+rm; }
+    else if (j.status==='waiting') { line='Waiting for the book before it'; btn=A('pause','Pause')+A('stop','Stop')+rm; }
+    else if (j.status==='recording') { line='Recording chapter '+esc(j.chapter||'1')+' · '+(j.pct||0)+'% · '+eta(j.eta); btn=A('pause','⏸ Pause')+A('stop','Stop','plain','Stop this book? What is done so far is kept, and Start goes on from there.')+rm; }
+    else if (j.status==='paused') { line='Paused at '+(j.pct||0)+'%'; btn=A('resume','▶ Resume','gold')+A('stop','Stop')+rm; }
+    else if (j.status==='stopped' || j.status==='cancelled') { line='Stopped at '+(j.pct||0)+'%. Start goes on from where it stopped. Voice: '+vsel; btn=A('start','▶ Start','gold')+rm; }
+    else if (j.status==='failed') { line='<span class="err">Failed: '+esc(j.error)+'</span>'; btn=A('start','Try again','gold')+'<button class="plain" onclick="copyLog()">Copy log</button>'+rm; }
     if (j.skipped && j.skipped.length) line += '<div class="err" style="margin-top:4px">⚠ '+j.skipped.length+(j.skipped.length>1?' lines':' line')+' could not be read and were skipped:</div>' + j.skipped.map(k=>'<div class="err" style="font-size:12px">• '+esc(k.chapter)+': “'+esc(k.text)+'”</div>').join('');
-    const bar = (j.status==='recording'||j.status==='waiting') ? '<div class="bar"><i style="width:'+(j.pct||0)+'%"></i></div>' : '';
-    return '<div class="job"><div class="top"><b>'+esc(j.title)+'</b>'+btn+'</div><div class="muted" style="font-size:13px">'+esc(nice(j.voice||''))+' · '+line+'</div>'+bar+'</div>';
+    const bar = (j.status==='recording'||j.status==='waiting'||j.status==='paused') ? '<div class="bar"><i style="width:'+(j.pct||0)+'%"></i></div>' : '';
+    return '<div class="job"><div class="top"><b>'+esc(j.title)+'</b><span class="acts">'+btn+'</span></div><div class="muted" style="font-size:13px">'+esc(nice(j.voice||''))+' · '+line+'</div>'+bar+'</div>';
   }).join('');
 }
 async function refresh(){
