@@ -26,7 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import books
 import cloud
 
-VERSION = "0.5.0"
+VERSION = "0.5.1"
 
 HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
@@ -1237,6 +1237,8 @@ def check_update(once=False):
                 asset = next((a for a in rel.get("assets", []) if a["name"] == "QuillsongRecorder.exe"), None)
                 if asset and (not best or vtuple(tag) > vtuple(best[0])):
                     best = (tag, asset["browser_download_url"])
+            STATE["updateCheck"] = {"at": time.strftime("%H:%M"), "newest": best[0][len("recorder-v"):] if best else None}
+            log("update check: newest", best[0] if best else None, "you have", VERSION)
             if best and vtuple(best[0]) > vtuple(VERSION):
                 STATE["update"] = {"version": best[0][len("recorder-v"):], "url": best[1]}
                 log("update available:", best[0])
