@@ -94,8 +94,12 @@ def read_epub(data):
             cover = z.read(posixpath.normpath(posixpath.join(base, cover_href)))
         except KeyError:
             pass
+    nav_href = next((e.get("href") for e in opf.iter() if _ns(e.tag) == "item" and "nav" in (e.get("properties") or "").split()), None)
+    ncx_href = next((e.get("href") for e in opf.iter() if _ns(e.tag) == "item" and (e.get("media-type") or "") == "application/x-dtbncx+xml"), None)
+    toc = _read_toc(z, base, nav_href, ncx_href)
+    spine_files = [posixpath.normpath(posixpath.join(base, (items.get(i) or "").split("#")[0])) for i in spine]
     chapters = []
-    for idref in spine:
+    for si, idref in enumerate(spine):
         href = items.get(idref)
         if not href:
             continue
@@ -114,10 +118,92 @@ def read_epub(data):
         if chapters and chapters[-1].get("small"):
             prev = chapters.pop()
             p.paras = prev["paras"] + p.paras
-        chapters.append({"title": title[:120], "paras": p.paras, "small": words < 60})
+        chapters.append({"title": title[:120], "paras": p.paras, "small": words < 60, "si": si})
     for c in chapters:
         c.pop("small", None)
-    return {"title": meta.get("title", ""), "author": meta.get("creator", ""), "cover": cover, "chapters": chapters}
+    book = {"title": meta.get("title", ""), "author": meta.get("creator", ""), "cover": cover, "chapters": chapters}
+    parts = _omnibus_parts(toc, spine_files, chapters)
+    for c in chapters:
+        c.pop("si", None)
+    if parts:
+        book["parts"] = parts
+    return book
+
+
+def _read_toc(z, base, nav_href, ncx_href):
+    """Table of contents as [(title, file, [children...])]; empty if it can't be read."""
+    def tree_nav(el, folder):
+        out = []
+        for li in [c for c in el if _ns(c.tag) == "li"]:
+            a = next((x for x in li.iter() if _ns(x.tag) in ("a", "span")), None)
+            sub = next((x for x in li if _ns(x.tag) == "ol"), None)
+            title = clean("".join(a.itertext())) if a is not None else ""
+            href = a.get("href", "") if a is not None else ""
+            f = posixpath.normpath(posixpath.join(folder, href.split("#")[0])) if href else None
+            out.append((title, f, tree_nav(sub, folder) if sub is not None else []))
+        return out
+
+    def tree_ncx(el, folder):
+        out = []
+        for np_ in [c for c in el if _ns(c.tag) == "navPoint"]:
+            label = next((x for x in np_.iter() if _ns(x.tag) == "text"), None)
+            src = next((x.get("src") for x in np_ if _ns(x.tag) == "content"), "") or ""
+            f = posixpath.normpath(posixpath.join(folder, src.split("#")[0])) if src else None
+            out.append((clean(label.text or "") if label is not None else "", f, tree_ncx(np_, folder)))
+        return out
+    try:
+        if nav_href:
+            path = posixpath.normpath(posixpath.join(base, nav_href))
+            raw = z.read(path).decode("utf-8", "replace")
+            raw = re.sub(r"&(?!amp;|lt;|gt;|quot;|apos;|#)\w+;", " ", raw)
+            root = ET.fromstring(raw)
+            for nav in root.iter():
+                if _ns(nav.tag) == "nav" and "toc" in " ".join(v for k, v in nav.attrib.items() if k.endswith("type")):
+                    ol = next((x for x in nav.iter() if _ns(x.tag) == "ol"), None)
+                    if ol is not None:
+                        return tree_nav(ol, posixpath.dirname(path))
+        if ncx_href:
+            path = posixpath.normpath(posixpath.join(base, ncx_href))
+            root = ET.fromstring(z.read(path))
+            nm = next((x for x in root.iter() if _ns(x.tag) == "navMap"), None)
+            if nm is not None:
+                return tree_ncx(nm, posixpath.dirname(path))
+    except Exception:
+        pass
+    return []
+
+
+BOOKISH = re.compile(r"^\s*(book|volume|vol\.|part)\b", re.I)
+
+
+def _omnibus_parts(toc, spine_files, chapters):
+    """One file holding several books: top-level TOC entries that each hold chapters (e.g. 'Book One', 'Volume 2').
+    Returns [{"title", "chapters"}] or None."""
+    top = [t for t in toc if t[1]]
+    if len(top) == 1 and len(top[0][2]) >= 2:  # everything under one wrapper entry
+        top = [t for t in top[0][2] if t[1]]
+    big = [t for t in top if len(t[2]) >= 2]
+    if len(big) < 2:
+        return None
+    if not (sum(1 for t in big if BOOKISH.match(t[0])) >= 2 or len(big) == len(top) and len(big) <= 12 and all(len(t[2]) >= 3 for t in big)):
+        return None
+    starts = []
+    for t in big:
+        if t[1] in spine_files:
+            starts.append((spine_files.index(t[1]), t[0]))
+    starts.sort()
+    if len(starts) < 2:
+        return None
+    parts = []
+    for k, (si, title) in enumerate(starts):
+        end = starts[k + 1][0] if k + 1 < len(starts) else 10 ** 9
+        chs = [c for c in chapters if si <= c["si"] < end]
+        if chs:
+            parts.append({"title": title[:120], "chapters": [dict(c) for c in chs]})
+    for p in parts:
+        for c in p["chapters"]:
+            c.pop("si", None)
+    return parts if len(parts) >= 2 else None
 
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"

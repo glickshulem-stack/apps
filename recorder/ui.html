@@ -34,6 +34,16 @@
   .seg button.on{background:linear-gradient(#f6dc9c,#c9993f);color:#2a1d10;font-weight:600}
   textarea,input{width:100%;background:var(--input);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font:14px "Segoe UI",sans-serif}
   input{width:180px}
+  input[type=checkbox]{width:auto;padding:0;margin:0 6px 0 0;accent-color:#d4a64a;vertical-align:middle}
+  .jrow{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-top:8px;font-size:13px}
+  .jrow .lbl{color:var(--muted);min-width:64px}
+  .vdrop{position:relative}
+  .vdrop>button{min-width:190px;text-align:left}
+  .vmenu{display:none;position:absolute;z-index:5;top:110%;left:0;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px;min-width:220px;box-shadow:0 8px 20px #0008}
+  .vdrop.open .vmenu{display:block}
+  .vmenu label{display:flex;align-items:center;padding:6px 8px;border-radius:6px;cursor:pointer}
+  .vmenu label:hover{background:var(--input)}
+  select.pubsel{background:var(--input);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:7px 10px;font:13px "Segoe UI",sans-serif}
   .tabs{display:flex;gap:6px;margin:-4px 0 14px}
   .tabs button{background:var(--input);color:var(--muted);border:1px solid var(--line);font-weight:500}
   .tabs button.on{background:linear-gradient(#f6dc9c,#c9993f);color:#2a1d10;border-color:transparent;font-weight:600}
@@ -120,8 +130,12 @@
 <script>
 const $ = id => document.getElementById(id);
 let state = null, audio = null;
+const pickedV={};
+function pickV(id,v,on){ const j=state.jobs.find(x=>x.id===id); let a=pickedV[id]||[j.voice]; a=a.filter(x=>x&&x!==v); if(on) a.push(v); pickedV[id]=state.voices.filter(x=>a.includes(x)); const b=document.querySelector('#vd'+id+'>button'); if(b) b.textContent=(pickedV[id].length?pickedV[id].map(nice).join(', '):'Pick voices')+' ▾'; }
+function pubMode(id,m){ post('/jobact',{id,action:'live',on:m==='live'}).then(()=>post('/jobact',{id,action:'publish',on:m!=='no'})).then(refresh); }
+document.addEventListener('click',()=>document.querySelectorAll('.vdrop.open').forEach(x=>x.classList.remove('open')));
 async function startJob(id){
-  const vs=[...document.querySelectorAll('input[name="v'+id+'"]:checked')].map(x=>x.value);
+  const j=state.jobs.find(x=>x.id===id); const vs=(pickedV[id]||[j.voice]).filter(Boolean);
   if(!vs.length){ alert('Tick at least one voice.'); return; }
   event.target.textContent='…'; event.target.disabled=true;
   await post('/jobact',{id, action:'start', voices:vs}); refresh();
@@ -345,15 +359,18 @@ function render(s){
     const live = '<label style="margin-left:8px;white-space:nowrap"><input type="checkbox" '+(j.live?'checked':'')+' onchange="post(\'/jobact\',{id:\''+id+'\',action:\'live\',on:this.checked})"> Publish each chapter as it\'s done</label>';
     const upl = j.live && j.status==='recording' ? '<div class="done" style="font-size:12px;margin-top:2px">On the website: '+(j.uploaded||0)+' of '+j.chapters+' chapters'+(j.uploadEta?' · all ready about '+new Date(j.uploadEta).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'}):'')+'</div>' : '';
     const vchk = state.voices.map(v=>'<label style="margin-right:10px;white-space:nowrap"><input type="checkbox" name="v'+id+'" value="'+esc(v)+'"'+(v===j.voice?' checked':'')+'> '+esc(nice(v))+'</label>').join('');
-    if (j.status==='ready') { line='Pick one or more voices, then press Start:<div style="margin-top:4px">'+vchk+'</div>'+pub+live; btn='<button class="gold" onclick="startJob(\''+id+'\')">▶ Start</button>'+rm; }
-    else if (j.status==='waiting') { place++; line = (!firstRec && place===1) ? 'Starting…' : 'Waiting in line ('+(place+(firstRec?1:0))+(place+(firstRec?1:0)===2?'nd':place+(firstRec?1:0)===3?'rd':'th')+'), starts when the book before it is done'; btn=A('pause','Pause')+A('stop','Stop')+rm; }
+    const picked = (pickedV[id] || [j.voice]).filter(Boolean);
+    const vdrop = '<div class="vdrop" id="vd'+id+'"><button class="plain" onclick="event.stopPropagation();this.parentNode.classList.toggle(\'open\')">'+(picked.length ? esc(picked.map(nice).join(', ')) : 'Pick voices')+' ▾</button><div class="vmenu" onclick="event.stopPropagation()">'+state.voices.map(v=>'<label><input type="checkbox" '+(picked.includes(v)?'checked':'')+' onchange="pickV(\''+id+'\',\''+esc(v)+'\',this.checked)">'+esc(nice(v))+'</label>').join('')+'</div></div>';
+    const psel = '<select class="pubsel" onchange="pubMode(\''+id+'\',this.value)"><option value="live"'+(j.live?' selected':'')+'>Each chapter as it\'s done</option><option value="done"'+(!j.live&&j.publish?' selected':'')+'>When the whole book is done</option><option value="no"'+(!j.publish?' selected':'')+'>Not yet (I\'ll listen first)</option></select>';
+    if (j.status==='ready') { line='<div class="jrow"><span class="lbl">Voices</span>'+vdrop+'<span class="lbl">Website</span>'+psel+'</div>'; btn='<button class="gold" onclick="startJob(\''+id+'\')">▶ Start</button>'+rm; }
+    else if (j.status==='waiting') { place++; line = live+'<br>'+(!firstRec && place===1) ? 'Starting…' : 'Waiting in line ('+(place+(firstRec?1:0))+(place+(firstRec?1:0)===2?'nd':place+(firstRec?1:0)===3?'rd':'th')+'), starts when the book before it is done'; btn=A('pause','Pause')+A('stop','Stop')+rm; }
     else if (j.status==='recording') { line='Recording chapter '+esc(j.chapter||'1')+' · '+(j.pct||0)+'% · '+eta(j.eta)+pub; btn=A('pause','⏸ Pause')+A('stop','Stop','plain','Stop this book? What is done so far is kept, and Start goes on from there.')+rm; }
-    else if (j.status==='paused') { line='Paused at '+(j.pct||0)+'%'; btn=A('resume','▶ Resume','gold')+A('stop','Stop')+rm; }
-    else if (j.status==='stopped' || j.status==='cancelled') { line='Stopped at '+(j.pct||0)+'%. Start goes on from where it stopped. Voice: '+vsel; btn=A('start','▶ Start','gold')+rm; }
+    else if (j.status==='paused') { line='Paused at '+(j.pct||0)+'% '+live; btn=A('resume','▶ Resume','gold')+A('stop','Stop')+rm; }
+    else if (j.status==='stopped' || j.status==='cancelled') { line='Stopped at '+(j.pct||0)+'%. Start goes on from where it stopped. Voice: '+vsel+live; btn=A('start','▶ Start','gold')+rm; }
     else if (j.status==='failed') { line='<span class="err">Failed: '+esc(j.error)+'</span>'; btn=A('start','Try again','gold')+'<button class="plain" onclick="copyLog()">Copy log</button>'+rm; }
     if (j.skipped && j.skipped.length) line += '<div class="err" style="margin-top:4px">⚠ '+j.skipped.length+(j.skipped.length>1?' lines':' line')+' could not be read and were skipped:</div>' + j.skipped.map(k=>'<div class="err" style="font-size:12px">• '+esc(k.chapter)+': “'+esc(k.text)+'”</div>').join('');
     const bar = (j.status==='recording'||j.status==='waiting'||j.status==='paused') ? '<div class="bar"><i style="width:'+(j.pct||0)+'%"></i></div>' : '';
-    return '<div class="job"><div class="top"><b>'+esc(j.title)+'</b><span class="acts">'+btn+'</span></div><div class="muted" style="font-size:13px">'+esc(nice(j.voice||''))+' · '+line+'</div>'+bar+'</div>';
+    return '<div class="job"><div class="top"><b>'+esc(j.title)+'</b><span class="acts">'+btn+'</span></div><div class="muted" style="font-size:13px">'+(j.status==='ready'?'':esc(nice(j.voice||''))+' · ')+line+'</div>'+bar+'</div>';
   }).join('');
   const jb=$('jobs'), focus=document.activeElement && document.activeElement.closest && document.activeElement.closest('#jobs');
   if (jb.dataset.h !== jobsHtml && !focus){ jb.dataset.h = jobsHtml; jb.innerHTML = jobsHtml; }
