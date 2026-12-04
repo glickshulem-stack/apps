@@ -45,6 +45,7 @@
   <div id="setupMsg">Getting ready…</div>
   <div class="bar"><i id="setupBar" style="width:0"></i></div>
   <div class="muted" style="font-size:13px;margin-top:6px" id="setupNote">The first time takes a while: a few GB are downloaded once.</div>
+  <div id="licBox" style="display:none;margin-top:10px"><div class="muted" id="licText" style="font-size:13px;margin-bottom:8px"></div><div class="row"><button onclick="post('/accept',{}).then(refresh)">I accept</button><button class="plain" onclick="setEngine('voxtral')">Use Voxtral instead</button></div></div>
   <div id="setupFail" style="display:none;margin-top:10px" class="row"><button onclick="post('/retry',{})">Try again</button><button class="plain" onclick="copyLog()">Copy log for Claude</button></div>
 </div>
 
@@ -160,6 +161,9 @@ function render(s){
   $('setupMsg').innerHTML = s.setup==='failed' ? '<span class="err">Something went wrong: '+esc(s.setupMsg)+'</span>' : esc(s.setupMsg);
   $('setupBar').style.width = (s.setupPct||0)+'%';
   $('setupFail').style.display = s.setup==='failed' ? 'flex' : 'none';
+  $('licBox').style.display = s.setup==='license' ? '' : 'none'; $('licText').textContent = s.license||'';
+  $('setupBar').parentNode.style.display = s.setup==='license' ? 'none' : '';
+  $('setupNote').style.display = s.setup==='license' ? 'none' : '';
   $('voiceCard').style.display = ready && s.voices.length ? 'flex' : 'none';
   $('eng-breeze').classList.toggle('on', s.engine==='breeze'); $('eng-voxtral').classList.toggle('on', s.engine==='voxtral');
   $('designCard').style.display = ready && s.engine==='breeze' ? '' : 'none';
