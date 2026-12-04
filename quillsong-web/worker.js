@@ -8,16 +8,24 @@
 //   POST /api/session        Authorization: Bearer <Firebase ID token>  -> {status, key?, admin}
 //   GET  /api/books?k=KEY    -> {books:[{id,title,author,cover,duration,chapters}]}
 //   GET  /f/<bookId>/<file>?k=KEY   the file itself (Range supported, so audio can stream and jump)
-//   PUT  /api/upload/<bookId>/<file>  Authorization: Bearer <Su's ID token>   (book.json last: it updates the library)
-//   DELETE /api/book/<bookId>        Authorization: Bearer <Su's ID token>
+//   PUT  /api/upload/<bookId>/<file>  or  /api/upload/<bookId>/v/<Voice>/<file>  (one folder per recorded voice)  Authorization: Bearer <Su's ID token>   (book.json last: it updates the library)
+//   DELETE /api/book/<bookId>  or  /api/book/<bookId>/v/<Voice>   Authorization: Bearer <Su's ID token>
 //   PUT /api/inbox/<file name>?k=KEY  a reader's own book file -> {file:'_inbox/<uid>/<time>-<name>'}; GET/DELETE /api/inbox/<uid>/<time>-<name> (Su only)
 //   PUT /api/upload/_voices/<Name>.m4a | voices.json, DELETE /api/voice/<Name>.m4a   (Su only)
-const VER = '0.4.0';
+const VER = '0.6.0';
 const KEY_DAYS = 14;
 const FILE_RE = /^(book\.json|cover\.(jpg|png)|ch\d{3}\.(json|m4a))$/;
 // Voice samples: _voices/voices.json = [{name, sample:'<Name>.m4a', note?}] and _voices/<Name>.m4a
 const VOICE_RE = /^(voices\.json|[A-Za-z0-9][A-Za-z0-9 _-]{0,39}\.m4a)$/;
 const okPath = (id, name) => id === '_voices' ? VOICE_RE.test(name || '') : ID_RE.test(id || '') && FILE_RE.test(name || '');
+// A book can be recorded in several voices: <id>/v/<Voice>/book.json + chNNN.* (0.6.0). Old books keep files at <id>/.
+const VNAME_RE = /^[A-Za-z0-9][A-Za-z0-9 _-]{0,39}$/;
+function splitKey(key) {   // -> normalized R2 key or null
+  const a = key.split('/');
+  if (a.length === 2 && okPath(a[0], a[1])) return a.join('/');
+  if (a.length === 4 && a[1] === 'v' && ID_RE.test(a[0]) && VNAME_RE.test(a[2]) && FILE_RE.test(a[3]) && !/^cover/.test(a[3])) return a.join('/');
+  return null;
+}
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9 _.,'()&!-]{0,99}$/;
 
 export default {
@@ -139,8 +147,8 @@ async function session(req, env) {
 async function file(req, env, url) {
   if (!(await checkKey(url.searchParams.get('k'), env))) return new Response('Sign in again', { status: 401 });
   const key = decodeURIComponent(url.pathname.slice(3));
-  const [id, name, extra] = key.split('/');
-  if (extra !== undefined || !okPath(id, name)) return new Response('Not found', { status: 404 });
+  if (!splitKey(key)) return new Response('Not found', { status: 404 });
+  const name = key.split('/').pop();
   const range = req.headers.get('range');
   const head = await env.BOOKS.head(key);
   if (!head) return new Response('Not found', { status: 404 });
@@ -171,10 +179,11 @@ async function file(req, env, url) {
 
 async function upload(req, env, p) {
   try { await requireSu(req, env); } catch (e) { return json({ error: e.message }, e.status || 401); }
-  const [id, name, extra] = decodeURIComponent(p.slice('/api/upload/'.length)).split('/');
-  if (extra !== undefined || !okPath(id, name)) return json({ error: 'bad name' }, 400);
+  const key = splitKey(decodeURIComponent(p.slice('/api/upload/'.length)));
+  if (!key) return json({ error: 'bad name' }, 400);
+  const id = key.split('/')[0], name = key.split('/').pop();
   const type = name.endsWith('.m4a') ? 'audio/mp4' : name.endsWith('.json') ? 'application/json' : name.endsWith('.png') ? 'image/png' : 'image/jpeg';
-  await env.BOOKS.put(id + '/' + name, req.body, { httpMetadata: { contentType: type } });
+  await env.BOOKS.put(key, req.body, { httpMetadata: { contentType: type } });
   if (name === 'book.json' && id !== '_voices') { await findCover(env, id); await reindex(env); }
   return json({ ok: true });
 }
@@ -219,8 +228,9 @@ async function removeVoice(req, env, p) {
 
 async function removeBook(req, env, p) {
   try { await requireSu(req, env); } catch (e) { return json({ error: e.message }, e.status || 401); }
-  const id = decodeURIComponent(p.slice('/api/book/'.length));
-  if (!ID_RE.test(id)) return json({ error: 'bad name' }, 400);
+  const id = decodeURIComponent(p.slice('/api/book/'.length));   // <bookId>  or  <bookId>/v/<Voice> (only that voice)
+  const a = id.split('/');
+  if (!(a.length === 1 && ID_RE.test(id)) && !(a.length === 3 && a[1] === 'v' && ID_RE.test(a[0]) && VNAME_RE.test(a[2]))) return json({ error: 'bad name' }, 400);
   let cursor;
   do {
     const l = await env.BOOKS.list({ prefix: id + '/', cursor });
@@ -235,7 +245,8 @@ async function removeBook(req, env, p) {
 async function findCover(env, id) {
   try {
     if (await env.BOOKS.head(id + '/cover.jpg')) return;
-    const b = await (await env.BOOKS.get(id + '/book.json')).json();
+    const v = await bookVoices(env, id); if (!v.length) return;
+    const b = v[0].b;
     const q = new URLSearchParams({ title: b.title || id, limit: '5', fields: 'cover_i,title,author_name' });
     if (b.author) q.set('author', b.author);
     const r = await fetch('https://openlibrary.org/search.json?' + q, { headers: { 'user-agent': 'QuillsongReader/1.0' } });
@@ -248,6 +259,19 @@ async function findCover(env, id) {
 }
 
 // index.json = the library list, rebuilt from every <id>/book.json.
+// Every recorded voice of a book: the old top-level book.json (if any) + each v/<Voice>/book.json.
+async function bookVoices(env, id) {
+  const out = [];
+  const top = await env.BOOKS.get(id + '/book.json');
+  if (top) { try { const b = await top.json(); out.push({ name: b.voice || 'Voice', path: '', b, at: top.uploaded }); } catch {} }
+  const l = await env.BOOKS.list({ prefix: id + '/v/', delimiter: '/' });
+  for (const pre of l.delimitedPrefixes) {
+    const o = await env.BOOKS.get(pre + 'book.json'); if (!o) continue;
+    try { const b = await o.json(); out.push({ name: pre.slice(id.length + 3, -1), path: pre.slice(id.length + 1), b, at: o.uploaded }); } catch {}
+  }
+  return out;
+}
+
 async function reindex(env) {
   const books = [];
   let cursor;
@@ -256,14 +280,15 @@ async function reindex(env) {
     for (const pre of l.delimitedPrefixes) {
       const id = pre.slice(0, -1);
       if (id.startsWith('_')) continue;
-      const o = await env.BOOKS.get(id + '/book.json');
-      if (!o) continue;
-      try {
-        const b = await o.json();
-        const cover = b.cover || ((await env.BOOKS.head(id + '/cover.jpg')) ? 'cover.jpg' : null);
-        books.push({ id, title: b.title || id, author: b.author || '', cover, duration: b.duration || 0,
-          voice: b.voice || '', added: o.uploaded, chapters: (b.chapters || []).map(c => ({ title: c.title, audio: c.audio, text: c.text, duration: c.duration })) });
-      } catch {}
+      const vs = await bookVoices(env, id);
+      if (!vs.length) continue;
+      const voices = vs.map(v => ({ name: v.name, path: v.path, duration: v.b.duration || 0,
+        chapters: (v.b.chapters || []).map(c => ({ title: c.title, audio: c.audio, text: c.text, duration: c.duration })) }));
+      const b = vs[0].b;
+      const cover = b.cover || ((await env.BOOKS.head(id + '/cover.jpg')) ? 'cover.jpg' : null);
+      const added = vs.map(v => String(v.at)).sort()[0];
+      books.push({ id, title: b.title || id, author: b.author || '', cover, duration: voices[0].duration, voice: voices[0].name,
+        added, chapters: voices[0].chapters, voices });
     }
     cursor = l.truncated ? l.cursor : null;
   } while (cursor);
