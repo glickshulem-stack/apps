@@ -1,0 +1,309 @@
+"""Read EPUB, Word (.docx) and PDF books into chapters of plain paragraphs.
+
+A book becomes {"title", "author", "cover": bytes|None, "chapters": [{"title", "paras": [str]}]}.
+Only the standard library is used, except pypdf for PDFs.
+"""
+import html
+import io
+import posixpath
+import re
+import zipfile
+from html.parser import HTMLParser
+from xml.etree import ElementTree as ET
+
+BLOCK = {"p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "li", "blockquote", "br", "tr", "section", "pre"}
+HEAD = {"h1", "h2", "h3"}
+SKIP = {"script", "style", "head", "title", "nav"}
+
+
+def clean(s):
+    s = html.unescape(s).replace("­", "").replace("\xa0", " ")
+    return re.sub(r"\s+", " ", s).strip()
+
+
+class _Html(HTMLParser):
+    """Collects paragraphs and the first heading of one XHTML file."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.paras, self.buf, self.skip, self.heading, self.in_head = [], [], 0, None, 0
+
+    def flush(self):
+        t = clean("".join(self.buf))
+        self.buf = []
+        if t:
+            if self.in_head and self.heading is None:
+                self.heading = t
+            self.paras.append(t)
+
+    def handle_starttag(self, tag, attrs):
+        if tag in SKIP:
+            self.skip += 1
+        elif tag in BLOCK:
+            self.flush()
+            if tag in HEAD:
+                self.in_head += 1
+
+    def handle_endtag(self, tag):
+        if tag in SKIP:
+            self.skip = max(0, self.skip - 1)
+        elif tag in BLOCK:
+            self.flush()
+            if tag in HEAD:
+                self.in_head = max(0, self.in_head - 1)
+
+    def handle_data(self, data):
+        if not self.skip:
+            self.buf.append(data)
+
+    def close(self):
+        super().close()
+        self.flush()
+
+
+def _ns(tag):
+    return tag.split("}")[-1]
+
+
+def read_epub(data):
+    z = zipfile.ZipFile(io.BytesIO(data))
+    cont = ET.fromstring(z.read("META-INF/container.xml"))
+    opf_path = next(e.get("full-path") for e in cont.iter() if _ns(e.tag) == "rootfile")
+    base = posixpath.dirname(opf_path)
+    opf = ET.fromstring(z.read(opf_path))
+    meta = {}
+    cover_id = None
+    for e in opf.iter():
+        n = _ns(e.tag)
+        if n in ("title", "creator") and n not in meta and (e.text or "").strip():
+            meta[n] = clean(e.text)
+        if n == "meta" and e.get("name") == "cover":
+            cover_id = e.get("content")
+    items, spine, cover_href = {}, [], None
+    for e in opf.iter():
+        n = _ns(e.tag)
+        if n == "item":
+            items[e.get("id")] = e.get("href")
+            if "cover-image" in (e.get("properties") or "") or (cover_id and e.get("id") == cover_id):
+                cover_href = e.get("href")
+        elif n == "itemref" and e.get("linear") != "no":
+            spine.append(e.get("idref"))
+    cover = None
+    if cover_href:
+        try:
+            cover = z.read(posixpath.normpath(posixpath.join(base, cover_href)))
+        except KeyError:
+            pass
+    chapters = []
+    for idref in spine:
+        href = items.get(idref)
+        if not href:
+            continue
+        try:
+            raw = z.read(posixpath.normpath(posixpath.join(base, href.split("#")[0])))
+        except KeyError:
+            continue
+        p = _Html()
+        p.feed(raw.decode("utf-8", "replace"))
+        p.close()
+        words = sum(len(x.split()) for x in p.paras)
+        if words < 3:
+            continue  # cover pages, blank pages
+        title = p.heading or "Section %d" % (len(chapters) + 1)
+        # tiny front-matter pages (copyright, dedication) are joined to the next chapter
+        if chapters and chapters[-1].get("small"):
+            prev = chapters.pop()
+            p.paras = prev["paras"] + p.paras
+        chapters.append({"title": title[:120], "paras": p.paras, "small": words < 60})
+    for c in chapters:
+        c.pop("small", None)
+    return {"title": meta.get("title", ""), "author": meta.get("creator", ""), "cover": cover, "chapters": chapters}
+
+
+W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+
+
+def read_docx(data):
+    z = zipfile.ZipFile(io.BytesIO(data))
+    doc = ET.fromstring(z.read("word/document.xml"))
+    title = author = ""
+    try:
+        core = ET.fromstring(z.read("docProps/core.xml"))
+        for e in core:
+            if _ns(e.tag) == "title" and e.text:
+                title = clean(e.text)
+            if _ns(e.tag) == "creator" and e.text:
+                author = clean(e.text)
+    except KeyError:
+        pass
+    chapters, cur = [], {"title": "Beginning", "paras": []}
+    for p in doc.iter(W + "p"):
+        style = ""
+        ps = p.find(W + "pPr/" + W + "pStyle")
+        if ps is not None:
+            style = (ps.get(W + "val") or "").lower()
+        text = clean("".join(t.text or "" for t in p.iter(W + "t")))
+        if not text:
+            continue
+        if style in ("title",) and not title:
+            title = text
+            continue
+        if style in ("heading1", "heading2", "heading 1", "heading 2"):
+            if cur["paras"]:
+                chapters.append(cur)
+            cur = {"title": text[:120], "paras": [text]}
+            continue
+        cur["paras"].append(text)
+    if cur["paras"]:
+        chapters.append(cur)
+    return {"title": title, "author": author, "cover": None, "chapters": chapters}
+
+
+HEADLINE = re.compile(r"(?i)^(chapter|part|book|prologue|epilogue)\b[\w .:-]{0,40}$")
+
+
+def read_pdf(data):
+    from pypdf import PdfReader
+
+    r = PdfReader(io.BytesIO(data))
+    info = r.metadata or {}
+    pages = []
+    for pg in r.pages:
+        try:
+            pages.append(pg.extract_text() or "")
+        except Exception:
+            pages.append("")
+
+    def paras_of(text):
+        out = []
+        for block in re.split(r"\n\s*\n", text):
+            lines = [l.strip() for l in block.split("\n")]
+            lines = [l for l in lines if l and not re.fullmatch(r"\d{1,4}", l)]  # drop page numbers
+            if not lines:
+                continue
+            # join lines; a line ending a sentence followed by a short line starts a new paragraph
+            buf = ""
+            for l in lines:
+                if HEADLINE.match(l):
+                    if buf:
+                        out.append(clean(buf))
+                    out.append(clean(l))
+                    buf = ""
+                    continue
+                if buf.endswith("-") and not buf.endswith(" -"):
+                    buf = buf[:-1] + l
+                else:
+                    buf = (buf + " " + l).strip()
+                if re.search(r"[.!?\"”]$", l) and len(l) < 55:
+                    out.append(clean(buf))
+                    buf = ""
+            if buf:
+                out.append(clean(buf))
+        # a paragraph cut by a page break is joined back together
+        joined = []
+        for para in out:
+            if joined and not HEADLINE.match(joined[-1]) and not re.search(r"[.!?:\"\u201d\u2019)]$", joined[-1]) and para[:1].islower():
+                joined[-1] += " " + para
+            else:
+                joined.append(para)
+        return joined
+
+    starts = []
+    try:
+        for o in r.outline:
+            if isinstance(o, list):
+                continue
+            n = r.get_destination_page_number(o)
+            starts.append((n, clean(o.title)))
+    except Exception:
+        starts = []
+    starts = sorted({n: t for n, t in starts}.items())
+    chapters = []
+    if len(starts) >= 2:
+        if starts[0][0] > 0:
+            starts.insert(0, (0, "Beginning"))
+        for i, (n, t) in enumerate(starts):
+            end = starts[i + 1][0] if i + 1 < len(starts) else len(pages)
+            ps = paras_of("\n\n".join(pages[n:end]))
+            if ps:
+                chapters.append({"title": t[:120] or "Part %d" % (i + 1), "paras": ps})
+    else:
+        # no table of contents: start a chapter at lines like "Chapter 3" / "CHAPTER III" / "Part One"
+        allp = paras_of("\n\n".join(pages))
+        cur = None
+        for para in allp:
+            if HEADLINE.match(para):
+                cur = {"title": para[:120], "paras": [para]}
+                chapters.append(cur)
+            elif cur is None:
+                cur = {"title": "Beginning", "paras": [para]}
+                chapters.append(cur)
+            else:
+                cur["paras"].append(para)
+        if len(chapters) >= 2:
+            pages = []
+        else:
+            chapters = []
+        step = 10
+        for i in range(0, len(pages), step):
+            ps = paras_of("\n\n".join(pages[i:i + step]))
+            if ps:
+                chapters.append({"title": "Pages %d-%d" % (i + 1, min(i + step, len(pages))), "paras": ps})
+    def tag(k):
+        v = clean(str(info.get(k) or ""))
+        return "" if v.lower() in ("(anonymous)", "anonymous", "unknown", "untitled") else v
+
+    return {"title": tag("/Title"), "author": tag("/Author"),
+            "cover": None, "chapters": chapters}
+
+
+def read_book(name, data):
+    ext = name.lower().rsplit(".", 1)[-1]
+    if ext == "epub":
+        b = read_epub(data)
+    elif ext == "docx":
+        b = read_docx(data)
+    elif ext == "pdf":
+        b = read_pdf(data)
+    else:
+        raise ValueError("Only EPUB, PDF and Word (.docx) books can be recorded.")
+    if not b["title"]:
+        b["title"] = re.sub(r"[_]+", " ", name.rsplit(".", 1)[0]).strip()
+    if not b["chapters"]:
+        raise ValueError("No text found in this book. (A scanned PDF has pictures of pages, not text.)")
+    return b
+
+
+ABBR = {"mr", "mrs", "ms", "dr", "st", "jr", "sr", "prof", "mt", "vs", "etc", "no", "vol", "ch", "fig", "gen", "col",
+        "capt", "lt", "sgt", "rev", "fr", "gov", "pres", "messrs", "e.g", "i.e", "a.m", "p.m"}
+
+
+def sentences(para, limit=300):
+    """Split a paragraph into sentences; very long ones are cut at commas/semicolons."""
+    out, start = [], 0
+    for m in re.finditer(r"[.!?…]+[\"'”’)\]]*(?=\s+|$)", para):
+        end = m.end()
+        before = para[start:m.start()].split()
+        word = (before[-1] if before else "").lower().strip("\"'(“‘")
+        if m.group().startswith(".") and (word in ABBR or (len(word) == 1 and word.isalpha())):
+            continue  # "Mr." or an initial like "J."
+        s = para[start:end].strip()
+        if s:
+            out.append(s)
+        start = end
+    rest = para[start:].strip()
+    if rest:
+        out.append(rest)
+    final = []
+    for s in out:
+        while len(s) > limit:
+            cut = max(s.rfind(c, 0, limit) for c in (", ", "; ", ": ", " —", " - "))
+            if cut < limit // 3:
+                cut = s.rfind(" ", 0, limit)
+            if cut <= 0:
+                break
+            final.append(s[:cut + 1].strip())
+            s = s[cut + 1:].strip()
+        if s:
+            final.append(s)
+    return final

@@ -1,0 +1,23 @@
+# Quillsong Recorder — notes
+
+## What it does
+A Windows program for Su's PC. Su drops in a book (EPUB, PDF or Word) and it records the whole book with a natural AI voice on Su's graphics card (RTX 5070), plus the time of every sentence and word. It is step 1 of the Quillsong reading website: the website will play this audio and light up the words.
+
+- Download: https://github.com/glickshulem-stack/apps/releases/latest (file `QuillsongRecorder.exe`, tag `recorder-v<ver>`), built by `.github/workflows/build-recorder.yml` on Windows when `recorder/` changes on main.
+- First run downloads into `%LOCALAPPDATA%\QuillsongRecorder`: the CrispASR engine (Windows CUDA zip from github.com/CrispStrobe/CrispASR releases), ffmpeg (BtbN build) and the Voxtral voice (`cstr/voxtral-4b-tts-GGUF`, Q8_0 4.3 GB).
+- The engine runs as a local server (`crispasr --server --backend voxtral-tts`, port 18765); the window is a local page opened in Edge app mode.
+- Output: `Documents\Quillsong Books\<title>\` = `book.json` (title, author, chapters, durations), `chNNN.m4a` (AAC mono 96k, Su chose High), `chNNN.json` (paras → sentences {t text, s start, e end, w word [start,end]}). Word times are spread by word length inside each sentence (sentence times are exact).
+- Stops itself ~45 s after the window closes if nothing is recording. Drop the same book again to continue where it stopped.
+- Log: `%LOCALAPPDATA%\QuillsongRecorder\log.txt` + `engine-log.txt`; "Copy log" button in the window.
+
+## Su's decisions (2026-12-04)
+- Takes EPUB, PDF and Word. A window you drop books into with gold progress bars. High audio quality.
+- Voice: Hannah (Kokoro) rejected as too weak. Su wants Fish Audio S2 Pro and Voxtral; both need more than 12 GB, so 0.1 uses a compressed (Q8) Voxtral. Fish may come later.
+- Licenses are non-commercial (fine for private sharing).
+
+## Status
+0.1.0: built and tested here with a pretend voice only (no graphics card here). Su is the first real test.
+
+## To-do
+- Su tests 0.1.0: setup, voices, one chapter.
+- Then step 2 (Cloudflare R2, private), step 3 (website with sign-in + approval).
