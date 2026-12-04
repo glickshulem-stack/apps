@@ -26,6 +26,7 @@ An invite-only website where approved readers read Su's books with the audio the
 
 ## Status
 - 0.1.0 gatekeeper (API) only.
+- 0.6.0: several voices per book: Recorder uploads each voice to <id>/v/<Voice>/ (book.json last); index.json books[].voices = [{name,path,duration,chapters}]; reader shows a 🎙 voice chip above the bar when 2+ voices, switching keeps chapter + sentence number. Lock screen: Media Session position state + seekto; on screen-on the page jumps to the sentence being read. DELETE /api/book/<id>/v/<Voice> removes one voice.
 - 0.5.0: paper page turn (two layers #layT/#layU + #fold strip, clip-path at the fold line, follows the finger, 650 ms auto turn); speed has its own button (shows 1×) next to Aa; Reload button (⟳) on the library.
 - 0.4.0 (Su 2026-12-04): book opens on its cover page; text laid out in pages (CSS columns), swipe/arrow keys to turn, "Page X of Y" per chapter, page turns by itself while reading (6 s after a manual turn); worker finds covers on Open Library for books without one (on book.json upload, and POST /api/covers when the owner opens the site); Settings › Saved on this phone shows book count, total MB and MB per book.
 - 0.3.0: readers can attach their own book file (EPUB/PDF/Word ≤95 MB) to a request → R2 `_inbox/<uid>/<time>-<name>` (PUT /api/inbox/<name>?k=); Su downloads with GET /api/inbox/... Studio 0.21.0 People tab + Studio app 0.8.0 notifications show readers + requests.

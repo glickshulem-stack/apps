@@ -152,6 +152,9 @@ input,textarea{font:inherit}
 .req{padding:10px 4px;border-bottom:1px solid var(--line);font-size:14px}.req:last-child{border-bottom:0}
 .req small{color:var(--muted)}.req .stt{float:right;font-weight:600;font-size:12px;color:var(--gold2)}
 
+.vchip{display:block;margin:0 auto 6px;padding:6px 14px;border-radius:999px;background:var(--inp);border:1px solid var(--line);color:var(--gold3);font-weight:600;font-size:13px}
+#reader[data-look=paper] .vchip{background:#1f2b43}
+
 /* reading looks (only the reader screen changes) */
 #reader{--paper:var(--bg);--paper2:#1a2438;--paper3:#243250}
 #reader[data-look=navy]{background:var(--bg)}
@@ -269,6 +272,7 @@ input,textarea{font:inherit}
   </div>
   <div class="page" id="page"><div class="lay" id="layU" aria-hidden="true"><div class="txt" id="txtU"></div></div><div class="lay" id="layT"><div class="txt" id="txt"></div></div><div id="fold"></div><div class="pgno" id="pgno"></div></div>
   <div class="pl"><div class="in">
+    <button class="vchip hidden" id="rVoice"></button>
     <div class="bar" id="bar"><div class="tr"></div><div class="fi" id="fill"></div><div class="kn" id="knob"></div></div>
     <div class="tm"><span id="tNow">0:00</span><span id="tLeft">-0:00</span></div>
     <div class="btns">
@@ -292,10 +296,11 @@ input,textarea{font:inherit}
   <h4>Reading speed</h4>
   <div class="seg" id="segSpeed"><button data-v="0.8">0.8×</button><button data-v="1">1×</button><button data-v="1.2">1.2×</button><button data-v="1.5">1.5×</button><button data-v="2">2×</button></div>
 </div>
+<div class="sheet" id="sheetVoice"><h4>Voice</h4><div id="voicePick"></div></div>
 <div class="toast" id="toast"></div>
 
 <script type="module">
-const VERSION = '0.5.0';
+const VERSION = '0.6.0';
 const FB_CONFIG = { apiKey:'AIzaSyC9HRHjPw7WebTY-6OaRipAcC5rtNMH8dA', authDomain:'app-vault-962b9.firebaseapp.com', projectId:'app-vault-962b9' };
 const FB_SDK = 'https://www.gstatic.com/firebasejs/10.14.1/';
 const DEV = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && new URLSearchParams(location.search).has('dev');
@@ -573,7 +578,10 @@ async function renderMyReqs() {
 }
 
 // ---------- saving whole books on the phone ----------
-function bookFiles(b) { return ['book.json', ...(b.cover ? [b.cover] : []), ...b.chapters.flatMap(c => [c.text, c.audio])]; }
+function bookFiles(b) {   // the files of the voice being listened to
+  const v = cur.book === b ? cv() : voicesOf(b)[0];
+  return [...(b.cover ? [b.cover] : []), v.path + 'book.json', ...v.chapters.flatMap(c => [v.path + c.text, v.path + c.audio])];
+}
 async function saveBook(b) {
   if (!('caches' in window)) { toast('This browser cannot save books.'); return; }
   const cache = await caches.open(CACHE);
@@ -632,7 +640,9 @@ $('savedList').addEventListener('click', async e => {
 
 // ---------- reader ----------
 const audio = $('audio');
-const cur = { book: null, ch: 0, data: null, sents: [], els: [], idx: -1 };
+const cur = { book: null, ch: 0, data: null, sents: [], els: [], idx: -1, voices: [], vi: 0 };
+const voicesOf = b => b.voices && b.voices.length ? b.voices : [{ name: b.voice || '', path: '', chapters: b.chapters, duration: b.duration }];
+const cv = () => cur.voices[cur.vi] || cur.voices[0];
 let userScrollAt = 0, saveT = 0;
 function setSaveIcon() {
   const saved = store.get('saved', {})[cur.book.id];
@@ -641,18 +651,21 @@ function setSaveIcon() {
 async function openBook(id) {
   const b = books.find(x => x.id === id); if (!b) return;
   cur.book = b; store.set('last', id);
+  const pv = (progress()[id] || {}).v;
+  cur.voices = voicesOf(b); cur.vi = Math.max(0, cur.voices.findIndex(v => v.name === pv));
+  setVoiceChip();
   $('rTitle').textContent = b.title;
   setSaveIcon();
   show('reader');
   const p = progress()[id] || { ch: 0, t: 0 };
-  await loadChapter(Math.min(p.ch, b.chapters.length - 1), p.t || 0, false);
+  await loadChapter(Math.min(p.ch, cv().chapters.length - 1), p.t || 0, false);
 }
 async function loadChapter(ch, t, play) {
-  const b = cur.book, c = b.chapters[ch];
+  const b = cur.book, v = cv(), c = v.chapters[ch];
   cur.ch = ch; cur.idx = -1;
-  $('rChap').textContent = `Chapter ${ch + 1} of ${b.chapters.length}`;
+  $('rChap').textContent = `Chapter ${ch + 1} of ${v.chapters.length}`;
   $('txt').innerHTML = '<div class="loading">Loading…</div>';
-  try { cur.data = await getJSON(fileUrl(b.id, c.text)); }
+  try { cur.data = await getJSON(fileUrl(b.id, v.path + c.text)); }
   catch { $('txt').innerHTML = '<div class="loading">Could not open this chapter. Check the internet.</div>'; return; }
   cur.sents = [];
   let html = ch === 0 && b.cover ? `<div class="coverpg"><img src="${fileUrl(b.id, b.cover)}" alt=""><b>${esc(b.title)}</b><small>${esc(b.author || '')}</small></div>` : '';
@@ -664,7 +677,7 @@ async function loadChapter(ch, t, play) {
   cur.els = [...$('txt').querySelectorAll('.s')];
   layout(); goPage(0, false);
   const im = $('txt').querySelector('.coverpg img'); if (im) im.onload = im.onerror = () => layout();
-  audio.src = fileUrl(b.id, c.audio);
+  audio.src = fileUrl(b.id, v.path + c.audio);
   audio.playbackRate = prefs.speed;
   const go = () => { audio.currentTime = t || 0; audio.playbackRate = prefs.speed; tick(true); };
   if (audio.readyState >= 1) go(); else audio.addEventListener('loadedmetadata', go, { once: true });
@@ -771,7 +784,7 @@ async function goPage(n, anim = true) {
 async function turn(dir) {
   userScrollAt = Date.now();
   if (dir > 0 && pager.page >= pager.pages - 1) {
-    if (cur.ch < cur.book.chapters.length - 1) await loadChapter(cur.ch + 1, 0, !audio.paused);
+    if (cur.ch < cv().chapters.length - 1) await loadChapter(cur.ch + 1, 0, !audio.paused);
     return;
   }
   if (dir < 0 && pager.page <= 0) {
@@ -826,7 +839,7 @@ async function turn(dir) {
 })();
 let dragging = false;
 function tick(force) {
-  const d = audio.duration || cur.book?.chapters[cur.ch]?.duration || 0, t = audio.currentTime || 0;
+  const d = audio.duration || (cur.book && cv().chapters[cur.ch]?.duration) || 0, t = audio.currentTime || 0;
   if (!dragging) {
     const f = d ? t / d * 100 : 0;
     $('fill').style.width = f + '%'; $('knob').style.left = f + '%';
@@ -837,7 +850,7 @@ function tick(force) {
 }
 function savePos() {
   if (!cur.book) return;
-  const p = progress(); p[cur.book.id] = { ch: cur.ch, t: Math.round((audio.currentTime || 0) * 10) / 10, at: Date.now() }; store.set('progress', p);
+  const p = progress(); p[cur.book.id] = { ch: cur.ch, t: Math.round((audio.currentTime || 0) * 10) / 10, at: Date.now(), v: cv().name }; store.set('progress', p);
 }
 function loop() { if (!audio.paused) tick(); requestAnimationFrame(loop); }
 requestAnimationFrame(loop);
@@ -845,12 +858,12 @@ function updatePlay() { $('bPlay').innerHTML = audio.paused ? ICON_PLAY : ICON_P
 audio.addEventListener('play', updatePlay); audio.addEventListener('pause', () => { updatePlay(); savePos(); });
 audio.addEventListener('timeupdate', () => { if (audio.paused) tick(); });
 audio.addEventListener('ended', () => {
-  if (cur.ch < cur.book.chapters.length - 1) loadChapter(cur.ch + 1, 0, true);
+  if (cur.ch < cv().chapters.length - 1) loadChapter(cur.ch + 1, 0, true);
   else { savePos(); toast('The end of the book.'); }
 });
 audio.addEventListener('error', async () => {
   if (!cur.book || !audio.src) return;
-  if (user && !audio.dataset.retried) { audio.dataset.retried = 1; const t = audio.currentTime; await newSession(); audio.src = fileUrl(cur.book.id, cur.book.chapters[cur.ch].audio); audio.currentTime = t; return; }
+  if (user && !audio.dataset.retried) { audio.dataset.retried = 1; const t = audio.currentTime; await newSession(); audio.src = fileUrl(cur.book.id, cv().path + cv().chapters[cur.ch].audio); audio.currentTime = t; return; }
   toast('The audio could not play. Check the internet, or save the book on this phone.');
 });
 audio.addEventListener('playing', () => { delete audio.dataset.retried; });
@@ -867,7 +880,7 @@ $('bPrev').onclick = () => {
 $('bNext').onclick = () => {
   const i = sentAt(audio.currentTime);
   if (i + 1 < cur.sents.length) seek(cur.sents[i + 1].s);
-  else if (cur.ch < cur.book.chapters.length - 1) loadChapter(cur.ch + 1, 0, !audio.paused);
+  else if (cur.ch < cv().chapters.length - 1) loadChapter(cur.ch + 1, 0, !audio.paused);
 };
 $('txt').addEventListener('click', e => {
   if (Date.now() - (turn.blockClick || 0) < 400) return;
@@ -895,9 +908,31 @@ function sheet(id) {
 }
 $('dim').onclick = () => sheet(null);
 $('rAa').onclick = () => sheet('sheetAa');
+function setVoiceChip() {
+  const many = cur.voices.length > 1;
+  $('rVoice').classList.toggle('hidden', !many);
+  if (many) $('rVoice').textContent = '🎙 ' + (cv().name || 'Voice') + ' ▾';
+}
+$('rVoice').onclick = () => {
+  $('voicePick').innerHTML = cur.voices.map((v, i) => `<button class="chap${i === cur.vi ? ' on' : ''}" data-vi="${i}"><span>🎙 ${esc(v.name || 'Voice ' + (i + 1))}</span><small>${i === cur.vi ? 'Playing' : fmtLong(v.duration)}</small></button>`).join('');
+  sheet('sheetVoice');
+};
+$('voicePick').addEventListener('click', async e => {
+  const b = e.target.closest('[data-vi]'); if (!b) return;
+  sheet(null);
+  const vi = +b.dataset.vi; if (vi === cur.vi) return;
+  const i = Math.max(0, cur.idx), playing = !audio.paused;   // keep the place: same chapter, same sentence
+  audio.pause();
+  cur.vi = vi; setVoiceChip();
+  await loadChapter(Math.min(cur.ch, cv().chapters.length - 1), 0, false);
+  const s = cur.sents[Math.min(i, cur.sents.length - 1)];
+  const go = () => { if (s) seek(s.s); if (playing) audio.play().catch(() => {}); savePos(); };
+  if (audio.readyState >= 1) go(); else audio.addEventListener('loadedmetadata', go, { once: true });
+  toast('Now reading: ' + (cv().name || 'voice ' + (vi + 1)));
+});
 $('rSpd').onclick = () => sheet('sheetSpd');
 $('rToc').onclick = () => {
-  $('tocList').innerHTML = cur.book.chapters.map((c, i) => `<button class="chap${i === cur.ch ? ' on' : ''}" data-ch="${i}"><span>${esc(c.title || 'Chapter ' + (i + 1))}</span><small>${fmt(c.duration)}</small></button>`).join('');
+  $('tocList').innerHTML = cv().chapters.map((c, i) => `<button class="chap${i === cur.ch ? ' on' : ''}" data-ch="${i}"><span>${esc(c.title || 'Chapter ' + (i + 1))}</span><small>${fmt(c.duration)}</small></button>`).join('');
   sheet('sheetToc');
   const on = $('tocList').querySelector('.on'); if (on) on.scrollIntoView({ block: 'center' });
 };
@@ -915,15 +950,24 @@ $('rSave').onclick = async () => {
 // lock screen / headphone buttons
 function setMedia() {
   if (!('mediaSession' in navigator) || !cur.book) return;
-  const b = cur.book, c = b.chapters[cur.ch];
+  const b = cur.book, c = cv().chapters[cur.ch];
   navigator.mediaSession.metadata = new MediaMetadata({ title: c.title || `Chapter ${cur.ch + 1}`, artist: b.author || '', album: b.title,
     artwork: b.cover ? [{ src: fileUrl(b.id, b.cover), sizes: '512x512', type: 'image/jpeg' }] : [{ src: '/icon-512.png', sizes: '512x512', type: 'image/png' }] });
   const h = (a, f) => { try { navigator.mediaSession.setActionHandler(a, f); } catch {} };
   h('play', () => audio.play()); h('pause', () => audio.pause());
   h('seekbackward', () => seek(audio.currentTime - 15)); h('seekforward', () => seek(audio.currentTime + 15));
   h('previoustrack', () => $('bPrev').click()); h('nexttrack', () => $('bNext').click());
+  h('seekto', d => seek(d.seekTime));
 }
-document.addEventListener('visibilitychange', () => { if (document.hidden) savePos(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) savePos();
+  else if (cur.book && $('reader').classList.contains('on')) { userScrollAt = 0; tick(true); }   // screen back on: jump to the sentence being read
+});
+// lock-screen scrubber
+setInterval(() => {
+  if (!('mediaSession' in navigator) || !navigator.mediaSession.setPositionState || !audio.duration || audio.paused) return;
+  try { navigator.mediaSession.setPositionState({ duration: audio.duration, position: Math.min(audio.currentTime, audio.duration), playbackRate: audio.playbackRate }); } catch {}
+}, 5000);
 
 // ---------- start ----------
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
