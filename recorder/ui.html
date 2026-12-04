@@ -48,7 +48,7 @@
 </style>
 </head>
 <body>
-<header><h1>Quillsong Recorder</h1><span class="ver" id="ver" title="Check for updates" style="cursor:pointer" onclick="checkUpd()"></span><span id="updInfo" class="muted" style="font-size:12px;margin-left:8px;cursor:pointer" onclick="checkUpd()"></span><button id="upd" class="gold" style="display:none;margin-left:12px" onclick="doUpdate()"></button><span class="muted" id="who" style="margin-left:auto;font-size:13px"></span><button class="plain" style="margin-left:10px" title="Reload" onclick="location.reload()">⟳ Reload</button></header>
+<header><h1>Quillsong Recorder</h1><span class="ver" id="ver" title="Check for updates" style="cursor:pointer" onclick="checkUpd()"></span><span id="updInfo" class="muted" style="font-size:12px;margin-left:8px;cursor:pointer" onclick="checkUpd()"></span><button id="upd" class="gold" style="display:none;margin-left:12px" onclick="doUpdate()"></button><span class="muted" id="who" style="margin-left:auto;font-size:13px"></span><button class="plain" style="margin-left:10px" title="Reload" onclick="post('/checkupdate',{}).finally(()=>location.reload())">⟳ Reload</button></header>
 <nav class="tabs"><button data-t="books" class="on">Books</button><button data-t="voices">Voices</button><button data-t="readers">Readers<span class="dot" id="dotR"></span></button><button data-t="requests">Requests<span class="dot" id="dotQ"></span></button></nav>
 
 <div class="card" id="signin" style="display:none">
@@ -135,7 +135,7 @@ async function loadGpu(){ try{ const g = await (await fetch('/gpu')).json();
   $('gpu').innerHTML = g.error ? 'Could not read the graphics card.' : esc(g.name)+' · working <b>'+g.use+'%</b> · '+g.temp+'°C · fan '+g.fan+'% · memory '+(g.mem/1024).toFixed(1)+' of '+(g.memTotal/1024).toFixed(0)+' GB · '+Math.round(g.power)+' W'; }catch(e){} }
 setInterval(()=>{ if(tab==='books') loadGpu(); }, 3000);
 async function jobAct(id, action, voice){ if(event && event.target && event.target.tagName==='BUTTON'){ event.target.textContent='…'; event.target.disabled=true; } await post('/jobact',{id, action, voice}); refresh(); }
-async function checkUpd(){ $('ver').textContent='checking…'; const r = await post('/checkupdate',{}); if(r.error) alert(r.error); else if(!r.update) alert('You have the newest version.'); refresh(); }
+async function checkUpd(){ $('updInfo').textContent='Checking…'; await post('/checkupdate',{}); refresh(); }
 async function doUpdate(){ if(state && state.jobs.some(j=>['recording','waiting','paused'].includes(j.status)) && !confirm('A book is recording. Update now? It pauses and carries on by itself after the update (finished chapters are kept).')) return; const r = await post('/update',{}); if(!r.ok) alert(r.error); }
 function post(path, body){ return fetch(path,{method:'POST',body:JSON.stringify(body)}).then(r=>r.json()); }
 function esc(s){ return String(s||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
@@ -307,7 +307,7 @@ function nice(v){ return v.replace(/_/g,' ').replace(/\b\w/g,c=>c.toUpperCase())
 
 function render(s){
   $('ver').textContent = 'v'+s.version;
-  const c=s.updateCheck; $('updInfo').innerHTML = s.updateErr ? '<span class="err">'+esc(s.updateErr)+'</span>' : c ? ('Checked '+c.at+(s.update ? '' : ' · newest')) : 'Checking for updates…';
+  const c=s.updateCheck; $('updInfo').innerHTML = s.updateErr ? '<span class="err">'+esc(s.updateErr)+'</span>' : c ? ('Checked '+c.at+(s.update ? '' : ' · you have the newest')) : 'Checking for updates…';
   const u=$('upd'); if(s.update){ u.style.display=''; u.textContent = s.updating || ('Update available: v'+s.update.version+' · Install'); u.disabled=!!s.updating && !/failed/.test(s.updating); } else u.style.display='none';
   $('who').innerHTML = s.signedIn ? 'Signed in as '+esc(s.email)+' · <a onclick="signOut()">Sign out</a>' : 'Not signed in';
   $('signin').style.display = s.signedIn ? 'none' : '';

@@ -26,7 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import books
 import cloud
 
-VERSION = "0.5.2"
+VERSION = "0.5.3"
 
 HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
@@ -1243,30 +1243,60 @@ def vtuple(v):
     return tuple(int(x) for x in re.findall(r"\d+", v)[:3])
 
 
+RAW_VERSION = os.environ.get("QR_RAW", "https://raw.githubusercontent.com/glickshulem-stack/apps/main/recorder/recorder.py")
+DL = "https://github.com/glickshulem-stack/apps/releases/download/recorder-v%s/QuillsongRecorder.exe"
+
+
+def newest_from_api():
+    req = urllib.request.Request(RELEASES, headers={"User-Agent": "QuillsongRecorder/" + VERSION,
+                                                    "Accept": "application/vnd.github+json"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        rels = json.load(r)
+    best = None
+    for rel in rels:
+        tag = rel.get("tag_name", "")
+        if not tag.startswith("recorder-v") or rel.get("draft") or rel.get("prerelease"):
+            continue
+        asset = next((a for a in rel.get("assets", []) if a["name"] == "QuillsongRecorder.exe"), None)
+        if asset and (not best or vtuple(tag) > vtuple(best[0])):
+            best = (tag, asset["browser_download_url"])
+    return (best[0][len("recorder-v"):], best[1]) if best else None
+
+
+def newest_from_raw():
+    """Backup way (GitHub's API can refuse: it allows only 60 checks an hour per home connection)."""
+    req = urllib.request.Request(RAW_VERSION + "?t=%d" % time.time(), headers={"User-Agent": "QuillsongRecorder/" + VERSION})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        m = re.search(r'^VERSION = "([0-9.]+)"', r.read(4000).decode("utf-8", "replace"), re.M)
+    if not m:
+        return None
+    url = DL % m.group(1)
+    try:  # only offer it once the program is really built and released
+        urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "QuillsongRecorder", "Range": "bytes=0-0"}), timeout=30).close()
+    except Exception:
+        return None
+    return m.group(1), url
+
+
 def check_update(once=False):
     while True:
-        try:
-            req = urllib.request.Request(RELEASES, headers={"User-Agent": "QuillsongRecorder/" + VERSION})
-            with urllib.request.urlopen(req, timeout=30) as r:
-                rels = json.load(r)
-            best = None
-            for rel in rels:
-                tag = rel.get("tag_name", "")
-                if not tag.startswith("recorder-v") or rel.get("draft") or rel.get("prerelease"):
-                    continue
-                asset = next((a for a in rel.get("assets", []) if a["name"] == "QuillsongRecorder.exe"), None)
-                if asset and (not best or vtuple(tag) > vtuple(best[0])):
-                    best = (tag, asset["browser_download_url"])
-            STATE["updateCheck"] = {"at": time.strftime("%H:%M"), "newest": best[0][len("recorder-v"):] if best else None}
-            log("update check: newest", best[0] if best else None, "you have", VERSION)
-            if best and vtuple(best[0]) > vtuple(VERSION):
-                STATE["update"] = {"version": best[0][len("recorder-v"):], "url": best[1]}
-                log("update available:", best[0])
-        except Exception as e:
-            log("update check failed:", e)
-            STATE["updateErr"] = "Could not check for updates: %s" % e
-        else:
+        best, errs = None, []
+        for way in (newest_from_api, newest_from_raw):
+            try:
+                best = way()
+                if best:
+                    break
+            except Exception as e:
+                errs.append("%s: %s" % (way.__name__, e))
+        if best or not errs:
+            STATE["updateCheck"] = {"at": time.strftime("%H:%M"), "newest": best[0] if best else None}
             STATE.pop("updateErr", None)
+            log("update check: newest", best[0] if best else None, "you have", VERSION, errs or "")
+            if best and vtuple(best[0]) > vtuple(VERSION):
+                STATE["update"] = {"version": best[0], "url": best[1]}
+        else:
+            log("update check failed:", errs)
+            STATE["updateErr"] = "Could not check for updates (%s)" % "; ".join(errs)[:200]
         if once:
             return
         time.sleep(30 * 60)
