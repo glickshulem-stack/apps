@@ -63,11 +63,11 @@
   <div id="setupMsg">Getting ready…</div>
   <div class="bar"><i id="setupBar" style="width:0"></i></div>
   <div class="muted" style="font-size:13px;margin-top:6px" id="setupNote">The first time takes a while: a few GB are downloaded once.</div>
-  <div id="licBox" style="display:none;margin-top:10px"><div class="muted" id="licText" style="font-size:13px;margin-bottom:8px"></div><div class="row"><button onclick="post('/accept',{}).then(refresh)">I accept</button><button class="plain" onclick="setEngine('voxtral')">Use Voxtral instead</button></div></div>
+  <div id="licBox" style="display:none;margin-top:10px"><div class="muted" id="licText" style="font-size:13px;margin-bottom:8px"></div><div class="row"><button onclick="post('/accept',{}).then(refresh)">I accept</button></div></div>
   <div id="setupFail" style="display:none;margin-top:10px" class="row"><button onclick="post('/retry',{})">Try again</button><button class="plain" onclick="copyLog()">Copy log for Claude</button></div>
 </div>
 
-<div class="card row" id="engineCard">
+<div class="card row" id="engineCard" style="display:none!important">
   <span>Voice engine</span>
   <div class="seg"><button id="eng-breeze" onclick="setEngine('breeze')">Breeze</button><button id="eng-voxtral" onclick="setEngine('voxtral')">Voxtral</button></div>
 </div>
@@ -83,7 +83,8 @@
 <input type="file" id="pick" accept=".epub,.pdf,.docx" multiple style="display:none">
 <div class="card" id="gpuCard" style="font-size:13px">
   <div class="row" style="justify-content:space-between"><b style="color:var(--goldhi)">Graphics card</b>
-  <span>Power: <span class="seg" style="display:inline-flex"><button id="sp-gentle" onclick="setSpeed('gentle')" title="Slower; the PC stays free for other things">Gentle</button><button id="sp-normal" onclick="setSpeed('normal')">Normal</button><button id="sp-full" onclick="setSpeed('full')" title="Fastest; when nobody is using the PC">Full speed</button></span></span></div>
+  <span>Breeze: <span class="seg" style="display:inline-flex"><button id="en-1" onclick="setEngines(1)" title="One book at a time; the PC stays freer">One at a time</button><button id="en-2" onclick="setEngines(2)" title="Two copies of Breeze: two books record side by side">Two books at once</button></span></span></div>
+  <div id="en2" style="margin-top:4px"></div>
   <div id="gpu" class="muted" style="margin-top:6px">…</div>
 </div>
 <div id="jobs"></div>
@@ -130,7 +131,7 @@ function lsId(id){ return 'ls-'+id.replace(/[^A-Za-z0-9]/g,'_'); }
 function listen(id, i){ const box=$(lsId(id)); if(i===undefined){ openLs[id]=!openLs[id]; box.style.display = openLs[id]?'':'none'; return; }
   if(lAudio) lAudio.pause(); lAudio=new Audio('/bookfile?id='+encodeURIComponent(id)+'&f=ch'+String(i+1).padStart(3,'0')+'.m4a'); lAudio.controls=true; lAudio.dataset.box=lsId(id);
   const p=box.querySelector('.pl'); p.innerHTML=''; p.appendChild(lAudio); lAudio.play(); }
-async function setSpeed(power){ await post('/speed',{power}); refresh(); }
+async function setEngines(n){ await post('/engines',{n}); refresh(); }
 async function loadGpu(){ try{ const g = await (await fetch('/gpu')).json();
   $('gpu').innerHTML = g.error ? 'Could not read the graphics card.' : esc(g.name)+' · working <b>'+g.use+'%</b> · '+g.temp+'°C · fan '+g.fan+'% · memory '+(g.mem/1024).toFixed(1)+' of '+(g.memTotal/1024).toFixed(0)+' GB · '+Math.round(g.power)+' W'; }catch(e){} }
 setInterval(()=>{ if(tab==='books') loadGpu(); }, 3000);
@@ -321,7 +322,8 @@ function render(s){
   $('licBox').style.display = s.setup==='license' ? '' : 'none'; $('licText').textContent = s.license||'';
   $('setupBar').parentNode.style.display = s.setup==='license' ? 'none' : '';
   $('setupNote').style.display = s.setup==='license' ? 'none' : '';
-  ['gentle','normal','full'].forEach(n=>$('sp-'+n).classList.toggle('on', (s.power||'normal')===n));
+  [1,2].forEach(n=>$('en-'+n).classList.toggle('on', (s.engines||1)===n));
+  $('en2').innerHTML = s.engines!==2 ? '' : s.engine2==='ready' ? '<span class="done">✓ Second Breeze is running: two books record at once.</span>' : s.engine2==='starting' ? 'Starting the second Breeze…' : s.engine2Err ? '<span class="err">'+esc(s.engine2Err)+'</span>' : '';
   $('voiceCard').style.display = ready && s.voices.length ? 'flex' : 'none';
   $('eng-breeze').classList.toggle('on', s.engine==='breeze'); $('eng-voxtral').classList.toggle('on', s.engine==='voxtral');
   $('designCard').style.display = ready && s.engine==='breeze' ? '' : 'none';
