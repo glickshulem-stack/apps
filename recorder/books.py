@@ -357,7 +357,40 @@ def read_book(name, data):
         b["title"] = re.sub(r"[_]+", " ", name.rsplit(".", 1)[0]).strip()
     if not b["chapters"]:
         raise ValueError("No text found in this book. (A scanned PDF has pictures of pages, not text.)")
+    if not b.get("parts"):
+        _split_giant(b)
     return b
+
+
+CHAP_LINE = re.compile(r"^\s*(chapter|chap\.)\s+([0-9]+|[ivxlc]+|one|two|three|four|five|six|seven|eight|nine|ten|"
+                       r"eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty[\w-]*|thirty[\w-]*)\b", re.I)
+
+
+def _split_giant(b):
+    """A 'chapter' that is really a whole book (e.g. a series in one file whose contents list only names the books):
+    cut it at its 'Chapter N' lines. Two or more such books become separate books shown as a series."""
+    out_parts = []
+    for c in b["chapters"]:
+        if sum(len(p) for p in c["paras"]) < 60000:
+            out_parts.append(None)
+            continue
+        subs, cur = [], None
+        for p in c["paras"]:
+            if len(p) < 120 and CHAP_LINE.match(p):
+                cur = {"title": p.strip()[:120], "paras": []}
+                subs.append(cur)
+                continue
+            if cur is None:
+                cur = {"title": c["title"], "paras": []}
+                subs.append(cur)
+            cur["paras"].append(p)
+        subs = [x for x in subs if x["paras"]]
+        out_parts.append({"title": c["title"], "chapters": subs} if len(subs) >= 3 else None)
+    giants = [x for x in out_parts if x]
+    if len(giants) >= 2:
+        b["parts"] = giants
+    elif len(giants) == 1 and len(b["chapters"]) == 1:
+        b["chapters"] = giants[0]["chapters"]
 
 
 ABBR = {"mr", "mrs", "ms", "dr", "st", "jr", "sr", "prof", "mt", "vs", "etc", "no", "vol", "ch", "fig", "gen", "col",
