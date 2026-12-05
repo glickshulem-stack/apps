@@ -26,7 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import books
 import cloud
 
-VERSION = "0.6.6"
+VERSION = "0.7.0"
 
 HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
@@ -784,13 +784,29 @@ class Live:
 
     def finish(self):
         def go():
+            for i in range(len(self.titles)):  # a chapter whose upload failed gets more tries before the book is called done
+                name = "ch%03d" % (i + 1)
+                if i in self.done or not os.path.exists(os.path.join(self.folder, name + ".json")):
+                    continue
+                for attempt in range(3):
+                    try:
+                        with open(os.path.join(self.folder, name + ".json"), encoding="utf-8") as f:
+                            dur = json.load(f).get("duration", 0)
+                        self._put(self.prefix + name + ".m4a", os.path.join(self.folder, name + ".m4a"), "audio/mp4")
+                        self._put(self.prefix + name + ".json", os.path.join(self.folder, name + ".json"), "application/json")
+                        self.done[i] = {"title": self.titles[i], "audio": name + ".m4a", "text": name + ".json", "duration": dur}
+                        break
+                    except Exception as e:
+                        log("live: retry upload", name, e)
+                        time.sleep(5 * (attempt + 1))
             self._send_book(final=True)
+            self.job["uploaded"] = len(self.done)
             eid = entry_of(self.folder)
             UPLOADS[eid] = {"status": "online", "pct": 100}
             mark_online("online_books", eid, True)
             log("live: book finished on the website", eid)
         self.pool.submit(safe, go)
-        self.pool.shutdown(wait=True)
+        self.pool.shutdown(wait=False)  # the book shows Done now; the last uploads finish in the background
 
 
 def adopt_old_chapters(top, folder, voice):
@@ -965,7 +981,8 @@ def local_books():
             except Exception:
                 continue
             u = UPLOADS.get(eid, {})
-            out.append({"id": eid, "title": m.get("title") or d, "voice": m.get("voice"),
+            out.append({"id": eid, "title": m.get("title") or d, "voice": m.get("voice"), "series": m.get("series"),
+                        "cover": os.path.exists(os.path.join(OUT, d, "cover.jpg")),
                         "chapters": [c.get("title") for c in m.get("chapters", [])],
                         "hours": round(m.get("duration", 0) / 3600, 1), "online": eid in online,
                         "up": u.get("status"), "pct": u.get("pct"), "files": u.get("files"), "error": u.get("error")})
@@ -1150,6 +1167,11 @@ class Handler(BaseHTTPRequestHandler):
             folder = entry_folder(q.get("id", [""])[0])
             f = os.path.basename(q.get("f", [""])[0])
             p = os.path.join(folder or "", f)
+            if folder and f == "cover.jpg":
+                for c in (p, os.path.join(OUT, os.path.basename((q.get("id", [""])[0]).split("/")[0]), "cover.jpg")):
+                    if os.path.exists(c):
+                        with open(c, "rb") as fh:
+                            return self.send(200, fh.read(), "image/jpeg")
             if folder and f.endswith(".m4a") and os.path.exists(p):
                 with open(p, "rb") as fh:
                     return self.send(200, fh.read(), "audio/mp4")
@@ -1321,6 +1343,11 @@ class Handler(BaseHTTPRequestHandler):
                 threading.Thread(target=upload_folder, args=(folder,), daemon=True).start()
             elif act == "remove":
                 threading.Thread(target=remove_book, args=(bid,), daemon=True).start()
+            elif act == "delete" and folder != OUT and os.path.isdir(folder):
+                shutil.rmtree(folder, ignore_errors=True)  # only this PC; the website copy stays unless taken off
+                top = os.path.dirname(os.path.dirname(folder)) if "/v/" in (bid or "") else None
+                if top and os.path.isdir(os.path.join(top, "v")) and not os.listdir(os.path.join(top, "v")):
+                    shutil.rmtree(top, ignore_errors=True)
             elif act == "open" and os.name == "nt":
                 os.startfile(folder)
             return self.send(200, {"ok": True})
