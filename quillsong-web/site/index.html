@@ -368,7 +368,7 @@ input,textarea{font:inherit}
 
 <script src="/page-flip.browser.js"></script>
 <script type="module">
-const VERSION = '0.9.1';
+const VERSION = '0.9.2';
 const FB_CONFIG = { apiKey:'AIzaSyC9HRHjPw7WebTY-6OaRipAcC5rtNMH8dA', authDomain:'app-vault-962b9.firebaseapp.com', projectId:'app-vault-962b9' };
 const FB_SDK = 'https://www.gstatic.com/firebasejs/10.14.1/';
 const DEV = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && new URLSearchParams(location.search).has('dev');
@@ -924,6 +924,10 @@ function paginate(src, pw, ph) {
   for (const node of [...src.children]) {
     if (node.classList.contains('coverpg')) { if (inn.childNodes.length) newPage(); inn.appendChild(node); newPage(); continue; }
     if (node.tagName !== 'P') { inn.appendChild(node); if (!fits() && inn.childNodes.length > 1) { node.remove(); newPage(); inn.appendChild(node); } continue; }
+    // fast path: the whole paragraph fits on this page (one measurement instead of one per sentence)
+    inn.appendChild(node);
+    if (fits()) continue;
+    node.remove();
     let p = document.createElement('p'); inn.appendChild(p);
     for (const s of [...node.childNodes]) {
       p.appendChild(s);
@@ -984,7 +988,7 @@ function renderPages(html, at = 0) {
   cur.els = [];
   book.querySelectorAll('.s').forEach(el => (cur.els[+el.dataset.i] ||= []).push(el));
   const pf = new St.PageFlip(book, { width: pw, height: ph, size: 'fixed', usePortrait: !land, showCover: false, drawShadow: true,
-    maxShadowOpacity: 0.55, flippingTime: 700, mobileScrollSupport: false, swipeDistance: 25, showPageCorners: true,
+    maxShadowOpacity: 0.45, flippingTime: 420, mobileScrollSupport: false, swipeDistance: 25, showPageCorners: true,
     disableFlipByClick: true, startPage: pager.page, autoSize: false, useMouseEvents: false });
   pf.loadFromHTML(book.querySelectorAll('.pg'));
   pf.on('flip', e => { pager.page = e.data; if (pager.userFlip) { pager.browsing = true; pager.userFlip = false; } updBack(); });
