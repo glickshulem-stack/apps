@@ -65,3 +65,6 @@ An invite-only website where approved readers read Su's books with the audio the
 
 ## 0.11.0
 - Settings > Books on the website (owner only): storage used (/api/usage) and Remove per book (DELETE /api/book/<id>, same as the Recorder).
+
+## 0.11.1
+- Owner book list: covers, series grouped (parts in order, Remove all), storage bar.

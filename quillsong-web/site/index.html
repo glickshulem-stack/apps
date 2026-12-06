@@ -122,6 +122,9 @@ input,textarea{font:inherit}
 #reader[data-look=paper] .pg.--left .txt{box-shadow:inset 0 0 22px rgba(170,140,90,.14),inset -26px 0 26px -20px rgba(90,70,30,.30)}
 #reader[data-look=paper] .pg.--right .txt{box-shadow:inset 0 0 22px rgba(170,140,90,.14),inset 26px 0 26px -20px rgba(90,70,30,.30)}
 .pic{margin:.5em 0;text-align:center}.pic img{display:inline-block;max-width:100%;max-height:var(--picmax,60vh);border-radius:3px}
+.obk{display:flex;align-items:center;gap:12px;padding:10px 6px}.obk .in{flex:1;min-width:0}.obk .in b{display:block;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.obk .in small{color:var(--muted);font-size:12px}
+.obk.part{padding-left:30px}.obk .cv{flex:none;border-radius:4px;overflow:hidden}.ogrp{border-top:1px solid var(--line,#2a3753)}.ogrp:first-child{border-top:0}
+.ouse{padding:12px 6px}.ouse>div:first-child{display:flex;justify-content:space-between;margin-bottom:8px}.ouse .pb{height:6px;border-radius:3px;background:#1f2b43;overflow:hidden}.ouse .pb i{display:block;height:100%;background:linear-gradient(90deg,#c9993f,#f3d58f)}
 .coverpg{height:100%;overflow:hidden}.pg .pgno{font-size:calc(12px * var(--pscale,1))}.pg .coverpg img{max-height:58%;min-height:0}
 .draftnote{margin:0 0 1em;padding:8px 12px;border-radius:10px;border:1px dashed currentColor;opacity:.8;font:600 13px/1.4 Inter,sans-serif;text-align:center}
 .pgno{z-index:5;position:absolute;left:0;right:0;bottom:8px;text-align:center;font:600 12px Inter,sans-serif;color:var(--muted);pointer-events:none}
@@ -379,7 +382,7 @@ input,textarea{font:inherit}
 
 <script src="/page-flip.browser.js"></script>
 <script type="module">
-const VERSION = '0.11.0';
+const VERSION = '0.11.1';
 const FB_CONFIG = { apiKey:'AIzaSyC9HRHjPw7WebTY-6OaRipAcC5rtNMH8dA', authDomain:'app-vault-962b9.firebaseapp.com', projectId:'app-vault-962b9' };
 const FB_SDK = 'https://www.gstatic.com/firebasejs/10.14.1/';
 const DEV = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && new URLSearchParams(location.search).has('dev');
@@ -810,12 +813,28 @@ async function renderOwnerBooks() {
   $('ownerBooksSec').classList.toggle('hidden', !admin); if (!admin) return;
   const el = $('ownerBooks');
   let use = null; try { const r = await ownerFetch('/api/usage'); if (r.ok) use = await r.json(); } catch {}
-  const gb = n => (n / 1e9).toFixed(2) + ' GB';
-  el.innerHTML = (use ? `<div class="saved"><span><b>Storage used</b></span><b style="color:var(--gold3)">${gb(use.bytes)} of 10 GB</b></div>` : '') +
-    (books.length ? books.map(b => `<div class="saved"><span>${esc(b.series ? `${b.series.title} · Part ${b.series.number}` : b.title)}</span>${use && use.books[b.id] ? `<small>${mb(use.books[b.id])}</small>` : ''}<button class="del" data-rm="${esc(b.id)}">Remove</button></div>`).join('')
+  const gb = n => (n / 1e9).toFixed(2) + ' GB', sz = id => use && use.books[id] || 0;
+  // group series together, parts in order, like the library
+  const groups = new Map();
+  for (const b of books) { const k = b.series ? 's:' + b.series.id : 'b:' + b.id; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(b); }
+  const list = [...groups.values()].map(g => g.sort((a, b) => (a.series?.number || 0) - (b.series?.number || 0)))
+    .sort((a, b) => (a[0].series?.title || a[0].title).localeCompare(b[0].series?.title || b[0].title));
+  const row = (b, part) => `<div class="obk${part ? ' part' : ''}">${coverHTML(b, part ? 34 : 44, part ? 50 : 64, 7)}<div class="in"><b>${esc(part ? 'Part ' + b.series.number + (b.title && !b.title.startsWith(b.series.title) ? ' · ' + b.title : '') : b.title)}</b><small>${[b.author, sz(b.id) ? mb(sz(b.id)) : ''].filter(Boolean).map(esc).join(' · ')}</small></div><button class="del" data-rm="${esc(b.id)}">Remove</button></div>`;
+  el.innerHTML = (use ? `<div class="ouse"><div><b>Storage used</b><b style="color:var(--gold3)">${gb(use.bytes)} of 10 GB</b></div><div class="pb"><i style="width:${Math.min(100, use.bytes / 1e8)}%"></i></div></div>` : '') +
+    (list.length ? list.map(g => g[0].series
+      ? `<div class="ogrp"><div class="obk">${coverHTML(g[0], 44, 64, 7)}<div class="in"><b>${esc(g[0].series.title)}</b><small>${g.length} books · ${mb(g.reduce((a, b) => a + sz(b.id), 0))}</small></div><button class="del" data-rmall="${esc(g[0].series.id)}">Remove all</button></div>${g.map(b => row(b, true)).join('')}</div>`
+      : `<div class="ogrp">${row(g[0], false)}</div>`).join('')
       : `<div class="saved"><small>No books on the website.</small></div>`);
 }
 $('ownerBooks').addEventListener('click', async e => {
+  const all = e.target.closest('[data-rmall]');
+  if (all) {
+    const parts = books.filter(x => x.series && x.series.id === all.dataset.rmall);
+    if (!parts.length || !confirm(`Remove all ${parts.length} books of "${parts[0].series.title}" from the website for everyone?`)) return;
+    all.disabled = true; all.textContent = 'Removing…';
+    for (const p of parts) { try { const r = await ownerFetch('/api/book/' + encodeURIComponent(p.id), { method: 'DELETE' }); if (r.ok) books = books.filter(x => x.id !== p.id); } catch {} }
+    store.set('books', books); toast('Removed'); renderOwnerBooks(); return;
+  }
   const b = e.target.closest('[data-rm]'); if (!b) return;
   const bk = books.find(x => x.id === b.dataset.rm);
   if (!confirm(`Remove "${bk ? bk.title : b.dataset.rm}" from the website for everyone? This deletes its text and audio. You can upload it again from the Recorder.`)) return;
