@@ -26,7 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import books
 import cloud
 
-VERSION = "0.9.6"
+VERSION = "0.9.7"
 
 HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
@@ -528,12 +528,20 @@ ENGINE2 = Engine(ENGINE_PORT + 1, "engine2-log.txt", "QR_ENGINE_URL2")  # a seco
 
 def say_robust(text, voice, eng=None):
     """Voices sometimes give empty audio for a sentence. Try a few harmless rewordings, then give up (None)."""
-    tries = [text, text.rstrip(".!?\"'\u201d ") + "...", "And " + text[0].lower() + text[1:] if text else text,
+    if not text.strip():  # only dots or signs: nothing to say (0.9.7)
+        return 24000, b"\0\0" * 7200
+    tries = [text, text.rstrip(".!?\"'\u201d ") + ".", "And " + text[0].lower() + text[1:] if text else text,
              '"' + text + '"', text.replace(",", "")]
-    last = None
+    last, longest = None, None
+    limit = max(8.0, len(text) / 12.0 * 3 + 3)  # far longer than the words need = the voice is babbling (0.9.7)
     for t in tries:
         try:
             r, pcm = (eng or ENGINE).say(t, voice)
+            if len(pcm) > r * 2 * limit:
+                log("voice babbled on:", repr(t), "%.0fs" % (len(pcm) / 2 / r))
+                if longest is None or len(pcm) < len(longest[1]):
+                    longest = (r, pcm)
+                continue
             if len(pcm) > r * 2 * 0.15:  # at least 0.15 s of sound
                 if t != text:
                     log("said with rewording:", repr(t))
@@ -543,6 +551,9 @@ def say_robust(text, voice, eng=None):
             if "synthesis_failed" not in str(e) and "empty audio" not in str(e):
                 raise
     log("voice failed on:", repr(text), last)
+    if longest:  # every try babbled: keep only the time the words need
+        r, pcm = longest
+        return r, pcm[:int(r * (len(text) / 12.0 + 1)) * 2]
     return None, None
 
 
@@ -925,6 +936,9 @@ def record(job):
         if want_live():
             live.chapter_done(ci, name, time.time() - t_start)
     meta["duration"] = round(sum(c["duration"] for c in meta["chapters"]), 2)
+    for ci, c in enumerate(book["chapters"]):
+        if c.get("layout") and ci < len(meta["chapters"]):
+            relayout_file(os.path.join(folder, meta["chapters"][ci]["text"]), c["layout"])
     try:
         if job.get("src") and os.path.exists(job["src"]):
             shutil.copy2(job["src"], os.path.join(top, "source." + job["name"].rsplit(".", 1)[-1].lower()))
@@ -937,6 +951,146 @@ def record(job):
 
 
 IMG_TYPES = {"jpg": "image/jpeg", "png": "image/png", "gif": "image/gif", "webp": "image/webp"}
+
+
+def relayout(info, layout):
+    """0.9.7: regroup a recorded chapter's words into the book's real paragraphs (contents page, short lines),
+    using each word's own timing. No new recording. Returns the new paragraphs, or None if the words don't match."""
+    words, imgs = [], []
+    for p in info.get("paras", []):
+        if p and "img" in p[0]:
+            imgs.append((len(words), p))
+            continue
+        for x in p:
+            toks = x.get("t", "").split()
+            w = x.get("w") or []
+            if len(w) != len(toks):
+                w = word_times(x.get("t", ""), x["s"], x["e"])
+            words += [(tok, a, b) for tok, (a, b) in zip(toks, w)]
+    norm = lambda s: re.sub(r"\W", "", s.lower())
+    out, k, bad = [], 0, 0
+    for para in layout:
+        if para.startswith(books.IMG):
+            continue
+        sents = []
+        for st in books.sentences(para):
+            toks = st.split()
+            got = words[k:k + len(toks)]
+            if len(got) < len(toks):
+                return None
+            bad += sum(1 for a, g in zip(toks, got) if norm(a) != norm(g[0]))
+            k += len(toks)
+            sents.append({"t": st, "s": got[0][1], "e": got[-1][2], "w": [[g[1], g[2]] for g in got]})
+        if sents:
+            while imgs and imgs[0][0] <= k - sum(len(x["t"].split()) for x in sents):
+                out.append(imgs.pop(0)[1])
+            out.append(sents)
+    if k != len(words) or bad > max(3, len(words) * 0.02):
+        return None
+    out += [p for _, p in imgs]
+    return out
+
+
+def relayout_file(cj, layout):
+    try:
+        with open(cj, encoding="utf-8") as f:
+            info = json.load(f)
+        new = relayout(info, layout)
+        if new is None:
+            log("layout kept (words differ):", cj)
+            return False
+        info["paras"], info["layout"] = new, 1
+        with open(cj, "w", encoding="utf-8") as f:
+            json.dump(info, f, ensure_ascii=False, separators=(",", ":"))
+        return True
+    except Exception:
+        log("relayout failed:", traceback.format_exc())
+        return False
+
+
+def babbled(x):
+    return x.get("t") and (x["e"] - x["s"]) > max(8.0, len(x["t"]) / 12.0 * 3 + 3)
+
+
+def fix_book(eid):
+    """0.9.7 (Su): fix a finished book without recording it again: real paragraphs from its kept book file, and the
+    few sentences where the voice babbled (e.g. at "...") said again and put in place of the babble."""
+    folder = entry_folder(eid)
+    UPLOADS[eid] = {"status": "fixing", "pct": 0}
+    try:
+        with open(os.path.join(folder, "book.json"), encoding="utf-8") as f:
+            m = json.load(f)
+        top = os.path.dirname(os.path.dirname(folder)) if "/v/" in eid else folder
+        src = next((os.path.join(top, f) for f in os.listdir(top) if f.startswith("source.")), None)
+        layout = None
+        if src:
+            with open(src, "rb") as f:
+                b = books.read_book(src, f.read())
+            if m.get("series") and b.get("parts"):
+                b = split_parts(b)[m["series"]["number"] - 1]
+            layout = [c.get("layout") for c in b["chapters"]]
+        voice, ffmpeg, fixed = m.get("voice"), ensure_ffmpeg(), 0
+        n = len(m["chapters"])
+        for ci, c in enumerate(m["chapters"]):
+            UPLOADS[eid]["pct"] = int(ci * 100 / max(1, n))
+            cj, ca = os.path.join(folder, c["text"]), os.path.join(folder, c["audio"])
+            if layout and ci < len(layout) and layout[ci]:
+                relayout_file(cj, layout[ci])
+            with open(cj, encoding="utf-8") as f:
+                info = json.load(f)
+            bad = [x for p in info["paras"] for x in p if "img" not in x and babbled(x)]
+            if not bad:
+                continue
+            while STATE["setup"] != "ready":
+                time.sleep(2)
+            rate = 24000
+            flags = 0x08000000 if os.name == "nt" else 0
+            pcm = bytearray(subprocess.run([ffmpeg, "-loglevel", "error", "-i", ca, "-ac", "1", "-ar", str(rate), "-f", "s16le", "-"],
+                                           check=True, capture_output=True, creationflags=flags).stdout)
+            shift = 0.0
+            for p in info["paras"]:
+                for x in p:
+                    x["s"], x["e"] = round(x["s"] + shift, 2), round(x["e"] + shift, 2)
+                    if "w" in x and x["w"]:
+                        x["w"] = [[round(a + shift, 2), round(b + shift, 2)] for a, b in x["w"]]
+                    if "img" in x or not babbled(x):
+                        continue
+                    r, clip = say_robust(books.speakable(x["t"]), voice)
+                    if not clip:
+                        continue
+                    if r != rate:  # keep it simple: only the usual rate
+                        continue
+                    clip = trim(clip, r)
+                    a, z = int(x["s"] * rate) * 2, int(x["e"] * rate) * 2
+                    pcm[a:z] = clip
+                    new_e = x["s"] + len(clip) / 2 / rate
+                    shift += new_e - x["e"]
+                    log("fixed babble in", cj, repr(x["t"][:60]), "%.0fs -> %.0fs" % (x["e"] - x["s"], new_e - x["s"]))
+                    x["e"] = round(new_e, 2)
+                    x["w"] = word_times(x["t"], x["s"], x["e"])
+                    fixed += 1
+            tmp = ca[:-4] + ".fix.wav"
+            with wave.open(tmp, "wb") as w:
+                w.setnchannels(1)
+                w.setsampwidth(2)
+                w.setframerate(rate)
+                w.writeframes(bytes(pcm))
+            encode(ffmpeg, tmp, ca)
+            os.remove(tmp)
+            info["duration"] = round(len(pcm) / 2 / rate, 2)
+            c["duration"] = info["duration"]
+            with open(cj, "w", encoding="utf-8") as f:
+                json.dump(info, f, ensure_ascii=False, separators=(",", ":"))
+        m["duration"] = round(sum(c.get("duration", 0) for c in m["chapters"]), 2)
+        with open(os.path.join(folder, "book.json"), "w", encoding="utf-8") as f:
+            json.dump(m, f, ensure_ascii=False, indent=1)
+        log("fixed book", eid, "-", fixed, "babbled sentences said again", "" if src else "(no book file kept: layout not changed)")
+        UPLOADS[eid] = {"status": "fixed", "fixed": fixed, "layout": bool(src)}
+        if eid in load_settings().get("online_books", {}) and CLOUD.signed_in():
+            upload_folder(folder)
+    except Exception as e:
+        log("fix failed:", traceback.format_exc())
+        UPLOADS[eid] = {"status": "failed", "error": "Fix failed: " + str(e)[:200]}
 
 
 def add_pictures(cj, ch):
@@ -1496,7 +1650,7 @@ def local_books():
                         "cv": int(os.path.getmtime(os.path.join(OUT, d, "cover.jpg"))) if os.path.exists(os.path.join(OUT, d, "cover.jpg")) else 0,
                         "chapters": [c.get("title") for c in m.get("chapters", [])],
                         "hours": round(m.get("duration", 0) / 3600, 1), "online": eid in online,
-                        "up": u.get("status"), "pct": u.get("pct"), "files": u.get("files"), "error": u.get("error")})
+                        "up": u.get("status"), "fixed": u.get("fixed"), "pct": u.get("pct"), "files": u.get("files"), "error": u.get("error")})
     return out
 
 
@@ -1919,7 +2073,14 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/book":
             bid, act = body.get("id"), body.get("action")
             folder = entry_folder(bid) or OUT
-            if act == "upload" and os.path.isdir(folder):
+            if act == "fix" and os.path.isdir(folder):
+                threading.Thread(target=fix_book, args=(bid,), daemon=True).start()
+            elif act == "fixall":
+                def fix_all():
+                    for b in local_books():
+                        fix_book(b["id"])
+                threading.Thread(target=fix_all, daemon=True).start()
+            elif act == "upload" and os.path.isdir(folder):
                 threading.Thread(target=upload_folder, args=(folder,), daemon=True).start()
             elif act == "remove":
                 threading.Thread(target=remove_book, args=(bid,), daemon=True).start()

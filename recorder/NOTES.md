@@ -77,3 +77,4 @@ A Windows program for Su's PC. Su drops in a book (EPUB, PDF or Word) and it rec
 - 0.9.4: every cover pinned to the bottom of a fixed 225px box so all books stand exactly on the plank.
 - 0.9.5: sync_online() (POST /api/session -> key, GET /api/books) at most once a minute when Books loads: online marks follow the website. Series cover uploads to R2 <seriesId>/cover.jpg (website thread asked to show it on series stacks).
 - 0.9.6: "Upload series" in an open series uploads all its finished books not yet online.
+- 0.9.7: "..."/"…" spoken as a comma (speakable), sign-only sentences silent; say_robust rejects babble (clip > max(8, chars/12*3+3) s). PDF chapters carry "layout" (fine paragraphs: line < 70% of a full line ends it); recording keeps old paragraphs (slicer match), relayout() regroups words by word timings at book end. "Fix reading" (per book / all): relayout from kept source.<ext> + re-say babbled sentences spliced into the m4a, re-upload if online.
