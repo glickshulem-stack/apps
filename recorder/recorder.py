@@ -26,7 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import books
 import cloud
 
-VERSION = "0.8.9"
+VERSION = "0.9.0"
 
 HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
@@ -1065,6 +1065,32 @@ def part_cover(folder, m, online):
         json.dump(m, f, ensure_ascii=False)
 
 
+def set_cover(eid, folder, data):
+    """0.9.0: Su picks a book's cover (a picture from the book or an own photo); it goes on the website too."""
+    top = os.path.join(OUT, eid.split("/")[0])
+    with open(os.path.join(top, "cover.jpg"), "wb") as f:
+        f.write(data)
+    bj = os.path.join(folder, "book.json")
+    m = None
+    try:
+        with open(bj, encoding="utf-8") as f:
+            m = json.load(f)
+        m["cover"], m["own_cover"] = "cover.jpg", True
+        with open(bj, "w", encoding="utf-8") as f:
+            json.dump(m, f, ensure_ascii=False)
+    except Exception:
+        pass
+    log("new cover for", eid)
+    if eid in load_settings().get("online_books", {}) and CLOUD.signed_in():
+        try:
+            bid = eid.split("/")[0]
+            CLOUD.put_file(bid, "cover.jpg", data, "image/jpeg")
+            if m and "/v/" in eid:
+                CLOUD.put_file(bid, "v/%s/book.json" % eid.split("/")[-1], json.dumps(m, ensure_ascii=False).encode(), "application/json")
+        except Exception:
+            log("cover upload failed:", traceback.format_exc())
+
+
 def reuse_index(voice, own):
     """Chapters already recorded in this voice in any book folder, by chapter_key -> [(path without extension, text length)]."""
     idx = {}
@@ -1367,6 +1393,14 @@ def remove_book(eid):
         UPLOADS[eid] = {"status": "failed", "error": str(e)[:300]}
 
 
+def chapter_secs(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f).get("duration", 0)
+    except Exception:
+        return 0
+
+
 def local_books():
     out = []
     online = load_settings().get("online_books", {})
@@ -1384,7 +1418,7 @@ def local_books():
                 chs = sorted(x for x in os.listdir(fd) if re.match(r"^ch\d{3}\.json$", x)) if "/v/" in eid and os.path.isdir(fd) else []
                 if chs and not any(j.get("folder") and os.path.normcase(j["folder"]) == os.path.normcase(fd) for j in STATE["jobs"]):
                     out.append({"id": eid, "title": d.replace("-", " "), "voice": eid.split("/")[-1], "unfinished": True, "cover": os.path.exists(os.path.join(OUT, d, "cover.jpg")),
-                                "chapters": [], "hours": 0, "done": len(chs), "online": False})
+                                "chapters": [], "hours": round(sum(chapter_secs(os.path.join(fd, x)) for x in chs) / 3600, 1), "done": len(chs), "online": False})
                 continue
             try:
                 with open(bj, encoding="utf-8") as f:
@@ -1394,6 +1428,7 @@ def local_books():
             u = UPLOADS.get(eid, {})
             out.append({"id": eid, "title": m.get("title") or d, "voice": m.get("voice"), "series": m.get("series"),
                         "cover": os.path.exists(os.path.join(OUT, d, "cover.jpg")),
+                        "cv": int(os.path.getmtime(os.path.join(OUT, d, "cover.jpg"))) if os.path.exists(os.path.join(OUT, d, "cover.jpg")) else 0,
                         "chapters": [c.get("title") for c in m.get("chapters", [])],
                         "hours": round(m.get("duration", 0) / 3600, 1), "online": eid in online,
                         "up": u.get("status"), "pct": u.get("pct"), "files": u.get("files"), "error": u.get("error")})
@@ -1595,7 +1630,15 @@ class Handler(BaseHTTPRequestHandler):
             if folder and f.endswith(".m4a") and os.path.exists(p):
                 with open(p, "rb") as fh:
                     return self.send(200, fh.read(), "audio/mp4")
+            pic = os.path.join(folder or "", "img", f)
+            if folder and q.get("pic") and os.path.exists(pic):
+                with open(pic, "rb") as fh:
+                    return self.send(200, fh.read(), IMG_TYPES.get(f.rsplit(".", 1)[-1], "image/jpeg"))
             return self.send(404, {"error": "no file"})
+        if self.path.startswith("/bookpics?"):
+            folder = entry_folder(urllib.parse.parse_qs(self.path.split("?", 1)[1]).get("id", [""])[0])
+            idir = os.path.join(folder or "", "img")
+            return self.send(200, sorted(f for f in os.listdir(idir) if f.rsplit(".", 1)[-1] in IMG_TYPES) if folder and os.path.isdir(idir) else [])
         if self.path.startswith("/voicefile"):
             n = urllib.request.unquote(self.path.split("name=")[-1])
             p = os.path.join(VOICE_DIR, os.path.basename(n) + ".wav")
@@ -1630,6 +1673,22 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         n = int(self.headers.get("Content-Length") or 0)
         data = self.rfile.read(n)
+        if self.path.startswith("/cover?"):
+            q = urllib.parse.parse_qs(self.path.split("?", 1)[1])
+            eid = q.get("id", [""])[0]
+            folder = entry_folder(eid)
+            if not folder or not os.path.isdir(folder):
+                return self.send(400, {"error": "Book not found."})
+            if q.get("pic"):
+                pf = os.path.join(folder, "img", os.path.basename(q["pic"][0]))
+                if not os.path.exists(pf):
+                    return self.send(400, {"error": "Picture not found."})
+                with open(pf, "rb") as fh:
+                    data = fh.read()
+            if not data or len(data) < 200:
+                return self.send(400, {"error": "No picture."})
+            threading.Thread(target=set_cover, args=(eid, folder, data), daemon=True).start()
+            return self.send(200, {"ok": True})
         if self.path.startswith("/add"):
             name = urllib.request.unquote(self.path.split("name=")[-1])
             try:
