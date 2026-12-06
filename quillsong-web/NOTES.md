@@ -72,3 +72,6 @@ An invite-only website where approved readers read Su's books with the audio the
 
 ## 0.11.2
 - Owner list: series folded by default, tap the series row to open (openSer set).
+
+## 0.12.0
+- Press and hold a sentence (500 ms, no movement) = seek + play from it, gold flash (.s.held). Text selection/callout off on pages. Double-tap still works.
