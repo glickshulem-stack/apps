@@ -596,7 +596,7 @@ function renderLib() {
     } else items.push(b);
   }
   items.forEach(it => it.parts && it.parts.sort((a, b) => (a.series.number || 0) - (b.series.number || 0)));
-  const serCover = (g, w, h, fs) => { const first = g.parts[0]; return coverHTML({ ...first, title: g.series.title, recording: g.parts.some(x => x.recording) }, w, h, fs); };
+  const serCover = (g, w, h, fs) => { const first = g.parts[0], sc = g.series.cover || first.series?.cover; return coverHTML({ ...first, ...(sc ? { id: first.series.id, cover: sc } : {}), title: g.series.title, recording: g.parts.some(x => x.recording) }, w, h, fs); };
   if (!books.length) {} else if (prefs.lib === 'list') {
     html += `<div class="sec">All books</div>` + items.map(b => b.parts
       ? `<button class="row" data-series="${esc(b.series.id)}"><div class="stack">${serCover(b, 54, 80, 8)}</div><div class="in"><h3>${esc(b.series.title)}</h3><p>${b.parts.length} books in one · tap to choose</p></div><span class="tag">${b.parts.length} books ›</span></button>`
@@ -822,7 +822,7 @@ async function renderOwnerBooks() {
   const row = (b, part) => `<div class="obk${part ? ' part' : ''}">${coverHTML(b, part ? 34 : 44, part ? 50 : 64, 7)}<div class="in"><b>${esc(part ? 'Part ' + b.series.number + (b.title && !b.title.startsWith(b.series.title) ? ' · ' + b.title : '') : b.title)}</b><small>${[b.author, sz(b.id) ? mb(sz(b.id)) : ''].filter(Boolean).map(esc).join(' · ')}</small></div><button class="del" data-rm="${esc(b.id)}">Remove</button></div>`;
   el.innerHTML = (use ? `<div class="ouse"><div><b>Storage used</b><b style="color:var(--gold3)">${gb(use.bytes)} of 10 GB</b></div><div class="pb"><i style="width:${Math.min(100, use.bytes / 1e8)}%"></i></div></div>` : '') +
     (list.length ? list.map(g => g[0].series
-      ? `<div class="ogrp"><div class="obk">${coverHTML(g[0], 44, 64, 7)}<div class="in"><b>${esc(g[0].series.title)}</b><small>${g.length} books · ${mb(g.reduce((a, b) => a + sz(b.id), 0))}</small></div><button class="del" data-rmall="${esc(g[0].series.id)}">Remove all</button></div>${g.map(b => row(b, true)).join('')}</div>`
+      ? `<div class="ogrp"><div class="obk">${coverHTML(g[0].series.cover ? { ...g[0], id: g[0].series.id, cover: g[0].series.cover } : g[0], 44, 64, 7)}<div class="in"><b>${esc(g[0].series.title)}</b><small>${g.length} books · ${mb(g.reduce((a, b) => a + sz(b.id), 0))}</small></div><button class="del" data-rmall="${esc(g[0].series.id)}">Remove all</button></div>${g.map(b => row(b, true)).join('')}</div>`
       : `<div class="ogrp">${row(g[0], false)}</div>`).join('')
       : `<div class="saved"><small>No books on the website.</small></div>`);
 }

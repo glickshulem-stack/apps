@@ -12,7 +12,7 @@
 //   DELETE /api/book/<bookId>  or  /api/book/<bookId>/v/<Voice>   Authorization: Bearer <Su's ID token>
 //   PUT /api/inbox/<file name>?k=KEY  a reader's own book file -> {file:'_inbox/<uid>/<time>-<name>'}; GET/DELETE /api/inbox/<uid>/<time>-<name> (Su only)
 //   PUT /api/upload/_voices/<Name>.m4a | voices.json, DELETE /api/voice/<Name>.m4a   (Su only)
-const VER = '0.10.2';
+const VER = '0.11.1';
 const KEY_DAYS = 14;
 const FILE_RE = /^(book\.json|cover\.(jpg|png)|ch\d{3}\.(json|m4a|draft\.json))$/;
 // Voice samples: _voices/voices.json = [{name, sample:'<Name>.m4a', note?}] and _voices/<Name>.m4a
@@ -191,6 +191,7 @@ async function upload(req, env, p) {
   const type = ctype(name);
   await env.BOOKS.put(key, req.body, { httpMetadata: { contentType: type } });
   if (name === 'book.json' && id !== '_voices') { await findCover(env, id); await reindex(env); }
+  else if (/^cover\./.test(name) && key.split('/').length === 2) await reindex(env);   // a book or series cover changed
   return json({ ok: true });
 }
 
@@ -291,7 +292,7 @@ async function bookVoices(env, id) {
 }
 
 async function reindex(env) {
-  const books = [];
+  const books = [], serCov = {};
   let cursor;
   do {
     const l = await env.BOOKS.list({ delimiter: '/', cursor });
@@ -317,6 +318,12 @@ async function reindex(env) {
     }
     cursor = l.truncated ? l.cursor : null;
   } while (cursor);
+  // series cover set in the Recorder: <seriesId>/cover.jpg (a folder with no book.json)
+  for (const b of books) if (b.series) {
+    const sid = b.series.id;
+    if (!(sid in serCov)) serCov[sid] = ID_RE.test(sid) && !!(await env.BOOKS.head(sid + '/cover.jpg'));
+    if (serCov[sid]) b.series.cover = 'cover.jpg';
+  }
   books.sort((a, b) => String(b.added).localeCompare(String(a.added)));
   await env.BOOKS.put('index.json', JSON.stringify({ books }), { httpMetadata: { contentType: 'application/json' } });
 }
