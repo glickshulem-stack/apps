@@ -26,7 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import books
 import cloud
 
-VERSION = "0.8.2"
+VERSION = "0.8.3"
 
 HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
@@ -638,6 +638,8 @@ def record(job):
                 shutil.copy2(reuse[key] + ".m4a", m4a)
                 shutil.copy2(reuse[key] + ".json", cj)
                 log("reused", reuse[key], "for", name)
+        if os.path.exists(cj):
+            add_pictures(cj, ch)  # recorded before pictures were kept: put them in now, no new recording
         if os.path.exists(m4a) and os.path.exists(cj):  # already recorded earlier: resume
             with open(cj, encoding="utf-8") as f:
                 info = json.load(f)
@@ -734,6 +736,33 @@ def record(job):
 
 
 IMG_TYPES = {"jpg": "image/jpeg", "png": "image/png", "gif": "image/gif", "webp": "image/webp"}
+
+
+def add_pictures(cj, ch):
+    """Insert picture paragraphs into a chapter recorded without them (text paragraphs keep their timings)."""
+    if not any(isinstance(p, dict) for p in ch["paras"]):
+        return
+    try:
+        with open(cj, encoding="utf-8") as f:
+            info = json.load(f)
+        old = info.get("paras", [])
+        if any(p and "img" in p[0] for p in old):
+            return
+        out, k = [], 0
+        for p in ch["paras"]:
+            if isinstance(p, dict):
+                t = old[k][0]["s"] if k < len(old) and old[k] else (old[k - 1][-1]["e"] if k and old[k - 1] else 0)
+                out.append([{"img": p["img"], "t": "", "s": t, "e": t, "w": []}])
+            elif k < len(old):
+                out.append(old[k])
+                k += 1
+        out += old[k:]
+        info["paras"] = out
+        with open(cj, "w", encoding="utf-8") as f:
+            json.dump(info, f, ensure_ascii=False, separators=(",", ":"))
+        log("added pictures to", cj)
+    except Exception:
+        log("could not add pictures:", traceback.format_exc())
 
 
 def chapter_key(ch):
