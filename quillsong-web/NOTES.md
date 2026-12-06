@@ -54,3 +54,7 @@ An invite-only website where approved readers read Su's books with the audio the
 ## 0.10.0
 - Swipe anywhere turns the page; tap anywhere shows/hides bars (side taps removed).
 - Pinch = text size 12-40 (setPref, preview by scaling #book). Aa and speed sheets have slider + −/+ (speed 0.5-3 in 0.05 steps).
+
+## 0.10.1
+- Chapter change is a real page turn: bridgeFrom(dir) keeps copies of the old page(s) in the new book for one flip, then the book is rebuilt without them (pager.bridging blocks goPage meanwhile).
+- Pictures: paragraph [{img:'img/i001.jpg',s,e,w:[]}] -> figure.pic; files <id>/v/<Voice>/img/iNNN.(jpg|png|gif|webp) (worker IMG_RE, also <id>/img/). picsReady() loads them before pages are cut; max height 80% of page.
