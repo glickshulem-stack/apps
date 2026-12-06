@@ -26,7 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import books
 import cloud
 
-VERSION = "0.7.2"
+VERSION = "0.7.3"
 
 HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
@@ -1672,7 +1672,7 @@ def already_running():
 
 def clean_env():
     """A new copy of the program must not reuse this copy's unpacked files (they vanish when it quits)."""
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("_MEI", "_PYI", "PYINSTALLER"))}
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("_MEI", "_PYI", "PYINSTALLER", "QR_HANDED"))}
     env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
     return env
 
@@ -1681,7 +1681,9 @@ INSTALL_DIR = os.path.join(os.environ.get("LOCALAPPDATA", HOME), "QuillsongRecor
 INSTALLED = os.path.join(INSTALL_DIR, "QuillsongRecorder.exe")  # old one-file copy (0.7.0 and before)
 APP_DIR = os.path.join(INSTALL_DIR, "app")  # since 0.7.1: the program as a folder, so it starts without unpacking
 APP_EXE = os.path.join(APP_DIR, "QuillsongRecorder.exe")
-ONEDIR = getattr(sys, "frozen", False) and os.path.isdir(os.path.join(os.path.dirname(sys.executable), "_internal"))
+ONEDIR = getattr(sys, "frozen", False) and (  # the folder version unpacks nothing: its files sit beside the program
+    os.path.normcase(os.path.abspath(getattr(sys, "_MEIPASS", ""))).startswith(os.path.normcase(os.path.dirname(os.path.abspath(sys.executable))))
+    or os.path.normcase(os.path.abspath(sys.executable)) == os.path.normcase(APP_EXE))
 DLZ = "https://github.com/glickshulem-stack/apps/releases/download/recorder-v%s/QuillsongRecorder.zip"
 
 
@@ -1765,8 +1767,10 @@ def install_self():
             with open(vf, "w") as f:
                 f.write(VERSION)
             log("installed folder version to", APP_DIR)
-        if os.path.exists(APP_EXE):
-            subprocess.Popen([APP_EXE], env=clean_env(), cwd=APP_DIR)
+        if os.path.exists(APP_EXE) and os.path.normcase(me) != os.path.normcase(APP_EXE) and not os.environ.get("QR_HANDED"):
+            env = clean_env()
+            env["QR_HANDED"] = "1"  # never hand over twice in a row
+            subprocess.Popen([APP_EXE], env=env, cwd=APP_DIR)
             return True
     except Exception:
         log("folder install failed, using the one-file copy:", traceback.format_exc())
