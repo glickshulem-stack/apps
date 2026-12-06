@@ -26,7 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import books
 import cloud
 
-VERSION = "0.7.8"
+VERSION = "0.7.9"
 
 HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
@@ -104,7 +104,7 @@ def keep_source(job, data):
 
 
 def save_queue():
-    items = [{k: j.get(k) for k in ("id", "name", "src", "voice", "status", "req", "pct", "publish", "live", "part")}
+    items = [{k: j.get(k) for k in ("id", "name", "src", "voice", "status", "req", "pct", "publish", "live", "part", "title", "chapters")}
              for j in list(STATE["jobs"]) if j["status"] not in ("done",) and j.get("src")]
     try:
         os.makedirs(QUEUE_DIR, exist_ok=True)
@@ -155,19 +155,27 @@ def load_queue():
         return
     for it in items:
         t0 = time.time()
-        log("reading queued book", it.get("name"))
+        if it.get("title") and os.path.exists(it.get("src") or ""):  # 0.7.9: read the book only when it starts recording
+            book = None
+        else:
+            book = False
+            log("reading queued book", it.get("name"))
         try:
+            if book is None:
+                raise StopIteration
+
             with open(it["src"], "rb") as f:
                 book = books.read_book(it["name"], f.read())
             if it.get("part") is not None:
                 book = split_parts(book)[it["part"]]
+        except StopIteration:
+            pass
         except Exception:
             log("could not read queued book:", traceback.format_exc())
             continue
-        log("read in %.0fs" % (time.time() - t0))
         was = it.get("status")
-        job = {"id": it["id"], "name": it["name"], "title": book["title"], "book": book, "src": it["src"],
-               "pct": it.get("pct") or 0, "chapters": len(book["chapters"]), "voice": it.get("voice"), "req": it.get("req"), "publish": it.get("publish") is not False, "part": it.get("part"), "live": bool(it.get("live")),
+        job = {"id": it["id"], "name": it["name"], "title": book["title"] if book else it["title"], "book": book, "src": it["src"],
+               "pct": it.get("pct") or 0, "chapters": len(book["chapters"]) if book else it.get("chapters"), "voice": it.get("voice"), "req": it.get("req"), "publish": it.get("publish") is not False, "part": it.get("part"), "live": bool(it.get("live")),
                "status": "waiting" if was in ("waiting", "recording", "paused") else (was or "ready")}
         if job["status"] == "cancelled":
             job["status"] = "stopped"
@@ -560,6 +568,10 @@ def encode(ffmpeg, wav_path, m4a_path):
 
 
 def record(job):
+    if job.get("book") is None:  # queued from an earlier run: read the file now
+        with open(job["src"], "rb") as f:
+            b = books.read_book(job["name"], f.read())
+        job["book"] = split_parts(b)[job["part"]] if job.get("part") is not None else b
     book = job["book"]
     voice = job["voice"]
     top = os.path.join(OUT, slug(book["title"]))
@@ -1933,7 +1945,7 @@ def main():
                     getattr(win, f)()
                 except Exception:
                     pass
-            time.sleep(27)
+            time.sleep(90)
             if not UI_SEEN[0]:
                 log("the window never loaded the page; opening it in Edge instead")
                 open_window(url)
