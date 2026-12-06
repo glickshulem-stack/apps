@@ -6,6 +6,7 @@ Only the standard library is used, except pypdf for PDFs.
 import html
 import io
 import posixpath
+import urllib.parse
 import re
 import zipfile
 from html.parser import HTMLParser
@@ -19,6 +20,9 @@ SKIP = {"script", "style", "head", "title", "nav"}
 def clean(s):
     s = html.unescape(s).replace("­", "").replace("\xa0", " ")
     return re.sub(r"\s+", " ", s).strip()
+
+
+IMG = "\x00IMG:"  # a paragraph that is a picture: IMG + its path inside the EPUB
 
 
 class _Html(HTMLParser):
@@ -37,6 +41,13 @@ class _Html(HTMLParser):
             self.paras.append(t)
 
     def handle_starttag(self, tag, attrs):
+        if tag in ("img", "image") and not self.skip:  # pictures stay in the book, in their place
+            a = dict(attrs)
+            src = a.get("src") or a.get("xlink:href") or a.get("href")
+            if src and not src.startswith("data:"):
+                self.flush()
+                self.paras.append(IMG + src)
+            return
         if tag in SKIP:
             self.skip += 1
         elif tag in BLOCK:
@@ -98,7 +109,7 @@ def read_epub(data):
     ncx_href = next((e.get("href") for e in opf.iter() if _ns(e.tag) == "item" and (e.get("media-type") or "") == "application/x-dtbncx+xml"), None)
     toc = _read_toc(z, base, nav_href, ncx_href)
     spine_files = [posixpath.normpath(posixpath.join(base, (items.get(i) or "").split("#")[0])) for i in spine]
-    chapters = []
+    chapters, images = [], {}
     for si, idref in enumerate(spine):
         href = items.get(idref)
         if not href:
@@ -110,7 +121,21 @@ def read_epub(data):
         p = _Html()
         p.feed(raw.decode("utf-8", "replace"))
         p.close()
-        words = sum(len(x.split()) for x in p.paras)
+        hdir = posixpath.dirname(posixpath.normpath(posixpath.join(base, href.split("#")[0])))
+        keep = []
+        for x in p.paras:
+            if x.startswith(IMG):
+                ip = posixpath.normpath(posixpath.join(hdir, urllib.parse.unquote(x[len(IMG):].split("#")[0])))
+                if cover_href and ip == posixpath.normpath(posixpath.join(base, cover_href)):
+                    continue  # the cover is shown already
+                try:
+                    images[ip] = z.read(ip)
+                except KeyError:
+                    continue
+                x = IMG + ip
+            keep.append(x)
+        p.paras = keep
+        words = sum(len(x.split()) for x in p.paras if not x.startswith(IMG))
         if words < 3:
             continue  # cover pages, blank pages
         title = p.heading or "Section %d" % (len(chapters) + 1)
@@ -121,7 +146,7 @@ def read_epub(data):
         chapters.append({"title": title[:120], "paras": p.paras, "small": words < 60, "si": si})
     for c in chapters:
         c.pop("small", None)
-    book = {"title": meta.get("title", ""), "author": meta.get("creator", ""), "cover": cover, "chapters": chapters}
+    book = {"title": meta.get("title", ""), "author": meta.get("creator", ""), "cover": cover, "chapters": chapters, "images": images}
     parts = _omnibus_parts(toc, spine_files, chapters)
     for c in chapters:
         c.pop("si", None)
