@@ -62,3 +62,4 @@ A Windows program for Su's PC. Su drops in a book (EPUB, PDF or Word) and it rec
 - 0.7.9: queued books are not parsed at start (queue.json keeps title/chapters; record() reads the file when the job starts), so the server answers the window at once; Edge fallback only after 90 s without the page.
 - 0.8.0: new icon (Su picked "Quill + sound waves", navy tile with gold border).
 - 0.8.1: "Drop a book here" moved to the Recording tab (Su).
+- 0.8.2: own window failed in the folder version because unzipped files carry the internet mark (Zone.Identifier) and .NET refused Python.Runtime.dll -> Edge fallback. Now unblock_files() strips the mark before importing webview, and PYTHONNET_RUNTIME=netfx.

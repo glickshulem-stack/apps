@@ -26,7 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import books
 import cloud
 
-VERSION = "0.8.1"
+VERSION = "0.8.2"
 
 HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
@@ -1685,6 +1685,23 @@ def first_copy():
     return True
 
 
+def unblock_files():
+    """Files unzipped from a download carry Windows' 'came from the internet' mark, and .NET then refuses to load
+    the window's DLLs (Python.Runtime.dll). Remove that mark from the program's own files, like 'Unblock' does."""
+    if os.name != "nt" or not ONEDIR:
+        return
+    n = 0
+    for d, _, files in os.walk(os.path.dirname(os.path.abspath(sys.executable))):
+        for f in files:
+            try:
+                os.remove(os.path.join(d, f) + ":Zone.Identifier")
+                n += 1
+            except OSError:
+                pass
+    if n:
+        log("unblocked", n, "downloaded files")
+
+
 def already_running():
     try:
         with open(PORT_FILE) as f:
@@ -1915,6 +1932,8 @@ def main():
         return
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     try:
+        unblock_files()
+        os.environ["PYTHONNET_RUNTIME"] = "netfx"  # the .NET that comes with Windows
         import webview  # its own window (Edge WebView2 inside), so it has its own taskbar icon
         if os.name == "nt":
             import ctypes
