@@ -377,7 +377,7 @@ input,textarea{font:inherit}
 
 <script src="/page-flip.browser.js"></script>
 <script type="module">
-const VERSION = '0.10.1';
+const VERSION = '0.10.2';
 const FB_CONFIG = { apiKey:'AIzaSyC9HRHjPw7WebTY-6OaRipAcC5rtNMH8dA', authDomain:'app-vault-962b9.firebaseapp.com', projectId:'app-vault-962b9' };
 const FB_SDK = 'https://www.gstatic.com/firebasejs/10.14.1/';
 const DEV = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && new URLSearchParams(location.search).has('dev');
@@ -847,12 +847,12 @@ function picsReady(html) {
 // atEnd: open on the last page (going back a chapter); fromIdx: start the audio at this sentence
 async function loadChapter(ch, t, play, atEnd, fromIdx) {
   const b = cur.book, v = cv(), c = v.chapters[ch];
-  cur.ch = ch; cur.idx = -1; pager.browsing = false; $('backRead').classList.add('hidden');
+  cur.ch = ch; cur.idx = -1; pager.browsing = false; pager.extra = null; $('backRead').classList.add('hidden');
   $('rChap').textContent = `Chapter ${ch + 1} of ${v.chapters.length}`;
   clearTimeout(cur.waitT); cur.waiting = false;
   if (c.pending) return showPending(ch, play, atEnd);
-  cur.sents = []; if (!pager.bridge) renderPages('<div class="loading">Loading…</div>');
-  try { cur.data = await getJSON(fileUrl(b.id, v.path + c.text)); }
+  cur.sents = []; if (!pager.bridge && !pager.quiet) renderPages('<div class="loading">Loading…</div>'); pager.quiet = false;
+  try { const u = fileUrl(b.id, v.path + c.text); cur.data = await (pre.u === u ? pre.p : getJSON(u)); }
   catch { renderPages('<div class="loading">Could not open this chapter. Check the internet.</div>'); return; }
   await fontsReady();
   const chHtml = chapterHTML(b, ch, c, cur.data, '');
@@ -1013,6 +1013,8 @@ function renderPages(html, at = 0) {
   const pages = paginate(src, pw, ph);
   pager.pages = pages.length;
   if (land && pages.length % 2) { const pg = document.createElement('div'); pg.className = 'pg'; pg.appendChild(Object.assign(document.createElement('div'), { className: 'txt' })); pages.push(pg); }
+  pager.real = pages.length;
+  if (pager.extra && !pager.bridge) pages.push(...pager.extra.map(x => x.cloneNode(true)));
   // sliding into another chapter: the old page(s) you were on stay in the book for one real page turn
   const br = pager.bridge; pager.bridge = null;
   const real = pages.length;
@@ -1033,10 +1035,11 @@ function renderPages(html, at = 0) {
     maxShadowOpacity: 0.45, flippingTime: 420, mobileScrollSupport: false, swipeDistance: 25, showPageCorners: true,
     disableFlipByClick: true, startPage: pager.page, autoSize: false, useMouseEvents: false });
   pf.loadFromHTML(book.querySelectorAll('.pg'));
-  pf.on('flip', e => { pager.page = e.data; if (pager.userFlip) { pager.browsing = true; pager.userFlip = false; } updBack(); });
+  pf.on('flip', e => { pager.page = e.data; if (pager.extra && e.data >= pager.real) { enterAhead(); return; } prefetchNext(); if (pager.userFlip) { pager.browsing = true; pager.userFlip = false; } updBack(); });
   pf.on('changeState', e => { if (e.data === 'user_fold' || e.data === 'fold_corner') { pager.userFlip = true; userScrollAt = Date.now(); } });
   pager.pf = pf;
   if (renderPages.sized) renderPages.sized();
+  if (!br) setTimeout(prefetchNext, 50);
   if (br && pages.length > real) {   // turn the old page away, then rebuild the book without it (looks the same)
     pager.bridging = true;
     const end = br.dir > 0 ? 0 : 1e9;
@@ -1046,6 +1049,40 @@ function renderPages(html, at = 0) {
     setTimeout(finish, 2500);
     requestAnimationFrame(() => br.dir > 0 ? pf.flipNext('bottom') : pf.flipPrev('bottom'));
   }
+}
+// on the last page: fetch the next chapter's text early so turning into it starts at once
+let pre = {};
+// the first page(s) of the next chapter are added after the last page, so swiping the last page curls
+// into the next chapter like any other page; once it lands there the next chapter opens (it looks the same)
+async function addAhead(ch, p) {
+  if (addAhead.busy) return; addAhead.busy = true;
+  try {
+    const data = await p, b = cur.book, c = cv().chapters[ch + 1];
+    const keep = cur.sents; const html = chapterHTML(b, ch + 1, c, data, ''); cur.sents = keep;
+    await picsReady(html);
+    const { pw, ph } = pageSize(); const src = document.createElement('div'); src.innerHTML = html;
+    const pg = paginate(src, pw, ph).slice(0, pager.land ? 2 : 1);
+    pg.forEach(x => { x.style.cssText = ''; x.querySelectorAll('.s').forEach(e => { e.classList.remove('s', 'cur'); e.removeAttribute('data-i'); }); });
+    while (pager.land && pg.length < 2) { const e = document.createElement('div'); e.className = 'pg'; e.appendChild(Object.assign(document.createElement('div'), { className: 'txt' })); pg.push(e); }
+    const wait = () => new Promise(r => { const t = () => (!pager.pf || pager.pf.getState() === 'read') && !pager.bridging ? r() : setTimeout(t, 250); t(); });
+    await wait();
+    if (cur.ch !== ch || pager.extra || spread(pager.page) < spread(pager.pages - 1)) return;
+    pager.extra = pg;
+    const i = cur.idx, at = pager.page, br = pager.browsing;
+    renderPages(pager.html, at);
+    if (i >= 0) { cur.idx = -1; highlight(i, false); } pager.browsing = br; updBack();
+  } catch {} finally { addAhead.busy = false; }
+}
+function enterAhead() {
+  const t = () => { if (pager.pf && pager.pf.getState() !== 'read') return setTimeout(t, 30);
+    pager.extra = null; pager.quiet = true; loadChapter(cur.ch + 1, 0, !audio.paused); };
+  setTimeout(t, 30);
+}
+function prefetchNext() {
+  if (!cur.book || spread(pager.page) < spread(pager.pages - 1)) return;
+  const v = cv(), c = v.chapters[cur.ch + 1]; if (!c || c.pending || !c.text) return;
+  const u = fileUrl(cur.book.id, v.path + c.text); if (pre.u !== u) { pre = { u, p: getJSON(u) }; pre.p.catch(() => { pre = {}; }); }
+  if (!pager.extra) addAhead(cur.ch, pre.p);
 }
 // copies of the page(s) on screen, without their sentences (so highlighting ignores them)
 function bridgeFrom(dir) {
@@ -1086,6 +1123,7 @@ function goPage(n, anim = true) {
 function keepPlace() {
   if (!cur.book || !pager.html || !$('reader').classList.contains('on')) return;
   const i = cur.idx, at = i >= 0 ? null : pager.page;
+  pager.extra = null;
   // re-cut the pages for the new size, then open on the page with the current sentence
   renderPages(pager.html, 0);
   if (i >= 0) { cur.idx = -1; highlight(i, true); } else goPage(at, false);
@@ -1128,11 +1166,11 @@ async function turn(dir) {
     if (!drag) {
       if (Math.abs(dx) < 12 || Math.abs(dx) < Math.abs(dy)) return;
       const dir = dx < 0 ? 1 : -1;
-      const atEnd = dir > 0 ? spread(pager.page) >= spread(pager.pages - 1) : pager.page <= (pager.land ? 1 : 0);
-      if (atEnd || !pager.pf || pager.pf.getState() !== 'read') { drag = { edge: true, dir }; return; }
+      const atEnd = dir > 0 ? spread(pager.page) >= spread((pager.pf ? pager.pf.getPageCount() : pager.pages) - 1) : pager.page <= (pager.land ? 1 : 0);
+      if (atEnd || !pager.pf || pager.pf.getState() !== 'read') { drag = { edge: true, dir }; if (atEnd && Math.abs(dx) > 30) { drag.fired = true; turn(dir); } return; }
       drag = { dir, started: false };
     }
-    if (drag.edge) return;
+    if (drag.edge) { if (!drag.fired && Math.abs(dx) > 30 && pager.pf && pager.pf.getState() === 'read') { drag.fired = true; turn(drag.dir); } return; }
     if (!drag.started) {
       if (Date.now() - t0 < 140) return;   // still a quick flick
       const r = blockRect(); if (!r) return;
@@ -1147,7 +1185,7 @@ async function turn(dir) {
     if (x0 === null) return;
     const dx = e.clientX - x0, dy = e.clientY - y0; x0 = null;
     const d = drag; drag = null;
-    if (d && d.edge) { if (Math.abs(dx) > 50) turn(d.dir); return; }
+    if (d && d.edge) { if (!d.fired && Math.abs(dx) > 50) turn(d.dir); return; }
     if (d && d.started) {   // moved far enough the right way = finish the turn, otherwise let the page fall back
       const y = e.clientY - d.r.top, go = d.dir > 0 ? dx < -40 : dx > 40;
       if (go) pager.pf.userMove({ x: d.dir > 0 ? -d.r.width : d.r.width * 2, y }, true);
