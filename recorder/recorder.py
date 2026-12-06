@@ -26,7 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import books
 import cloud
 
-VERSION = "0.9.4"
+VERSION = "0.9.5"
 
 HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
@@ -1082,6 +1082,32 @@ def cover_files(folder, paths=False):
     return out if paths else [k for k, p in out]
 
 
+SYNCED = [0]
+
+
+def sync_online():
+    """0.9.5: what is really on the website (a book Su removed there no longer shows as online here)."""
+    if not CLOUD.signed_in():
+        return
+    key = cloud._req("POST", cloud.SITE + "/api/session", {}, CLOUD.bearer(), timeout=60).get("key")
+    idx = cloud._req("GET", cloud.SITE + "/api/books?k=" + urllib.parse.quote(key or ""), None, None, timeout=60)
+    there = set()
+    for b in idx.get("books", []) if isinstance(idx, dict) else []:
+        there.add(b["id"])
+        for v in b.get("voices") or []:
+            there.add(b["id"] + "/v/" + v.get("name", ""))
+    s = load_settings()
+    on = s.get("online_books", {})
+    new = {e: t for e, t in on.items() if e in there}
+    for e in there:  # put up from somewhere else (or before this PC knew)
+        if "/v/" in e and e not in new and os.path.exists(os.path.join(OUT, *e.split("/"), "book.json")):
+            new[e] = time.strftime("%Y-%m-%d %H:%M")
+    if new != on:
+        s["online_books"] = new
+        save_settings(s)
+        log("website sync:", len(new), "books online")
+
+
 def unpublish_unfinished():
     """0.9.2 (Su): only finished books stay on the website; books put up chapter by chapter come off until done."""
     if not CLOUD.signed_in():
@@ -1646,6 +1672,9 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 return self.send(500, {"error": str(e)})
         if self.path == "/books":
+            if time.time() - SYNCED[0] > 60:
+                SYNCED[0] = time.time()
+                threading.Thread(target=safe, args=(sync_online,), daemon=True).start()
             return self.send(200, local_books())
         if self.path == "/usage":
             if time.time() - USAGE[0] > 300 or "fresh" in self.path:
@@ -1739,6 +1768,8 @@ class Handler(BaseHTTPRequestHandler):
             with open(os.path.join(OUT, sid, "series-cover.jpg"), "wb") as fh:
                 fh.write(data)
             log("new series cover for", sid)
+            if CLOUD.signed_in():
+                threading.Thread(target=safe, args=(CLOUD.put_file, sid, "cover.jpg", data, "image/jpeg"), daemon=True).start()
             return self.send(200, {"ok": True})
         if self.path.startswith("/cover?"):
             q = urllib.parse.parse_qs(self.path.split("?", 1)[1])
