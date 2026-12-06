@@ -97,6 +97,10 @@
   <span class="muted" id="tryMsg" style="font-size:13px"></span>
 </div>
 
+<div id="drop" class="off">Drop a book here<small>EPUB, PDF or Word · or click to pick a file</small></div>
+<div id="addMsg" style="display:none"></div>
+<div id="toast" onclick="this.style.display='none'" style="display:none;position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#2a3753;color:#f1f3f8;border:1px solid #d4a64a;border-radius:10px;padding:12px 18px;z-index:50;max-width:80%;font-size:14px"></div>
+<input type="file" id="pick" accept=".epub,.pdf,.docx" multiple style="display:none">
 <div class="card" id="gpuCard" style="font-size:13px">
   <div class="row" style="justify-content:space-between"><b style="color:var(--goldhi)">Graphics card</b>
   <span>Breeze: <span class="seg" style="display:inline-flex"><button id="en-1" onclick="setEngines(1)" title="One book at a time; the PC stays freer">One at a time</button><button id="en-2" onclick="setEngines(2)" title="Two copies of Breeze: two books record side by side">Two books at once</button></span></span></div>
@@ -106,10 +110,6 @@
 <div id="jobs"></div>
 </section>
 <section id="p-books">
-<div id="drop" class="off">Drop a book here<small>EPUB, PDF or Word · or click to pick a file</small></div>
-<div id="addMsg" style="display:none"></div>
-<div id="toast" onclick="this.style.display='none'" style="display:none;position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#2a3753;color:#f1f3f8;border:1px solid #d4a64a;border-radius:10px;padding:12px 18px;z-index:50;max-width:80%;font-size:14px"></div>
-<input type="file" id="pick" accept=".epub,.pdf,.docx" multiple style="display:none">
 <div id="books" class="shelf"></div>
 </section>
 
@@ -176,7 +176,7 @@ async function addFiles(files){
       const r = await fetch('/add?name='+encodeURIComponent(f.name),{method:'POST',body:await f.arrayBuffer()});
       const j = await r.json().catch(()=>({}));
       if(!r.ok){ box.innerHTML='<span class="err">⚠ Could not read '+esc(f.name)+': '+esc(j.error||('error '+r.status))+'</span> <button class="plain" onclick="copyLog()">Copy log for Claude</button>'; continue; }
-      box.innerHTML='<span class="done">✓ '+esc(f.name)+' added'+(j.books>1?' as '+j.books+' books':'')+'. Pick the voice and press Start on the Recording tab.</span> <button onclick="showTab(\'recording\')">Go to Recording</button><span></span>';
+      box.innerHTML='<span class="done">✓ '+esc(f.name)+' added'+(j.books>1?' as '+j.books+' books':'')+'. Pick the voice and press Start below.</span>';
     }catch(e){ box.innerHTML='<span class="err">⚠ Could not send '+esc(f.name)+' to the Recorder: '+esc(String(e))+'</span>'; }
     refresh();
   }
@@ -296,7 +296,7 @@ async function loadBooks(){
     const tile = '<div class="bk"><div class="cv" style="'+cover+'" onclick="listen(\''+id+'\')">'+(b.cover?'':'<div class="t">'+esc(t)+'</div><div class="s">'+esc(sub)+'</div>')+bar+'</div><div class="m">'+st+' · '+esc(nice(b.voice||''))+' · '+b.hours+' h</div><div class="ba">'+acts+'</div></div>';
     const panel = '<div class="lsp" id="'+lsId(b.id)+'" style="display:'+(openLs[b.id]?'':'none')+'"><b>'+esc(b.title)+'</b><div class="pl"></div>'+b.chapters.map((c,i)=>'<a style="display:block;font-size:13px;cursor:pointer" onclick="listen(\''+id+'\','+i+')">▶ '+esc(c||('Chapter '+(i+1)))+'</a>').join('')+'</div>';
     return tile+panel;
-  }).join('') : '<div class="muted">No recorded books yet. Drop a book above, then start it on the Recording tab.</div>';
+  }).join('') : '<div class="muted">No recorded books yet. Add a book on the Recording tab.</div>';
   const bx=$('books'); if (bx.dataset.h===html) return; bx.dataset.h=html; bx.innerHTML=html;
   if (lAudio && lAudio.dataset.box && $(lAudio.dataset.box)) $(lAudio.dataset.box).querySelector('.pl').appendChild(lAudio);
 }
