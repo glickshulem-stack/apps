@@ -623,6 +623,7 @@ def speakable(s):
     s = re.sub(r"\b(\d+)(st|nd|rd|th)\b", lambda m: ordinal(int(m.group(1))), s)
     s = re.sub(r"\b\d{1,9}\b", lambda m: num_words(int(m.group())), s)
     s = s.replace("[", "").replace("]", "")
+    s = re.sub(r"[*_~#=•·◆◇■□●○★☆^|<>{}\\/]+|[-–—]{2,}", " ", s)  # 0.9.8 (Su): signs and lines are never spoken
     s = re.sub(r"\s*(?:\.\s*){2,}|\s*…+", ", ", s)  # 0.9.7: "..." made the voice babble for minutes
     s = re.sub(r"(,\s*)+", ", ", s).strip(" ,")
     return s if re.search(r"[A-Za-z0-9]", s) else ""
