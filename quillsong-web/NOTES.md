@@ -62,3 +62,6 @@ An invite-only website where approved readers read Su's books with the audio the
 ## 0.10.2
 - Swiping the last page curls into the next chapter: prefetchNext() loads the next chapter's text, addAhead() appends its first page(s) (pager.extra, pager.real = real count), flip onto them -> enterAhead() opens that chapter quietly.
 - Worker GET /api/usage (Su only): {bytes, objects, books:{id:bytes}} for the Recorder's storage line (10 GB free tier).
+
+## 0.11.0
+- Settings > Books on the website (owner only): storage used (/api/usage) and Remove per book (DELETE /api/book/<id>, same as the Recorder).
