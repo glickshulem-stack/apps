@@ -46,14 +46,18 @@
   select.pubsel{background:var(--input);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:7px 10px;font:13px "Segoe UI",sans-serif}
   .tabs{display:flex;gap:6px;margin:-4px 0 14px}
   .tabs button{background:var(--input);color:var(--muted);border:1px solid var(--line);font-weight:500}
-  .shelf{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:26px 22px;margin-top:16px}
-  .bk .cv{height:215px;border-radius:3px 8px 8px 3px;box-shadow:4px 6px 14px #0008;border:1px solid #d4a64a55;position:relative;overflow:hidden;background-size:cover;background-position:center;cursor:pointer}
-  .bk .cv:before{content:'';position:absolute;left:0;top:0;bottom:0;width:8px;background:rgba(0,0,0,.35)}
-  .bk .cv .t{font-family:Georgia,serif;font-size:17px;color:#f3d58f;line-height:1.25;padding:18px 14px 0 20px}
-  .bk .cv .s{color:#e2bc6a;font-size:12px;padding:8px 14px 0 20px}
-  .bk .cv .pb{position:absolute;left:0;right:0;bottom:0;height:6px;background:#0006}.bk .cv .pb i{display:block;height:6px;background:var(--gold)}
-  .bk .m{font-size:12px;margin-top:8px}.bk .ba{font-size:12px;margin-top:4px;display:flex;flex-wrap:wrap;gap:4px 10px}.bk .ba a{color:var(--muted);cursor:pointer}.bk .ba a:hover{color:var(--goldhi)}
-  .lsp{grid-column:1/-1;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px}
+  .shelf{display:flex;flex-wrap:wrap;align-items:flex-end;row-gap:34px;margin-top:20px}
+  .bk{width:150px;padding:0 18px;position:relative;display:flex;flex-direction:column;justify-content:flex-end}
+  .bk .im{position:relative;cursor:pointer}.bk .im img{width:150px;max-height:270px;object-fit:contain;object-position:bottom;display:block;border-radius:2px 6px 6px 2px;box-shadow:5px 6px 12px #000b}
+  .bk .im.st{margin:12px 12px 0 0}.bk .im.st img{box-shadow:5px 6px 12px #000b,6px -6px 0 0 #2a3753,12px -12px 0 0 #1f2b43}
+  .bk .plank{height:16px;margin:0 -18px;background:linear-gradient(#a0703f,#6b4423);border-top:2px solid var(--gold);box-shadow:0 8px 12px #000a}
+  .bk .cap{text-align:center;font-size:12px;color:var(--muted);margin-top:8px;min-height:30px}
+  .bk .ph{width:150px;height:225px;border-radius:2px 6px 6px 2px;box-shadow:5px 6px 12px #000b;font-family:Georgia,serif;color:#f3d58f;font-size:17px;padding:18px 14px;box-sizing:border-box}
+  .bk .pb{position:absolute;left:0;right:0;bottom:0;height:6px;background:#0006}.bk .pb i{display:block;height:6px;background:var(--gold)}
+  .lsp{flex-basis:100%;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin:4px 18px 0;display:flex;gap:18px;flex-wrap:wrap}
+  .lsp .big{width:130px;border-radius:4px;box-shadow:4px 6px 12px #0009;align-self:flex-start}
+  .lsp .ba{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}.lsp .ba a{cursor:pointer;color:var(--goldhi);font-size:13px}
+  .pics img{width:62px;height:90px;object-fit:cover;border-radius:3px;margin:4px;cursor:pointer;border:2px solid transparent}.pics img:hover{border-color:var(--gold)}
   .tabs button.on{background:linear-gradient(#f6dc9c,#c9993f);color:#2a1d10;border-color:transparent;font-weight:600}
   .dot:not(:empty){margin-left:6px;background:#2a1d10;color:var(--goldhi);border-radius:9px;padding:0 6px;font-size:12px}
   .tabs button:not(.on) .dot:not(:empty){background:var(--gold);color:#2a1d10}
@@ -287,29 +291,32 @@ async function loadBooks(){
     if (!seen[k]) { seen[k] = {stack:true, id:'s:'+k, sid:k, title:b.series.title, parts:[], cover:b.cover, coverId:b.id}; list.push(seen[k]); }
     seen[k].parts.push(b); });
   list.forEach(x => x.parts && x.parts.sort((a,c)=>a.series.number-c.series.number));
+  const img = (id, cv) => '/bookfile?id='+encodeURIComponent(id)+'&f=cover.jpg&v='+(cv||0);
+  const face = (b, t, sub, click, stack) => '<div class="im'+(stack?' st':'')+'" onclick="'+click+'">'+(b.cover ? '<img src="'+img(b.coverId||b.id, b.cv)+'">' : '<div class="ph" style="background:'+coverColor(t)+'">'+esc(t)+'<div style="font-size:12px;margin-top:8px">'+esc(sub)+'</div></div>')+(b.up==='uploading'?'<div class="pb"><i style="width:'+(b.pct||0)+'%"></i></div>':'')+'</div>';
   const tileOf = b => {
     const id=esc(b.id), A=(act,label)=>'<a onclick="bookAct(\''+id+'\',\''+act+'\')">'+label+'</a>';
-    let st = 'Only on this PC', acts = '<a onclick="listen(\''+id+'\')">▶ Listen</a>';
-    if (b.unfinished) { st = '<span class="err">Unfinished ('+b.done+' chapters kept). Drop its book file on Recording to carry on.</span>'; acts = ''; }
+    let st = 'Only on this PC', acts = '';
+    if (b.unfinished) st = '<span class="err">Unfinished: '+b.done+' chapters kept ('+b.hours+' h). Add its book file on Recording to carry on.</span>';
     else if (b.up==='uploading') st = 'Uploading… '+(b.pct||0)+'%';
     else if (b.up==='removing') st = 'Taking it off the website…';
     else if (b.up==='failed') { st = '<span class="err">Upload failed</span>'; if(on) acts += A('upload','⬆ Try again'); }
     else if (b.online) { st = '<span class="done">✓ On website</span>'; if(on) acts += A('remove','Take off website'); }
     else if (on) acts += A('upload','⬆ Upload');
-    acts += A('open','Folder') + (delAsk===b.id ? '<a style="color:#e57" onclick="bookAct(\''+id+'\',\'delete\')">Tap again to delete</a>' : '<a onclick="delAsk=\''+id+'\';loadBooks();setTimeout(()=>{delAsk=null;loadBooks()},4000)">🗑 Delete</a>');
-    const t = b.series ? b.series.title : b.title, sub = b.series ? 'Part '+b.series.number+' of '+b.series.of : '';
-    const cover = b.cover ? 'background-image:url(\'/bookfile?id='+encodeURIComponent(b.id)+'&f=cover.jpg\')' : 'background-color:'+coverColor(t);
-    const bar = b.up==='uploading' ? '<div class="pb"><i style="width:'+(b.pct||0)+'%"></i></div>' : '';
-    const tile = '<div class="bk"><div class="cv" style="'+cover+'" onclick="listen(\''+id+'\')">'+(b.cover?'':'<div class="t">'+esc(t)+'</div><div class="s">'+esc(sub)+'</div>')+bar+'</div><div class="m">'+st+' · '+esc(nice(b.voice||''))+' · '+b.hours+' h</div><div class="ba">'+acts+'</div></div>';
-    const panel = '<div class="lsp" id="'+lsId(b.id)+'" style="display:'+(openLs[b.id]?'':'none')+'"><b>'+esc(b.title)+'</b><div class="pl"></div>'+b.chapters.map((c,i)=>'<a style="display:block;font-size:13px;cursor:pointer" onclick="listen(\''+id+'\','+i+')">▶ '+esc(c||('Chapter '+(i+1)))+'</a>').join('')+'</div>';
+    if (!b.unfinished) acts = '<a onclick="pickCover(\''+id+'\')">🖼 Change cover</a>' + acts;
+    acts += A('open','📁 Folder') + (delAsk===b.id ? '<a style="color:#e57" onclick="bookAct(\''+id+'\',\'delete\')">Tap again to delete</a>' : '<a onclick="delAsk=\''+id+'\';loadBooks();setTimeout(()=>{delAsk=null;loadBooks()},4000)">🗑 Delete</a>');
+    const t = b.title, sub = b.series ? 'Book '+b.series.number+' of '+b.series.of : '';
+    const tile = '<div class="bk">'+face(b, t, sub, 'listen(\''+id+'\')')+'<div class="plank"></div><div class="cap">'+esc(sub||t).slice(0,40)+'<br>'+(b.online?'✓ ':'')+b.hours+' h</div></div>';
+    const panel = '<div class="lsp" id="'+lsId(b.id)+'" style="display:'+(openLs[b.id]?'':'none')+'">'+(b.cover?'<img class="big" src="'+img(b.id,b.cv)+'">':'')
+      +'<div style="flex:1;min-width:240px"><b style="font-size:17px">'+esc(b.title)+'</b><div class="muted" style="font-size:13px">'+st+' · '+esc(nice(b.voice||''))+' · '+b.hours+' h</div><div class="ba">'+acts+'</div>'
+      +'<div class="pics" id="pk-'+lsId(b.id)+'"></div><div class="pl"></div>'+b.chapters.map((c,i)=>'<a style="display:block;font-size:13px;cursor:pointer" onclick="listen(\''+id+'\','+i+')">▶ '+esc(c||('Chapter '+(i+1)))+'</a>').join('')+'</div></div>';
     return tile+panel;
   };
   const html = list.length ? list.map(x => {
     if (!x.stack) return tileOf(x);
-    const sid=esc(x.sid), cover = x.cover ? 'background-image:url(\'/bookfile?id='+encodeURIComponent(x.coverId)+'&f=cover.jpg\')' : 'background-color:'+coverColor(x.title);
-    const on = x.parts.filter(p=>p.online).length;
-    const tile = '<div class="bk"><div class="cv" style="'+cover+';box-shadow:4px 6px 14px #0008,8px 8px 0 -2px #2a3753,14px 14px 0 -4px #1f2b43" onclick="openSeries[\''+sid+'\']=!openSeries[\''+sid+'\'];loadBooks()">'+(x.cover?'':'<div class="t">'+esc(x.title)+'</div>')+'<div class="s" style="position:absolute;bottom:10px">'+x.parts.length+' books</div></div><div class="m">'+(on?'<span class="done">✓ '+on+' of '+x.parts.length+' on website</span>':'Only on this PC')+'</div><div class="ba"><a onclick="openSeries[\''+sid+'\']=!openSeries[\''+sid+'\'];loadBooks()">'+(openSeries[x.sid]?'▴ Close':'▾ Open series')+'</a></div></div>';
-    return tile + (openSeries[x.sid] ? '<div class="lsp"><b>'+esc(x.title)+'</b><div class="shelf" style="margin-top:10px">'+x.parts.map(tileOf).join('')+'</div></div>' : '');
+    const sid=esc(x.sid), first = x.parts.find(p=>p.cover) || x.parts[0];
+    const on = x.parts.filter(p=>p.online).length, click = 'openSeries[\''+sid+'\']=!openSeries[\''+sid+'\'];loadBooks()';
+    const tile = '<div class="bk">'+face({cover:first.cover, coverId:first.id, cv:first.cv}, x.title, x.parts.length+' books', click, true)+'<div class="plank"></div><div class="cap">'+esc(x.title).slice(0,40)+'<br>'+x.parts.length+' books'+(on?' · ✓ '+on+' online':'')+'</div></div>';
+    return tile + (openSeries[x.sid] ? '<div class="lsp" style="display:block"><b>'+esc(x.title)+'</b> <a style="cursor:pointer;color:var(--muted);font-size:13px" onclick="'+click+'">▴ Close</a><div class="shelf">'+x.parts.map(tileOf).join('')+'</div></div>' : '');
   }).join('') : '<div class="muted">No recorded books yet. Add a book on the Recording tab.</div>';
   const bx=$('books'); if (bx.dataset.h===html) return; bx.dataset.h=html; bx.innerHTML=html;
   if (lAudio && lAudio.dataset.box && $(lAudio.dataset.box)) $(lAudio.dataset.box).querySelector('.pl').appendChild(lAudio);
@@ -321,6 +328,13 @@ async function loadUsage(){ try{ const u = await (await fetch('/usage')).json();
 }catch(e){} }
 setTimeout(loadUsage, 1500); setInterval(()=>{ if(tab==='books') loadUsage(); }, 300000);
 let openSeries = {};
+async function pickCover(id){
+  const box = $('pk-'+lsId(id)); const P = await (await fetch('/bookpics?id='+encodeURIComponent(id))).json();
+  box.innerHTML = '<div class="muted" style="font-size:13px">Tap a picture from the book, or use your own photo:</div>'+P.map(f=>'<img src="/bookfile?id='+encodeURIComponent(id)+'&f='+encodeURIComponent(f)+'&pic=1" onclick="setCover(\''+esc(id)+'\',\''+esc(f)+'\')">').join('')
+    +'<label class="plain" style="cursor:pointer;display:inline-block;margin:6px;color:var(--goldhi)">📁 My own photo…<input type="file" accept="image/*" style="display:none" onchange="ownCover(\''+esc(id)+'\',this.files[0])"></label>';
+}
+async function setCover(id, f){ const r = await (await fetch('/cover?id='+encodeURIComponent(id)+'&pic='+encodeURIComponent(f),{method:'POST'})).json(); if(r.error) return say(r.error); say('Cover changed.'); $('pk-'+lsId(id)).innerHTML=''; setTimeout(loadBooks, 400); }
+async function ownCover(id, file){ if(!file) return; const r = await (await fetch('/cover?id='+encodeURIComponent(id),{method:'POST',body:await file.arrayBuffer()})).json(); if(r.error) return say(r.error); say('Cover changed.'); $('pk-'+lsId(id)).innerHTML=''; setTimeout(loadBooks, 400); }
 async function bookAct(id, action){ delAsk=null; await post('/book',{id, action}); if(action==='delete') say('Book deleted from this PC.'); setTimeout(loadBooks, 300); }
 async function loadVoices(){
   const V = await (await fetch('/voicelist')).json(); const on = state && state.signedIn;
