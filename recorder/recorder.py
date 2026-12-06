@@ -26,7 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import books
 import cloud
 
-VERSION = "0.7.5"
+VERSION = "0.7.6"
 
 HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
@@ -1754,6 +1754,21 @@ def install_self():
         return False
     me = os.path.abspath(sys.executable)
     vf = os.path.join(INSTALL_DIR, "version.txt")
+    if ONEDIR and os.path.normcase(os.path.dirname(me)) != os.path.normcase(APP_DIR) and not os.environ.get("QR_HANDED"):
+        try:  # unzipped somewhere else (e.g. Downloads): copy the folder into place and run it from there
+            here = os.path.dirname(me)
+            new = APP_DIR + "-new"
+            shutil.rmtree(new, ignore_errors=True)
+            shutil.copytree(here, new)
+            shutil.rmtree(APP_DIR, ignore_errors=True)
+            os.replace(new, APP_DIR)
+            log("copied folder version to", APP_DIR)
+            env = clean_env()
+            env["QR_HANDED"] = "1"
+            subprocess.Popen([APP_EXE], env=env, cwd=APP_DIR)
+            return True
+        except Exception:
+            log("could not copy the folder version, running from here:", traceback.format_exc())
     if ONEDIR:  # the fast folder version: tidy up and run
         try:
             with open(vf, "w") as f:

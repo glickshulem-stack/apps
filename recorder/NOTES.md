@@ -56,3 +56,4 @@ A Windows program for Su's PC. Su drops in a book (EPUB, PDF or Word) and it rec
 - 0.7.3: safer folder detection (_MEIPASS inside exe folder) and the one-file copy never hands over to itself or twice (QR_HANDED), after Su reported 0.7.2 not opening.
 - 0.7.4: one-file copy runs where it is (no hand-over to the folder copy) until the start problem on Su PC is understood; start/crash lines in log.txt.
 - 0.7.5: root cause of "no window" (since 0.7.0): the window never loaded, and another copy checking /state kept it alive 45 s. Now only the page (/state?ui=1) counts, a second start POSTs /focus (show/restore), and if the page never loads in 30 s an Edge app window opens. Update restarts go through explorer.exe.
+- 0.7.6: the zip (folder version) can be unzipped anywhere and run: it copies itself to %LOCALAPPDATA%\QuillsongRecorder\app and starts from there. Give Su the zip when Windows flags the one-file exe as a virus (PyInstaller false positive).
