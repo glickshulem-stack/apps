@@ -26,7 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import books
 import cloud
 
-VERSION = "0.7.0"
+VERSION = "0.7.1"
 
 HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
@@ -1537,6 +1537,20 @@ def install_update():
     up = STATE.get("update") or {}
     try:
         STATE["updating"] = "Downloading the new version…"
+        if ONEDIR:
+            new = fetch_app(up["version"], APP_DIR)
+            bat = os.path.join(HOME, "update.bat")
+            with open(bat, "w") as f:
+                f.write('@echo off\r\n:wait\r\ntimeout /t 1 /nobreak >nul\r\nrmdir /s /q "%s" 2>nul\r\nif exist "%s" goto wait\r\n'
+                        'move /y "%s" "%s" >nul\r\nstart "" /d "%s" "%s"\r\ndel "%%~f0"\r\n' % (APP_DIR, APP_DIR, new, APP_DIR, APP_DIR, APP_EXE))
+            log("installing update", up.get("version"))
+            STATE["updating"] = "Restarting…"
+            save_queue()
+            subprocess.Popen(["cmd", "/c", bat], creationflags=0x08000000, env=clean_env())
+            time.sleep(0.5)
+            ENGINE.stop()
+            ENGINE2.stop()
+            os._exit(0)
         new = os.path.join(HOME, "QuillsongRecorder-new.exe")
         download(up["url"], new, "update")
         if not getattr(sys, "frozen", False):
@@ -1598,7 +1612,34 @@ def clean_env():
 
 
 INSTALL_DIR = os.path.join(os.environ.get("LOCALAPPDATA", HOME), "QuillsongRecorder")
-INSTALLED = os.path.join(INSTALL_DIR, "QuillsongRecorder.exe")
+INSTALLED = os.path.join(INSTALL_DIR, "QuillsongRecorder.exe")  # old one-file copy (0.7.0 and before)
+APP_DIR = os.path.join(INSTALL_DIR, "app")  # since 0.7.1: the program as a folder, so it starts without unpacking
+APP_EXE = os.path.join(APP_DIR, "QuillsongRecorder.exe")
+ONEDIR = getattr(sys, "frozen", False) and os.path.isdir(os.path.join(os.path.dirname(sys.executable), "_internal"))
+DLZ = "https://github.com/glickshulem-stack/apps/releases/download/recorder-v%s/QuillsongRecorder.zip"
+
+
+def fetch_app(ver, dest):
+    """Download the folder version of the program and unpack it next to dest (dest + '-new'), returns that folder."""
+    z = os.path.join(HOME, "app.zip")
+    download(DLZ % ver, z, "Program")
+    new = dest + "-new"
+    shutil.rmtree(new, ignore_errors=True)
+    with zipfile.ZipFile(z) as zz:
+        zz.extractall(new)
+    os.remove(z)
+    if not os.path.exists(os.path.join(new, "QuillsongRecorder.exe")):
+        raise RuntimeError("the program was not in the download")
+    return new
+
+
+def make_shortcuts(force=False):
+    for link in (os.path.join(os.environ.get("APPDATA", ""), r"Microsoft\Windows\Start Menu\Programs\Quillsong Recorder.lnk"),
+                 os.path.join(os.path.expanduser("~"), "Desktop", "Quillsong Recorder.lnk")):
+        if force or not os.path.exists(link):
+            ps = ("$s=(New-Object -ComObject WScript.Shell).CreateShortcut('%s');$s.TargetPath='%s';"
+                  "$s.WorkingDirectory='%s';$s.Save()" % (link, APP_EXE, APP_DIR))
+            subprocess.run(["powershell", "-NoProfile", "-Command", ps], creationflags=0x08000000, timeout=30)
 
 
 def register_app():
@@ -1610,13 +1651,14 @@ def register_app():
         f.write("Stop-Process -Name QuillsongRecorder -Force -ErrorAction SilentlyContinue\r\n"
                 "Start-Sleep 2\r\n"
                 "Remove-Item '%s' -Force -ErrorAction SilentlyContinue\r\n"
+                "Remove-Item '%s' -Recurse -Force -ErrorAction SilentlyContinue\r\n"
                 "Remove-Item \"$env:APPDATA\\Microsoft\\Windows\\Start Menu\\Programs\\Quillsong Recorder.lnk\" -Force -ErrorAction SilentlyContinue\r\n"
                 "Remove-Item \"$env:USERPROFILE\\Desktop\\Quillsong Recorder.lnk\" -Force -ErrorAction SilentlyContinue\r\n"
                 "Remove-Item 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\QuillsongRecorder' -Recurse -Force -ErrorAction SilentlyContinue\r\n"
-                % INSTALLED)
+                % (INSTALLED, APP_DIR))
     k = winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Uninstall\QuillsongRecorder")
     for name, val in (("DisplayName", "Quillsong Recorder"), ("DisplayVersion", VERSION), ("Publisher", "Su"),
-                      ("DisplayIcon", INSTALLED), ("InstallLocation", INSTALL_DIR),
+                      ("DisplayIcon", APP_EXE), ("InstallLocation", INSTALL_DIR),
                       ("UninstallString", 'powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "%s"' % un)):
         winreg.SetValueEx(k, name, 0, winreg.REG_SZ, val)
     for name in ("NoModify", "NoRepair"):
@@ -1630,6 +1672,38 @@ def install_self():
     if os.name != "nt" or not getattr(sys, "frozen", False):
         return False
     me = os.path.abspath(sys.executable)
+    vf = os.path.join(INSTALL_DIR, "version.txt")
+    if ONEDIR:  # the fast folder version: tidy up and run
+        try:
+            with open(vf, "w") as f:
+                f.write(VERSION)
+            mark = os.path.join(INSTALL_DIR, "shortcuts-app.txt")
+            make_shortcuts(force=not os.path.exists(mark))
+            open(mark, "w").close()
+            register_app()
+            for old in (INSTALLED, APP_DIR + "-new"):
+                if os.path.isfile(old):
+                    os.remove(old)
+                elif os.path.isdir(old):
+                    shutil.rmtree(old, ignore_errors=True)
+        except Exception:
+            log("install tidy failed:", traceback.format_exc())
+        return False
+    try:  # one-file copy: put the folder version in place once, then hand over to it
+        os.makedirs(INSTALL_DIR, exist_ok=True)
+        have = open(vf).read().strip() if os.path.exists(vf) and os.path.exists(APP_EXE) else "0"
+        if vtuple(VERSION) > vtuple(have):
+            new = fetch_app(VERSION, APP_DIR)
+            shutil.rmtree(APP_DIR, ignore_errors=True)
+            os.replace(new, APP_DIR)
+            with open(vf, "w") as f:
+                f.write(VERSION)
+            log("installed folder version to", APP_DIR)
+        if os.path.exists(APP_EXE):
+            subprocess.Popen([APP_EXE], env=clean_env(), cwd=APP_DIR)
+            return True
+    except Exception:
+        log("folder install failed, using the one-file copy:", traceback.format_exc())
     try:
         if os.path.normcase(me) != os.path.normcase(INSTALLED):
             os.makedirs(INSTALL_DIR, exist_ok=True)
