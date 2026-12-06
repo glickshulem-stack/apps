@@ -12,7 +12,7 @@
 //   DELETE /api/book/<bookId>  or  /api/book/<bookId>/v/<Voice>   Authorization: Bearer <Su's ID token>
 //   PUT /api/inbox/<file name>?k=KEY  a reader's own book file -> {file:'_inbox/<uid>/<time>-<name>'}; GET/DELETE /api/inbox/<uid>/<time>-<name> (Su only)
 //   PUT /api/upload/_voices/<Name>.m4a | voices.json, DELETE /api/voice/<Name>.m4a   (Su only)
-const VER = '0.10.1';
+const VER = '0.10.2';
 const KEY_DAYS = 14;
 const FILE_RE = /^(book\.json|cover\.(jpg|png)|ch\d{3}\.(json|m4a|draft\.json))$/;
 // Voice samples: _voices/voices.json = [{name, sample:'<Name>.m4a', note?}] and _voices/<Name>.m4a
@@ -58,6 +58,7 @@ export default {
       if (p.startsWith('/api/inbox/') && req.method === 'PUT') return await inboxPut(req, env, url);
       if (p.startsWith('/api/inbox/') && req.method === 'GET') return await inboxGet(req, env, p);
       if (p.startsWith('/api/inbox/') && req.method === 'DELETE') return await inboxDel(req, env, p);
+      if (p === '/api/usage' && req.method === 'GET') return await usage(req, env);
       if (p.startsWith('/api/voice/') && req.method === 'DELETE') return await removeVoice(req, env, p);
       return json({ error: 'not found' }, 404);
     } catch (e) {
@@ -229,6 +230,18 @@ async function removeVoice(req, env, p) {
   if (!VOICE_RE.test(name) || name === 'voices.json') return json({ error: 'bad name' }, 400);
   await env.BOOKS.delete('_voices/' + name);
   return json({ ok: true });
+}
+
+// Su: how much of the bucket is used (R2 free tier = 10 GB). books = bytes per top-level folder
+async function usage(req, env) {
+  try { await requireSu(req, env); } catch (e) { return json({ error: e.message }, e.status || 401); }
+  let bytes = 0, objects = 0, cursor; const books = {};
+  do {
+    const l = await env.BOOKS.list({ cursor, limit: 1000 });
+    for (const o of l.objects) { bytes += o.size; objects++; const id = o.key.split('/')[0]; books[id] = (books[id] || 0) + o.size; }
+    cursor = l.truncated ? l.cursor : null;
+  } while (cursor);
+  return json({ bytes, objects, books });
 }
 
 async function removeBook(req, env, p) {
