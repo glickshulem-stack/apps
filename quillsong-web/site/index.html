@@ -294,6 +294,8 @@ input,textarea{font:inherit}
     <div class="card"><button class="saved navrow" id="goVoices">🎙 <span style="flex:1;text-align:left;white-space:normal;overflow:visible">Voices</span><span class="go">›</span></button><button class="saved navrow" id="goReq">💬 <span style="flex:1;text-align:left;white-space:normal;overflow:visible">Message or request a book</span><span class="go">›</span></button></div>
     <div class="sec" style="padding-left:4px">Saved on this phone</div>
     <div class="card" id="savedList"></div>
+    <div id="ownerBooksSec" class="hidden"><div class="sec" style="padding-left:4px">Books on the website (owner only)</div>
+    <div class="card" id="ownerBooks"></div></div>
     <div class="sec" style="padding-left:4px">Account</div>
     <div class="card"><div class="saved"><span id="whoAmI"></span><button class="del" id="signOut">Sign out</button></div></div>
     <div class="ver" style="margin-top:20px" data-ver></div>
@@ -377,7 +379,7 @@ input,textarea{font:inherit}
 
 <script src="/page-flip.browser.js"></script>
 <script type="module">
-const VERSION = '0.10.2';
+const VERSION = '0.11.0';
 const FB_CONFIG = { apiKey:'AIzaSyC9HRHjPw7WebTY-6OaRipAcC5rtNMH8dA', authDomain:'app-vault-962b9.firebaseapp.com', projectId:'app-vault-962b9' };
 const FB_SDK = 'https://www.gstatic.com/firebasejs/10.14.1/';
 const DEV = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && new URLSearchParams(location.search).has('dev');
@@ -642,7 +644,7 @@ $('serBody').addEventListener('click', e => { const b = e.target.closest('[data-
 $('serBack').onclick = () => { show('lib'); renderLib(); };
 $('goVoices').onclick = () => openVoices();
 $('goReq').onclick = () => openRequest();
-$('openSet').onclick = () => { renderSaved(); $('whoAmI').textContent = admin ? 'Owner' : (store.get('name', '') || 'Reader'); show('set'); };
+$('openSet').onclick = () => { renderSaved(); renderOwnerBooks(); $('whoAmI').textContent = admin ? 'Owner' : (store.get('name', '') || 'Reader'); show('set'); };
 $('setBack').onclick = () => { show('lib'); renderLib(); };
 
 // ---------- voices + requests ----------
@@ -800,6 +802,30 @@ $('savedList').addEventListener('click', async e => {
   const b = e.target.closest('[data-del]'); if (!b) return;
   if (!confirm('Remove this book from this phone? You can still play it online.')) return;
   await removeSaved(b.dataset.del); renderSaved();
+});
+
+// owner: remove a book from the website for everyone (same as removing it in the Recorder)
+const ownerFetch = async (url, opt = {}) => { if (DEV) return fetch(url, opt); const t = await user.getIdToken(); return fetch(url, { ...opt, headers: { authorization: 'Bearer ' + t } }); };
+async function renderOwnerBooks() {
+  $('ownerBooksSec').classList.toggle('hidden', !admin); if (!admin) return;
+  const el = $('ownerBooks');
+  let use = null; try { const r = await ownerFetch('/api/usage'); if (r.ok) use = await r.json(); } catch {}
+  const gb = n => (n / 1e9).toFixed(2) + ' GB';
+  el.innerHTML = (use ? `<div class="saved"><span><b>Storage used</b></span><b style="color:var(--gold3)">${gb(use.bytes)} of 10 GB</b></div>` : '') +
+    (books.length ? books.map(b => `<div class="saved"><span>${esc(b.series ? `${b.series.title} · Part ${b.series.number}` : b.title)}</span>${use && use.books[b.id] ? `<small>${mb(use.books[b.id])}</small>` : ''}<button class="del" data-rm="${esc(b.id)}">Remove</button></div>`).join('')
+      : `<div class="saved"><small>No books on the website.</small></div>`);
+}
+$('ownerBooks').addEventListener('click', async e => {
+  const b = e.target.closest('[data-rm]'); if (!b) return;
+  const bk = books.find(x => x.id === b.dataset.rm);
+  if (!confirm(`Remove "${bk ? bk.title : b.dataset.rm}" from the website for everyone? This deletes its text and audio. You can upload it again from the Recorder.`)) return;
+  b.disabled = true; b.textContent = 'Removing…';
+  try {
+    const r = await ownerFetch('/api/book/' + encodeURIComponent(b.dataset.rm), { method: 'DELETE' });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.status);
+    books = books.filter(x => x.id !== b.dataset.rm); store.set('books', books);
+    toast('Removed'); renderOwnerBooks(); if (openLibrary.again) openLibrary.again();
+  } catch (err) { toast('Could not remove: ' + err.message); b.disabled = false; b.textContent = 'Remove'; }
 });
 
 // ---------- reader ----------
