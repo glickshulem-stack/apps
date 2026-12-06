@@ -76,3 +76,4 @@ A Windows program for Su's PC. Su drops in a book (EPUB, PDF or Word) and it rec
 - 0.9.3: one long even shelf per row (rows built in JS by width, plank behind covers); open series has "Change series cover" (OUT/<sid>/series-cover.jpg, GET/POST /seriescover; local only, website not yet).
 - 0.9.4: every cover pinned to the bottom of a fixed 225px box so all books stand exactly on the plank.
 - 0.9.5: sync_online() (POST /api/session -> key, GET /api/books) at most once a minute when Books loads: online marks follow the website. Series cover uploads to R2 <seriesId>/cover.jpg (website thread asked to show it on series stacks).
+- 0.9.6: "Upload series" in an open series uploads all its finished books not yet online.
