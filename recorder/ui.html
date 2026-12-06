@@ -48,10 +48,10 @@
   .tabs button{background:var(--input);color:var(--muted);border:1px solid var(--line);font-weight:500}
   .shelf{display:flex;flex-wrap:wrap;align-items:flex-end;row-gap:34px;margin-top:20px}
   .bk{width:150px;padding:0 18px;position:relative;display:flex;flex-direction:column;justify-content:flex-end}
-  .bk .im{position:relative;cursor:pointer}.bk .im img{width:150px;max-height:270px;object-fit:contain;object-position:bottom;display:block;border-radius:2px 6px 6px 2px;box-shadow:5px 6px 12px #000b}
+  .bk .im{position:relative;cursor:pointer}.bk .im img{width:150px;height:225px;object-fit:fill;display:block;border-radius:2px 6px 6px 2px;box-shadow:5px 6px 12px #000b}
   .bk .im.st{margin:12px 12px 0 0}.bk .im.st img{box-shadow:5px 6px 12px #000b,6px -6px 0 0 #2a3753,12px -12px 0 0 #1f2b43}
   .bk .plank{height:16px;margin:0 -18px;background:linear-gradient(#a0703f,#6b4423);border-top:2px solid var(--gold);box-shadow:0 8px 12px #000a}
-  .bk .cap{text-align:center;font-size:12px;color:var(--muted);margin-top:8px;min-height:30px}
+  .bk .cap{text-align:center;font-size:12px;color:var(--muted);margin-top:8px;min-height:30px;overflow-wrap:anywhere}
   .bk .ph{width:150px;height:225px;border-radius:2px 6px 6px 2px;box-shadow:5px 6px 12px #000b;font-family:Georgia,serif;color:#f3d58f;font-size:17px;padding:18px 14px;box-sizing:border-box}
   .bk .pb{position:absolute;left:0;right:0;bottom:0;height:6px;background:#0006}.bk .pb i{display:block;height:6px;background:var(--gold)}
   .lsp{flex-basis:100%;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin:4px 18px 0;display:flex;gap:18px;flex-wrap:wrap}
@@ -305,7 +305,7 @@ async function loadBooks(){
     if (!b.unfinished) acts = '<a onclick="pickCover(\''+id+'\')">🖼 Change cover</a>' + acts;
     acts += A('open','📁 Folder') + (delAsk===b.id ? '<a style="color:#e57" onclick="bookAct(\''+id+'\',\'delete\')">Tap again to delete</a>' : '<a onclick="delAsk=\''+id+'\';loadBooks();setTimeout(()=>{delAsk=null;loadBooks()},4000)">🗑 Delete</a>');
     const t = b.title, sub = b.series ? 'Book '+b.series.number+' of '+b.series.of : '';
-    const tile = '<div class="bk">'+face(b, t, sub, 'listen(\''+id+'\')')+'<div class="plank"></div><div class="cap">'+esc(sub||t).slice(0,40)+'<br>'+(b.online?'✓ ':'')+b.hours+' h</div></div>';
+    const tile = '<div class="bk">'+face(b, t, sub, 'listen(\''+id+'\')')+'<div class="plank"></div><div class="cap">'+esc(b.series?sub:t)+'<br>'+(b.online?'✓ ':'')+b.hours+' h</div></div>';
     const panel = '<div class="lsp" id="'+lsId(b.id)+'" style="display:'+(openLs[b.id]?'':'none')+'">'+(b.cover?'<img class="big" src="'+img(b.id,b.cv)+'">':'')
       +'<div style="flex:1;min-width:240px"><b style="font-size:17px">'+esc(b.title)+'</b><div class="muted" style="font-size:13px">'+st+' · '+esc(nice(b.voice||''))+' · '+b.hours+' h</div><div class="ba">'+acts+'</div>'
       +'<div class="pics" id="pk-'+lsId(b.id)+'"></div><div class="pl"></div>'+b.chapters.map((c,i)=>'<a style="display:block;font-size:13px;cursor:pointer" onclick="listen(\''+id+'\','+i+')">▶ '+esc(c||('Chapter '+(i+1)))+'</a>').join('')+'</div></div>';
@@ -315,7 +315,7 @@ async function loadBooks(){
     if (!x.stack) return tileOf(x);
     const sid=esc(x.sid), first = x.parts.find(p=>p.cover) || x.parts[0];
     const on = x.parts.filter(p=>p.online).length, click = 'openSeries[\''+sid+'\']=!openSeries[\''+sid+'\'];loadBooks()';
-    const tile = '<div class="bk">'+face({cover:first.cover, coverId:first.id, cv:first.cv}, x.title, x.parts.length+' books', click, true)+'<div class="plank"></div><div class="cap">'+esc(x.title).slice(0,40)+'<br>'+x.parts.length+' books'+(on?' · ✓ '+on+' online':'')+'</div></div>';
+    const tile = '<div class="bk">'+face({cover:first.cover, coverId:first.id, cv:first.cv}, x.title, x.parts.length+' books', click, true)+'<div class="plank"></div><div class="cap">'+esc(x.title)+'<br>'+x.parts.length+' books'+(on?' · ✓ '+on+' online':'')+'</div></div>';
     return tile + (openSeries[x.sid] ? '<div class="lsp" style="display:block"><b>'+esc(x.title)+'</b> <a style="cursor:pointer;color:var(--muted);font-size:13px" onclick="'+click+'">▴ Close</a><div class="shelf">'+x.parts.map(tileOf).join('')+'</div></div>' : '');
   }).join('') : '<div class="muted">No recorded books yet. Add a book on the Recording tab.</div>';
   const bx=$('books'); if (bx.dataset.h===html) return; bx.dataset.h=html; bx.innerHTML=html;

@@ -26,7 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import books
 import cloud
 
-VERSION = "0.9.0"
+VERSION = "0.9.1"
 
 HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
@@ -1406,6 +1406,19 @@ def local_books():
     online = load_settings().get("online_books", {})
     if not os.path.isdir(OUT):
         return out
+    series_ids, busy = set(), set()
+    for j in list(STATE["jobs"]):
+        if j["status"] != "done":
+            busy.add(slug(j.get("title") or ""))
+    for d in os.listdir(OUT):
+        for v in os.listdir(os.path.join(OUT, d, "v")) if os.path.isdir(os.path.join(OUT, d, "v")) else []:
+            try:
+                with open(os.path.join(OUT, d, "v", v, "book.json"), encoding="utf-8") as f:
+                    sid = (json.load(f).get("series") or {}).get("id")
+                if sid:
+                    series_ids.add(sid)
+            except Exception:
+                pass
     for d in sorted(os.listdir(OUT)):
         cands = [d]
         vdir = os.path.join(OUT, d, "v")
@@ -1416,6 +1429,8 @@ def local_books():
             if not os.path.exists(bj):
                 fd = os.path.dirname(bj)
                 chs = sorted(x for x in os.listdir(fd) if re.match(r"^ch\d{3}\.json$", x)) if "/v/" in eid and os.path.isdir(fd) else []
+                if d in series_ids or d in busy:
+                    continue  # 0.9.1: the whole book an older recording came from, or a book still in the recording line
                 if chs and not any(j.get("folder") and os.path.normcase(j["folder"]) == os.path.normcase(fd) for j in STATE["jobs"]):
                     out.append({"id": eid, "title": d.replace("-", " "), "voice": eid.split("/")[-1], "unfinished": True, "cover": os.path.exists(os.path.join(OUT, d, "cover.jpg")),
                                 "chapters": [], "hours": round(sum(chapter_secs(os.path.join(fd, x)) for x in chs) / 3600, 1), "done": len(chs), "online": False})
