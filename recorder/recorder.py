@@ -26,7 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import books
 import cloud
 
-VERSION = "0.7.7"
+VERSION = "0.7.8"
 
 HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
@@ -154,13 +154,17 @@ def load_queue():
     except (OSError, ValueError):
         return
     for it in items:
+        t0 = time.time()
+        log("reading queued book", it.get("name"))
         try:
             with open(it["src"], "rb") as f:
                 book = books.read_book(it["name"], f.read())
             if it.get("part") is not None:
                 book = split_parts(book)[it["part"]]
         except Exception:
+            log("could not read queued book:", traceback.format_exc())
             continue
+        log("read in %.0fs" % (time.time() - t0))
         was = it.get("status")
         job = {"id": it["id"], "name": it["name"], "title": book["title"], "book": book, "src": it["src"],
                "pct": it.get("pct") or 0, "chapters": len(book["chapters"]), "voice": it.get("voice"), "req": it.get("req"), "publish": it.get("publish") is not False, "part": it.get("part"), "live": bool(it.get("live")),
@@ -1538,7 +1542,7 @@ def watchdog():
     while True:
         time.sleep(10)
         busy = any(j["status"] in ("waiting", "recording", "paused") for j in STATE["jobs"])
-        if not busy and time.time() - LAST_POLL[0] > 45:
+        if not busy and UI_SEEN[0] and time.time() - LAST_POLL[0] > 45:
             log("window closed, quitting")
             ENGINE.stop()
             ENGINE2.stop()
@@ -1768,6 +1772,8 @@ def install_self():
             log("update swap failed, running from here:", traceback.format_exc())
             return False
     if ONEDIR and os.path.normcase(os.path.dirname(me)) != os.path.normcase(APP_DIR) and not os.environ.get("QR_HANDED"):
+        if already_running():  # the Recorder is open already: just show it
+            return True
         try:  # unzipped somewhere else (e.g. Downloads): copy the folder into place and run it from there
             here = os.path.dirname(me)
             new = APP_DIR + "-new"
@@ -1879,8 +1885,10 @@ def main():
     threading.Thread(target=watchdog, daemon=True).start()
     srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     threading.Thread(target=setup_thread, daemon=True).start()
-    load_queue()
-    threading.Thread(target=queue_saver, daemon=True).start()
+    def queue_then_saver():  # reading big books can take a while: never hold up the window for it
+        load_queue()
+        threading.Thread(target=queue_saver, daemon=True).start()
+    threading.Thread(target=queue_then_saver, daemon=True).start()
     threading.Thread(target=worker, daemon=True).start()
     threading.Thread(target=worker, args=(ENGINE2, lambda: STATE.get("engine2") == "ready" and ENGINE2.url), daemon=True).start()
     threading.Thread(target=check_update, daemon=True).start()
