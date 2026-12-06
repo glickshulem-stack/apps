@@ -136,13 +136,17 @@ def read_epub(data):
             keep.append(x)
         p.paras = keep
         words = sum(len(x.split()) for x in p.paras if not x.startswith(IMG))
-        if words < 3:
-            continue  # cover pages, blank pages
+        has_img = any(x.startswith(IMG) for x in p.paras)
+        if words < 3 and not has_img:
+            continue  # blank pages (a page with only a picture is kept and joined to the next chapter)
         title = p.heading or "Section %d" % (len(chapters) + 1)
         # tiny front-matter pages (copyright, dedication) are joined to the next chapter
         if chapters and chapters[-1].get("small"):
             prev = chapters.pop()
             p.paras = prev["paras"] + p.paras
+            si = prev["si"]
+            if title.startswith("Section ") and prev["title"] and not prev["title"].startswith("Section "):
+                title = prev["title"]
         chapters.append({"title": title[:120], "paras": p.paras, "small": words < 60, "si": si})
     for c in chapters:
         c.pop("small", None)

@@ -26,7 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import books
 import cloud
 
-VERSION = "0.8.3"
+VERSION = "0.8.4"
 
 HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
@@ -89,9 +89,11 @@ def split_parts(book):
         return [book]
     sid = slug(book["title"])
     out = []
+    images = book.get("images") or {}
     for k, p in enumerate(parts):
+        first = next((x[len(books.IMG):] for c in p["chapters"] for x in c["paras"] if x.startswith(books.IMG) and x[len(books.IMG):] in images), None)
         out.append({"title": p["title"] if book["title"].lower() in p["title"].lower() else "%s - %s" % (book["title"], p["title"]),
-                    "author": book["author"], "cover": book.get("cover"), "chapters": p["chapters"], "images": book.get("images"),
+                    "author": book["author"], "cover": images[first] if first else book.get("cover"), "chapters": p["chapters"], "images": book.get("images"),
                     "series": {"id": sid, "title": book["title"], "number": k + 1, "of": len(parts)}})
     return out
 
@@ -1273,6 +1275,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(500, {"error": str(e)})
         if self.path == "/books":
             return self.send(200, local_books())
+        if self.path == "/usage":
+            if time.time() - USAGE[0] > 300 or "fresh" in self.path:
+                try:
+                    USAGE[:] = [time.time(), CLOUD.usage() if CLOUD.signed_in() else {"error": "Sign in to see it."}]
+                except Exception as e:
+                    USAGE[:] = [time.time(), {"error": str(e)[:120]}]
+            return self.send(200, USAGE[1])
         if self.path == "/voicelist":
             return self.send(200, voices_info())
         if self.path.startswith("/bookfile?"):
@@ -1697,6 +1706,7 @@ def install_update():
 
 
 GPU_CACHE = [0, {}]
+USAGE = [0, {}]
 LAST_UPD = [0]
 ENGINES_N = [1]
 _MUTEX = []

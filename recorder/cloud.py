@@ -138,6 +138,9 @@ class Cloud:
             if progress:
                 progress(i + 1, len(files))
 
+    def usage(self):
+        return _req("GET", SITE + "/api/usage", None, self.bearer(), timeout=60)
+
     def delete_book(self, book_id):
         _req("DELETE", SITE + "/api/book/" + "/".join(urllib.parse.quote(x, safe="") for x in book_id.split("/")), None, self.bearer())
 
