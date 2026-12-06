@@ -416,6 +416,8 @@ def _split_giant(b):
         subs = [x for x in subs if x["paras"]]
         out_parts.append({"title": c["title"], "chapters": subs} if len(subs) >= 3 else None)
     giants = [x for x in out_parts if x]
+    if giants:
+        b["unsplit"] = list(b["chapters"])  # kept: a book half-recorded before splitting carries on unsplit
     if len(giants) >= 2:
         b["parts"] = giants
     elif len(giants) == 1 and len(b["chapters"]) == 1:

@@ -290,7 +290,8 @@ async function loadBooks(){
   const tileOf = b => {
     const id=esc(b.id), A=(act,label)=>'<a onclick="bookAct(\''+id+'\',\''+act+'\')">'+label+'</a>';
     let st = 'Only on this PC', acts = '<a onclick="listen(\''+id+'\')">▶ Listen</a>';
-    if (b.up==='uploading') st = 'Uploading… '+(b.pct||0)+'%';
+    if (b.unfinished) { st = '<span class="err">Unfinished ('+b.done+' chapters kept). Drop its book file on Recording to carry on.</span>'; acts = ''; }
+    else if (b.up==='uploading') st = 'Uploading… '+(b.pct||0)+'%';
     else if (b.up==='removing') st = 'Taking it off the website…';
     else if (b.up==='failed') { st = '<span class="err">Upload failed</span>'; if(on) acts += A('upload','⬆ Try again'); }
     else if (b.online) { st = '<span class="done">✓ On website</span>'; if(on) acts += A('remove','Take off website'); }

@@ -26,7 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import books
 import cloud
 
-VERSION = "0.8.6"
+VERSION = "0.8.7"
 
 HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
@@ -96,6 +96,22 @@ def split_parts(book):
                     "author": book["author"], "cover": images[first] if first else book.get("cover"), "chapters": p["chapters"], "images": book.get("images"),
                     "series": {"id": sid, "title": book["title"], "number": k + 1, "of": len(parts)}})
     return out
+
+
+def resume_unsplit(book):
+    """A book that was being recorded before the splitter existed (Harry Potter): keep it in one piece so its
+    recorded chapters carry on, in the voice it was recorded in. Returns that voice, or None."""
+    if not book.get("unsplit"):
+        return None
+    vd = os.path.join(OUT, slug(book["title"]), "v")
+    for v in sorted(os.listdir(vd)) if os.path.isdir(vd) else []:
+        f = os.path.join(vd, v)
+        if not os.path.exists(os.path.join(f, "book.json")) and any(re.match(r"^ch\d{3}\.json$", x) for x in os.listdir(f)):
+            book["chapters"] = book["unsplit"]
+            book.pop("parts", None)
+            log("carrying on unsplit book", book["title"], "in voice", v)
+            return v
+    return None
 
 
 def keep_source(job, data):
@@ -606,6 +622,10 @@ def record(job):
     if job.get("book") is None:  # queued from an earlier run: read the file now
         with open(job["src"], "rb") as f:
             b = books.read_book(job["name"], f.read())
+        if job.get("part") is None:
+            v = resume_unsplit(b)
+            if v and not job.get("voice"):
+                job["voice"] = v
         job["book"] = split_parts(b)[job["part"]] if job.get("part") is not None else b
     book = job["book"]
     voice = job.get("voice")
@@ -644,6 +664,7 @@ def record(job):
         chapters.append({"title": ch["title"], "paras": paras})
     total = sum(len(s) for c in chapters for p in c["paras"] if isinstance(p, list) for s in p) or 1
     reuse = reuse_index(voice, folder)
+    used = set()
     done = 0
     done0 = [0]  # chapters recorded before this start don't count toward the speed
     t_start = time.time()
@@ -673,11 +694,12 @@ def record(job):
         cj = os.path.join(folder, name + ".json")
         chars = sum(len(s) for p in ch["paras"] if isinstance(p, list) for s in p)
         if not os.path.exists(cj):  # the same chapter recorded before in another book folder (e.g. before a series split)
-            key = chapter_key(ch)
-            if key in reuse:
-                shutil.copy2(reuse[key] + ".m4a", m4a)
-                shutil.copy2(reuse[key] + ".json", cj)
-                log("reused", reuse[key], "for", name)
+            src = pick_reuse(reuse.get(chapter_key(ch)), chars, used)
+            if src:
+                used.add(src)
+                shutil.copy2(src + ".m4a", m4a)
+                shutil.copy2(src + ".json", cj)
+                log("reused", src, "for", name)
         if os.path.exists(cj):
             add_pictures(cj, ch)  # recorded before pictures were kept: put them in now, no new recording
         if os.path.exists(m4a) and os.path.exists(cj):  # already recorded earlier: resume
@@ -811,8 +833,71 @@ def chapter_key(ch):
     return (ch["title"].strip().lower(), " ".join(first)[:200])
 
 
+def pick_reuse(cands, chars, used):
+    """0.8.7: two chapters can start alike (American Revolution Part 2 got Part 1's chapter 15): the text length must match too."""
+    best = None
+    for path, n in cands or []:
+        if path in used or abs(n - chars) > max(40, chars * 0.02):
+            continue
+        if best is None or abs(n - chars) < abs(best[1] - chars):
+            best = (path, n)
+    return best[0] if best else None
+
+
+def repair_series():
+    """0.8.7: fix series parts that got the wrong recording when the book was split. Part k chapter i is chapter
+    (chapters of parts before k) + i of the unsplit book. Fixed parts that are on the website go up again."""
+    if not os.path.isdir(OUT):
+        return
+    groups = {}
+    for d in os.listdir(OUT):
+        vdir = os.path.join(OUT, d, "v")
+        for v in os.listdir(vdir) if os.path.isdir(vdir) else []:
+            bj = os.path.join(vdir, v, "book.json")
+            try:
+                with open(bj, encoding="utf-8") as f:
+                    m = json.load(f)
+            except Exception:
+                continue
+            if m.get("series"):
+                groups.setdefault((m["series"]["id"], v), []).append((m["series"]["number"], os.path.join(vdir, v), m))
+    online = load_settings().get("online_books", {})
+    for (sid, v), parts in groups.items():
+        parts.sort(key=lambda x: x[0])
+        whole = os.path.join(OUT, sid, "v", v)
+        if not os.path.isdir(whole) or any(os.path.normcase(p[1]) == os.path.normcase(whole) for p in parts):
+            continue
+        n_whole = len([x for x in os.listdir(whole) if re.match(r"^ch\d{3}\.m4a$", x)])
+        if n_whole != sum(len(p[2].get("chapters", [])) for p in parts):
+            continue  # the split doesn't line up with the whole book: leave it alone
+        off = 0
+        for num, folder, m in parts:
+            changed = False
+            for i, c in enumerate(m.get("chapters", [])):
+                src = os.path.join(whole, "ch%03d" % (off + i + 1))
+                dst = os.path.join(folder, "ch%03d" % (i + 1))
+                try:
+                    if os.path.getsize(src + ".m4a") == os.path.getsize(dst + ".m4a"):
+                        continue
+                    shutil.copy2(src + ".m4a", dst + ".m4a")
+                    shutil.copy2(src + ".json", dst + ".json")
+                    with open(dst + ".json", encoding="utf-8") as f:
+                        c["duration"] = json.load(f).get("duration", c.get("duration"))
+                    changed = True
+                    log("repaired", dst, "from", src)
+                except OSError:
+                    pass
+            off += len(m.get("chapters", []))
+            if changed:
+                m["duration"] = sum(c.get("duration", 0) for c in m["chapters"])
+                with open(os.path.join(folder, "book.json"), "w", encoding="utf-8") as f:
+                    json.dump(m, f, ensure_ascii=False)
+                if entry_of(folder) in online and CLOUD.signed_in():
+                    upload_folder(folder)
+
+
 def reuse_index(voice, own):
-    """Chapters already recorded in this voice in any book folder, by chapter_key -> path without extension."""
+    """Chapters already recorded in this voice in any book folder, by chapter_key -> [(path without extension, text length)]."""
     idx = {}
     try:
         for d in os.listdir(OUT):
@@ -827,7 +912,8 @@ def reuse_index(voice, own):
                         if info.get("voice") != voice:
                             continue
                         first = next((p for p in info.get("paras", []) if p and "img" not in p[0]), [])
-                        idx.setdefault((info.get("title", "").strip().lower(), " ".join(x["t"] for x in first)[:200]), os.path.join(vf, f[:-5]))
+                        chars = sum(len(x.get("t", "")) for p in info.get("paras", []) for x in p if "img" not in x)
+                        idx.setdefault((info.get("title", "").strip().lower(), " ".join(x["t"] for x in first)[:200]), []).append((os.path.join(vf, f[:-5]), chars))
                     except Exception:
                         pass
     except Exception:
@@ -1125,6 +1211,11 @@ def local_books():
         for eid in cands:
             bj = os.path.join(OUT, *eid.split("/"), "book.json")
             if not os.path.exists(bj):
+                fd = os.path.dirname(bj)
+                chs = sorted(x for x in os.listdir(fd) if re.match(r"^ch\d{3}\.json$", x)) if "/v/" in eid and os.path.isdir(fd) else []
+                if chs and not any(j.get("folder") and os.path.normcase(j["folder"]) == os.path.normcase(fd) for j in STATE["jobs"]):
+                    out.append({"id": eid, "title": d.replace("-", " "), "voice": eid.split("/")[-1], "unfinished": True, "cover": os.path.exists(os.path.join(OUT, d, "cover.jpg")),
+                                "chapters": [], "hours": 0, "done": len(chs), "online": False})
                 continue
             try:
                 with open(bj, encoding="utf-8") as f:
@@ -1380,9 +1471,10 @@ class Handler(BaseHTTPRequestHandler):
             if not STATE["voice"]:
                 return self.send(400, {"error": "Make a voice first (Make a new voice)."})
             base_id = int(time.time() * 1000)
+            old_voice = resume_unsplit(book)
             for k, part in enumerate(split_parts(book)):
                 job = {"id": str(base_id + k), "name": name, "title": part["title"], "book": part, "part": k if book.get("parts") else None,
-                       "status": "ready", "pct": 0, "chapters": len(part["chapters"]), "voice": STATE["voice"]}
+                       "status": "ready", "pct": 0, "chapters": len(part["chapters"]), "voice": old_voice or STATE["voice"]}
                 keep_source(job, data)
                 with LOCK:
                     STATE["jobs"].append(job)
@@ -1993,6 +2085,10 @@ def main():
     threading.Thread(target=setup_thread, daemon=True).start()
     def queue_then_saver():  # reading big books can take a while: never hold up the window for it
         load_queue()
+        try:
+            repair_series()
+        except Exception:
+            log("repair failed:", traceback.format_exc())
         threading.Thread(target=queue_saver, daemon=True).start()
     threading.Thread(target=queue_then_saver, daemon=True).start()
     threading.Thread(target=worker, daemon=True).start()
