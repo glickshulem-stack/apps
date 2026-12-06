@@ -26,7 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import books
 import cloud
 
-VERSION = "0.7.3"
+VERSION = "0.7.4"
 
 HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
@@ -1757,6 +1757,9 @@ def install_self():
         except Exception:
             log("install tidy failed:", traceback.format_exc())
         return False
+    if True:  # 0.7.4: the one-file copy just runs where it is (handing over to the folder copy failed on Su's PC)
+        log("running the one-file copy from", me)
+        return False
     try:  # one-file copy: put the folder version in place once, then hand over to it
         os.makedirs(INSTALL_DIR, exist_ok=True)
         have = open(vf).read().strip() if os.path.exists(vf) and os.path.exists(APP_EXE) else "0"
@@ -1811,11 +1814,13 @@ def install_self():
 
 
 def main():
+    log("start", VERSION, sys.executable, "folder" if ONEDIR else "one-file")
     if not os.environ.get("QR_PORT") and install_self():
         return
     if not os.environ.get("QR_PORT") and already_running():
         return
     if not os.environ.get("QR_PORT") and not first_copy():
+        log("another Recorder is already starting; waiting for its window")
         for _ in range(20):  # the other copy is still starting: show its window once it is up
             time.sleep(1)
             if already_running():
@@ -1883,4 +1888,8 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception:
+        log("CRASH:", traceback.format_exc())
+        raise
