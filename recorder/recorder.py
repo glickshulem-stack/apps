@@ -26,7 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import books
 import cloud
 
-VERSION = "0.8.4"
+VERSION = "0.8.5"
 
 HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
@@ -105,7 +105,12 @@ def keep_source(job, data):
         f.write(data)
 
 
+QUEUE_LOADED = [False]
+
+
 def save_queue():
+    if not QUEUE_LOADED[0]:
+        return  # never write the list before it was read back, or books still being read would be dropped
     items = [{k: j.get(k) for k in ("id", "name", "src", "voice", "status", "req", "pct", "publish", "live", "part", "title", "chapters")}
              for j in list(STATE["jobs"]) if j["status"] not in ("done",) and j.get("src")]
     try:
@@ -149,6 +154,34 @@ def queue_saver():
 
 
 def load_queue():
+    try:
+        _load_queue()
+    finally:
+        try:
+            recover_dropped()
+        except Exception:
+            log("recover failed:", traceback.format_exc())
+        QUEUE_LOADED[0] = True
+        save_queue()
+
+
+def recover_dropped():
+    """A kept book file that is not in the list any more (an older version dropped it): show it again, ready to Start."""
+    known = {os.path.normcase(j.get("src") or "") for j in STATE["jobs"]}
+    for f in sorted(os.listdir(QUEUE_DIR)) if os.path.isdir(QUEUE_DIR) else []:
+        path = os.path.join(QUEUE_DIR, f)
+        if f.startswith("queue.json") or not os.path.isfile(path) or os.path.normcase(path) in known:
+            continue
+        jid, _, name = f.partition("-")
+        if not name.lower().endswith((".epub", ".pdf", ".docx")):
+            continue
+        title = re.sub(r"[_]+", " ", name.rsplit(".", 1)[0]).strip()
+        STATE["jobs"].append({"id": jid + "r", "name": name, "title": title, "book": None, "src": path, "pct": 0,
+                              "chapters": None, "voice": None, "publish": True, "part": None, "live": False, "status": "stopped"})
+        log("recovered dropped book", name)
+
+
+def _load_queue():
     """Books that were recording when the program closed carry on by themselves."""
     try:
         with open(QUEUE_FILE, encoding="utf-8") as f:
@@ -575,8 +608,13 @@ def record(job):
             b = books.read_book(job["name"], f.read())
         job["book"] = split_parts(b)[job["part"]] if job.get("part") is not None else b
     book = job["book"]
-    voice = job["voice"]
+    voice = job.get("voice")
     top = os.path.join(OUT, slug(book["title"]))
+    if not voice:  # a recovered book: carry on in the voice it was being recorded in
+        vd = os.path.join(top, "v")
+        have = sorted(os.listdir(vd)) if os.path.isdir(vd) else []
+        voice = job["voice"] = have[0] if have else STATE.get("voice")
+    job["title"], job["chapters"] = book["title"], len(book["chapters"])
     folder = os.path.join(top, "v", voice)  # each voice of a book in its own folder
     os.makedirs(folder, exist_ok=True)
     job["folder"] = folder
