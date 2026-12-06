@@ -26,7 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import books
 import cloud
 
-VERSION = "0.9.9"
+VERSION = "0.10.0"
 
 HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
@@ -356,6 +356,9 @@ def download(url, dest, label):
                 done += len(chunk)
                 if time.time() - last > 0.5 and total:
                     last = time.time()
+                    if label in ("update", "Program"):  # 0.10.0: the update shows on the bar at the top of every tab
+                        STATE["progress"] = {"text": "Downloading the update: %d of %d MB" % (done / 1e6, total / 1e6), "pct": int(done * 100 / total)}
+                        continue
                     set_setup("download", "%s: %d of %d MB (small, one time)" % (label, done / 1e6, total / 1e6), int(done * 100 / total))
     os.replace(part, dest)
 
@@ -446,7 +449,7 @@ class Engine:
         if accept:
             cmd += ["--accept-license", "other"]  # Su pressed "I accept" in the window
         log("engine start:", " ".join(cmd))
-        flags = 0x08000000 if os.name == "nt" else 0  # no black console window
+        flags = (0x08000000 | 0x00004000) if os.name == "nt" else 0  # no black console window; below-normal priority so the window stays smooth (0.10.0)
         self.proc = subprocess.Popen(cmd, cwd=os.path.dirname(exe), stdout=logf, stderr=subprocess.STDOUT, creationflags=flags)
         url = "http://127.0.0.1:%d" % self.port
         t0 = time.time()
@@ -1037,6 +1040,9 @@ def fix_book(eid):
         n = len(m["chapters"])
         for ci, c in enumerate(m["chapters"]):
             UPLOADS[eid]["pct"] = int(ci * 100 / max(1, n))
+            pg = STATE.get("progress") or {}
+            if pg.get("fix") == eid:
+                pg["pct"] = int((pg["k"] + ci / max(1, n)) * 100 / pg["n"])
             cj, ca = os.path.join(folder, c["text"]), os.path.join(folder, c["audio"])
             if layout and ci < len(layout) and layout[ci]:
                 relayout_file(cj, layout[ci])
@@ -1822,6 +1828,8 @@ class Handler(BaseHTTPRequestHandler):
                 s["signedIn"] = CLOUD.signed_in()
                 s["engines"] = ENGINES_N[0]
                 s["email"] = CLOUD.email()
+                if (s.get("progress") or {}).get("until", 1e12) < time.time():
+                    s["progress"] = STATE["progress"] = None
             return self.send(200, s)
         if self.path.startswith("/sample"):
             try:
@@ -2090,8 +2098,10 @@ class Handler(BaseHTTPRequestHandler):
                     todo = [b["id"] for b in local_books()]
                     for e in todo:  # every book shows it is in line, not only the one being fixed (0.9.9)
                         UPLOADS[e] = {"status": "fixwait"}
-                    for e in todo:
+                    for k, e in enumerate(todo):
+                        STATE["progress"] = {"text": "Fixing reading: book %d of %d" % (k + 1, len(todo)), "pct": int(k * 100 / len(todo)), "fix": e, "k": k, "n": len(todo)}
                         fix_book(e)
+                    STATE["progress"] = {"text": "✓ Fixed reading in all %d books" % len(todo), "pct": 100, "until": time.time() + 20}
                 threading.Thread(target=fix_all, daemon=True).start()
             elif act == "upload" and os.path.isdir(folder):
                 threading.Thread(target=upload_folder, args=(folder,), daemon=True).start()
