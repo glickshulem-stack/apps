@@ -121,13 +121,20 @@ class Cloud:
     def upload_book(self, folder, book_id, progress=None, prefix=""):
         if not NAME_OK.match(book_id):
             raise CloudError("Book name has characters the website can't use: " + book_id)
-        files = sorted(f for f in os.listdir(folder) if f.endswith((".m4a", ".json", ".jpg")) and f != "book.json")
+        idir = os.path.join(folder, "img")
+        files = ["img/" + f for f in sorted(os.listdir(idir))] if os.path.isdir(idir) else []  # pictures first
+        files += sorted(f for f in os.listdir(folder) if f.endswith((".m4a", ".json", ".jpg")) and f != "book.json")
         files.append("book.json")  # last: it adds the book to the library list
         for i, f in enumerate(files):
             with open(os.path.join(folder, f), "rb") as fh:
                 data = fh.read()
-            ctype = {"m4a": "audio/mp4", "json": "application/json", "jpg": "image/jpeg"}[f.rsplit(".", 1)[1]]
-            self.put_file(book_id, prefix + f, data, ctype)
+            ctype = {"m4a": "audio/mp4", "json": "application/json", "jpg": "image/jpeg", "png": "image/png",
+                     "gif": "image/gif", "webp": "image/webp"}[f.rsplit(".", 1)[1]]
+            try:
+                self.put_file(book_id, prefix + f, data, ctype)
+            except CloudError:
+                if not f.startswith("img/"):
+                    raise  # a picture the website can't take yet must not stop the book
             if progress:
                 progress(i + 1, len(files))
 
