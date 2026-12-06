@@ -421,9 +421,9 @@ function render(s){
     const rm = A('remove','Remove','plain','Remove this book from the list? Half-made recordings are deleted.');
     const vsel = '<select onchange="jobAct(\''+id+'\',\'voice\',this.value)">'+state.voices.map(v=>'<option value="'+esc(v)+'"'+(v===j.voice?' selected':'')+'>'+esc(nice(v))+'</option>').join('')+'</select>';
     const pub = '<label style="margin-left:8px;white-space:nowrap"><input type="checkbox" '+(j.publish?'checked':'')+' onchange="post(\'/jobact\',{id:\''+id+'\',action:\'publish\',on:this.checked})"> Publish when done</label>';
-    const live = '<label style="margin-left:8px;white-space:nowrap"><input type="checkbox" '+(j.live?'checked':'')+' onchange="post(\'/jobact\',{id:\''+id+'\',action:\'live\',on:this.checked})"> Publish each chapter as it\'s done</label>';
-    const upNow = !j.live && (j.status==='recording'||j.status==='paused') ? A('uploadnow','⬆ Upload now') : '';
-    const upl = j.live && j.status==='recording' ? '<div class="done" style="font-size:12px;margin-top:2px">On the website: '+(j.uploaded||0)+' of '+j.chapters+' chapters'+(j.uploadEta?' · all ready about '+new Date(j.uploadEta).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'}):'')+'</div>' : '';
+    const live = '';
+    const upNow = '';
+    const upl = '';
     const vchk = state.voices.map(v=>'<label style="margin-right:10px;white-space:nowrap"><input type="checkbox" name="v'+id+'" value="'+esc(v)+'"'+(v===j.voice?' checked':'')+'> '+esc(nice(v))+'</label>').join('');
     const picked = (pickedV[id] || [j.voice]).filter(Boolean);
     const vdrop = '<div class="vdrop" id="vd'+id+'"><button class="plain" onclick="event.stopPropagation();this.parentNode.classList.toggle(\'open\')">'+(picked.length ? esc(picked.map(nice).join(', ')) : 'Pick voices')+' ▾</button><div class="vmenu" onclick="event.stopPropagation()">'+state.voices.map(v=>'<label><input type="checkbox" '+(picked.includes(v)?'checked':'')+' onchange="pickV(\''+id+'\',\''+esc(v)+'\',this.checked)">'+esc(nice(v))+'</label>').join('')+'</div></div>';

@@ -26,7 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import books
 import cloud
 
-VERSION = "0.9.1"
+VERSION = "0.9.2"
 
 HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
@@ -93,7 +93,7 @@ def split_parts(book):
     for k, p in enumerate(parts):
         first = next((x[len(books.IMG):] for c in p["chapters"] for x in c["paras"] if x.startswith(books.IMG) and x[len(books.IMG):] in images), None)
         out.append({"title": p["title"] if book["title"].lower() in p["title"].lower() else "%s - %s" % (book["title"], p["title"]),
-                    "author": book["author"], "cover": images[first] if first else book.get("cover"), "chapters": p["chapters"], "images": book.get("images"),
+                    "author": book["author"], "cover": images[first] if first else book.get("cover"), "book_cover": book.get("cover"), "chapters": p["chapters"], "images": book.get("images"),
                     "series": {"id": sid, "title": book["title"], "number": k + 1, "of": len(parts)}})
     return out
 
@@ -746,9 +746,11 @@ def record(job):
     job["folder"] = folder
     adopt_old_chapters(top, folder, voice)
     ffmpeg = ensure_ffmpeg()
-    if book.get("cover"):
-        with open(os.path.join(top, "cover.jpg"), "wb") as f:
-            f.write(book["cover"])
+    for name, data in (("cover-book.jpg", book.get("book_cover") or book.get("cover")), ("cover.jpg", book.get("cover"))):
+        p = os.path.join(top, name)
+        if data and not (name == "cover.jpg" and os.path.exists(os.path.join(top, ".own_cover")) and os.path.exists(p)):
+            with open(p, "wb") as f:
+                f.write(data)
     chapters, imgs = [], {}
     images = book.get("images") or {}
     for ci, ch in enumerate(book["chapters"]):
@@ -784,7 +786,7 @@ def record(job):
     def want_live():
         """The tick can be turned on before Start or in the middle of a book."""
         nonlocal live
-        if live is None and job.get("live") and CLOUD.signed_in():
+        if live is None and job.get("live") and CLOUD.signed_in() and False:  # 0.9.2 (Su): only finished books go online
             live = Live(job, top, folder, voice, meta, [c["title"] for c in chapters],
                         [sum(len(s) for p in c["paras"] if isinstance(p, list) for s in p) for c in chapters], chapters)
             live.start()
@@ -1065,11 +1067,39 @@ def part_cover(folder, m, online):
         json.dump(m, f, ensure_ascii=False)
 
 
+def cover_files(folder, paths=False):
+    """The book's real front covers for the cover picker: its own, the whole book's (a series), and the series folder's."""
+    top = os.path.dirname(os.path.dirname(folder))
+    cands = [("@book", os.path.join(top, "cover-book.jpg")), ("@now", os.path.join(top, "cover.jpg"))]
+    try:
+        with open(os.path.join(folder, "book.json"), encoding="utf-8") as f:
+            sid = (json.load(f).get("series") or {}).get("id")
+        if sid:
+            cands += [("@series", os.path.join(OUT, sid, "cover-book.jpg")), ("@series2", os.path.join(OUT, sid, "cover.jpg"))]
+    except Exception:
+        pass
+    out = [(k, p) for k, p in cands if os.path.exists(p)]
+    return out if paths else [k for k, p in out]
+
+
+def unpublish_unfinished():
+    """0.9.2 (Su): only finished books stay on the website; books put up chapter by chapter come off until done."""
+    if not CLOUD.signed_in():
+        return
+    busy = {slug(j.get("title") or "") for j in list(STATE["jobs"]) if j["status"] != "done"}
+    for eid in list(load_settings().get("online_books", {})):
+        folder = entry_folder(eid)
+        if eid.split("/")[0] in busy or not folder or not os.path.exists(os.path.join(folder, "book.json")):
+            log("taking unfinished book off the website:", eid)
+            remove_book(eid)
+
+
 def set_cover(eid, folder, data):
     """0.9.0: Su picks a book's cover (a picture from the book or an own photo); it goes on the website too."""
     top = os.path.join(OUT, eid.split("/")[0])
     with open(os.path.join(top, "cover.jpg"), "wb") as f:
         f.write(data)
+    open(os.path.join(top, ".own_cover"), "w").close()
     bj = os.path.join(folder, "book.json")
     m = None
     try:
@@ -1283,7 +1313,7 @@ def worker(eng=None, need=None):
         try:
             record(job)
             job["status"], job["pct"] = "done", 100
-            if CLOUD.signed_in() and job.get("publish", True) and not job.get("live"):  # put it on the website in the background
+            if CLOUD.signed_in() and job.get("publish", True):  # put it on the website in the background
                 threading.Thread(target=upload_then, args=(job,), daemon=True).start()
         except InterruptedError:
             if job.get("_pool"):
@@ -1426,15 +1456,8 @@ def local_books():
             cands += [d + "/v/" + v for v in sorted(os.listdir(vdir))]
         for eid in cands:
             bj = os.path.join(OUT, *eid.split("/"), "book.json")
-            if not os.path.exists(bj):
-                fd = os.path.dirname(bj)
-                chs = sorted(x for x in os.listdir(fd) if re.match(r"^ch\d{3}\.json$", x)) if "/v/" in eid and os.path.isdir(fd) else []
-                if d in series_ids or d in busy:
-                    continue  # 0.9.1: the whole book an older recording came from, or a book still in the recording line
-                if chs and not any(j.get("folder") and os.path.normcase(j["folder"]) == os.path.normcase(fd) for j in STATE["jobs"]):
-                    out.append({"id": eid, "title": d.replace("-", " "), "voice": eid.split("/")[-1], "unfinished": True, "cover": os.path.exists(os.path.join(OUT, d, "cover.jpg")),
-                                "chapters": [], "hours": round(sum(chapter_secs(os.path.join(fd, x)) for x in chs) / 3600, 1), "done": len(chs), "online": False})
-                continue
+            if not os.path.exists(bj) or d in busy:
+                continue  # 0.9.2 (Su): the Books tab shows finished books only; the rest is on the Recording tab
             try:
                 with open(bj, encoding="utf-8") as f:
                     m = json.load(f)
@@ -1646,6 +1669,8 @@ class Handler(BaseHTTPRequestHandler):
                 with open(p, "rb") as fh:
                     return self.send(200, fh.read(), "audio/mp4")
             pic = os.path.join(folder or "", "img", f)
+            if folder and f.startswith("@"):
+                pic = dict(cover_files(folder, True)).get(f, "")
             if folder and q.get("pic") and os.path.exists(pic):
                 with open(pic, "rb") as fh:
                     return self.send(200, fh.read(), IMG_TYPES.get(f.rsplit(".", 1)[-1], "image/jpeg"))
@@ -1653,7 +1678,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.path.startswith("/bookpics?"):
             folder = entry_folder(urllib.parse.parse_qs(self.path.split("?", 1)[1]).get("id", [""])[0])
             idir = os.path.join(folder or "", "img")
-            return self.send(200, sorted(f for f in os.listdir(idir) if f.rsplit(".", 1)[-1] in IMG_TYPES) if folder and os.path.isdir(idir) else [])
+            pics = [c for c in cover_files(folder) if c] if folder else []
+            return self.send(200, pics + (sorted(f for f in os.listdir(idir) if f.rsplit(".", 1)[-1] in IMG_TYPES) if folder and os.path.isdir(idir) else []))
         if self.path.startswith("/voicefile"):
             n = urllib.request.unquote(self.path.split("name=")[-1])
             p = os.path.join(VOICE_DIR, os.path.basename(n) + ".wav")
@@ -1696,6 +1722,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(400, {"error": "Book not found."})
             if q.get("pic"):
                 pf = os.path.join(folder, "img", os.path.basename(q["pic"][0]))
+                if q["pic"][0].startswith("@"):
+                    pf = dict(cover_files(folder, True)).get(q["pic"][0], "")
                 if not os.path.exists(pf):
                     return self.send(400, {"error": "Picture not found."})
                 with open(pf, "rb") as fh:
@@ -2332,6 +2360,10 @@ def main():
             repair_series()
         except Exception:
             log("repair failed:", traceback.format_exc())
+        try:
+            unpublish_unfinished()
+        except Exception:
+            log("unpublish failed:", traceback.format_exc())
         threading.Thread(target=queue_saver, daemon=True).start()
     threading.Thread(target=queue_then_saver, daemon=True).start()
     threading.Thread(target=worker, daemon=True).start()
