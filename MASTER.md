@@ -33,7 +33,7 @@ Each app folder has a `NOTES.md` with more detail. Read it before starting work 
 | Quillsong | `apps/quillsong/` (icon only, source kept outside the repo) | 1.9.1 | testing | Su tests 1.9.1 in Studio (years read as words), and the Gentle voice power setting |
 | Chok L'Reb Yoel (daily shiur) | `apps/shiur/` + `android/shiur/` | 0.8.1 in Studio | testing | Su tests 0.8.1 (today card, simpler settings). Next: improve phone, later calendar + catch-up program. Next: see NOTES |
 | Quillsong reading website | `quillsong-web/` (Cloudflare Worker + R2) | 0.10.1 (read.quillsong-books.workers.dev) | live | chapter change slides like a page turn; book pictures (img/iNNN.*); waiting for Su to test |
-| Quillsong Recorder (PC program for the Quillsong website) | `recorder/` | 0.7.7 | testing | Su tests: one copy only, snappier buttons, live chapters upload |
+| Quillsong Recorder (PC program for the Quillsong website) | `recorder/` | 0.7.8 | testing | Su tests: one copy only, snappier buttons, live chapters upload |
 | App Vault for Windows | `hub/` installed from Edge/Chrome | (uses the App Vault page) | in progress | PR #26 waits for Su's go |
 | Aurum Studio (video/audio editor) | `apps/studio/` + `android/studio/` | 0.2.0 | paused | Removed from App Vault; nothing to do unless Su asks |
 | YT Family Pay | `apps/ytfamilypay/` + `android/ytfamilypay/` | 0.2.2 | testing | Separate APK (not App Vault). Su tests 0.2.2 (fix: setup Start, Settings Save, Remove did nothing in the app); next 0.3 notifications |
