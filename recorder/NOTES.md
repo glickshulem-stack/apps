@@ -81,3 +81,4 @@ A Windows program for Su's PC. Su drops in a book (EPUB, PDF or Word) and it rec
 - 0.9.8 (Su: nothing spoken for dots/lines/signs): speakable strips sign runs and dash lines; babble limit chars/15*2+1.5 s (recording + Fix); sound on a no-word sentence > 0.5 s becomes 0.3 s silence.
 - 0.9.9: Fix all marks every book "Waiting to be fixed" first (books are fixed one after another); opening a book/series draws from the last list (drawBooks) instead of asking the PC; /books cached 2 s (cleared on any POST).
 - 0.10.0: progress bar under the header on every tab (STATE.progress): update download (no longer touches setup stage) and Fix reading in all books; engine runs at below-normal priority so the window stays smooth.
+- 0.10.1: neater opened book (drawer: cover, chips, pill buttons, 2-column chapters, show all) and series card (chips, Series cover / Upload series pills, ✕), Su approved recorder-expand.png.
