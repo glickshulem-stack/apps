@@ -16,7 +16,7 @@ jobs:
       - name: Build QuillsongRecorder.exe
         shell: bash
         run: |
-          pip install pyinstaller pypdf pywebview
+          pip install pyinstaller pypdf pillow pywebview
           cd recorder
           pyinstaller --onefile --noconsole --name QuillsongRecorder --icon icon.ico --add-data "ui.html;." recorder.py
           pyinstaller --onedir --noconsole --name QuillsongRecorder --icon icon.ico --add-data "ui.html;." --distpath dist2 --workpath build2 recorder.py
