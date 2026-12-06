@@ -63,3 +63,4 @@ A Windows program for Su's PC. Su drops in a book (EPUB, PDF or Word) and it rec
 - 0.8.0: new icon (Su picked "Quill + sound waves", navy tile with gold border).
 - 0.8.1: "Drop a book here" moved to the Recording tab (Su).
 - 0.8.2: own window failed in the folder version because unzipped files carry the internet mark (Zone.Identifier) and .NET refused Python.Runtime.dll -> Edge fallback. Now unblock_files() strips the mark before importing webview, and PYTHONNET_RUNTIME=netfx.
+- 0.8.3: add_pictures(): chapters recorded before pictures were kept get picture paragraphs inserted (text timings unchanged) when the book is added again and started; no re-recording.
