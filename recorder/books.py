@@ -282,16 +282,38 @@ def read_pdf(data):
 
     r = PdfReader(io.BytesIO(data))
     info = r.metadata or {}
-    pages = []
-    for pg in r.pages:
+    pages, images, seen, cover = [], {}, set(), None
+    for pn, pg in enumerate(r.pages):
         try:
-            pages.append(pg.extract_text() or "")
+            text = pg.extract_text() or ""
         except Exception:
-            pages.append("")
+            text = ""
+        try:  # 0.8.8: PDF pictures too, at the end of their page (needs Pillow for some kinds)
+            for k, im in enumerate(pg.images):
+                ext = im.name.rsplit(".", 1)[-1].lower().replace("jpeg", "jpg") if "." in im.name else ""
+                data = im.data
+                if ext not in ("jpg", "png", "gif", "webp") or len(data) < 3000:
+                    continue
+                h = hash(data)
+                if h in seen:  # the same little ornament on many pages
+                    continue
+                seen.add(h)
+                if pn == 0 and cover is None and ext == "jpg":
+                    cover = data
+                    continue
+                key = "pdf/p%04d_%d.%s" % (pn + 1, k, ext)
+                images[key] = data
+                text += "\n\n" + IMG + key + "\n\n"
+        except Exception:
+            pass
+        pages.append(text)
 
     def paras_of(text):
         out = []
         for block in re.split(r"\n\s*\n", text):
+            if block.strip().startswith(IMG):
+                out.append(block.strip())
+                continue
             lines = [l.strip() for l in block.split("\n")]
             lines = [l for l in lines if l and not re.fullmatch(r"\d{1,4}", l)]  # drop page numbers
             if not lines:
@@ -317,22 +339,58 @@ def read_pdf(data):
         # a paragraph cut by a page break is joined back together
         joined = []
         for para in out:
-            if joined and not HEADLINE.match(joined[-1]) and not re.search(r"[.!?:\"\u201d\u2019)]$", joined[-1]) and para[:1].islower():
+            if joined and not joined[-1].startswith(IMG) and not HEADLINE.match(joined[-1]) and not re.search(r"[.!?:\"\u201d\u2019)]$", joined[-1]) and para[:1].islower():
                 joined[-1] += " " + para
             else:
                 joined.append(para)
         return joined
 
-    starts = []
-    try:
-        for o in r.outline:
+    items = []  # (level, page, title) from the contents list, inner levels too (0.8.8)
+
+    def walk(ol, lvl):
+        for o in ol:
             if isinstance(o, list):
-                continue
-            n = r.get_destination_page_number(o)
-            starts.append((n, clean(o.title)))
+                walk(o, lvl + 1)
+            else:
+                try:
+                    items.append((lvl, r.get_destination_page_number(o), clean(o.title)))
+                except Exception:
+                    pass
+    try:
+        walk(r.outline, 0)
     except Exception:
-        starts = []
-    starts = sorted({n: t for n, t in starts}.items())
+        items = []
+    while items and sum(1 for x in items if x[0] == 0) == 1 and any(x[0] == 1 for x in items):
+        items = [(l - 1, n, t) for l, n, t in items if l > 0]  # one wrapper entry around everything
+    parts = None
+    tops = [i for i, x in enumerate(items) if x[0] == 0]
+    kids = [sum(1 for x in items[a + 1:(tops[k + 1] if k + 1 < len(tops) else len(items))] if x[0] == 1) for k, a in enumerate(tops)]
+    if sum(1 for n in kids if n >= 3) >= 2:  # several books, each with its own chapters
+        flat = []
+        for k, a in enumerate(tops):
+            end = tops[k + 1] if k + 1 < len(tops) else len(items)
+            chs = [x for x in items[a + 1:end] if x[0] == 1]
+            first = chs[0][1] if chs else None
+            if first is None or first > items[a][1]:
+                flat.append((items[a][1], items[a][2], k))
+            flat += [(n, t, k) for _, n, t in chs]
+        bypage = {}
+        for n, t, k in flat:
+            bypage.setdefault(n, (t, k))
+        flat = sorted((n, t, k) for n, (t, k) in bypage.items())
+        parts = []
+        for i, (n, t, k) in enumerate(flat):
+            end = flat[i + 1][0] if i + 1 < len(flat) else len(pages)
+            ps = paras_of("\n\n".join(pages[n:end]))
+            if not ps:
+                continue
+            while len(parts) <= k:
+                parts.append({"title": items[tops[len(parts)]][2][:120] or "Book %d" % (len(parts) + 1), "chapters": []})
+            parts[k]["chapters"].append({"title": t[:120] or "Chapter", "paras": ps})
+        parts = [p for p in parts if p["chapters"]]
+        if len(parts) < 2:
+            parts = None
+    starts = sorted({n: t for l, n, t in items if l == 0}.items())
     chapters = []
     if len(starts) >= 2:
         if starts[0][0] > 0:
@@ -368,8 +426,11 @@ def read_pdf(data):
         v = clean(str(info.get(k) or ""))
         return "" if v.lower() in ("(anonymous)", "anonymous", "unknown", "untitled") else v
 
-    return {"title": tag("/Title"), "author": tag("/Author"),
-            "cover": None, "chapters": chapters}
+    b = {"title": tag("/Title"), "author": tag("/Author"), "cover": cover, "chapters": chapters, "images": images}
+    if parts:
+        b["parts"] = parts
+        b["chapters"] = [c for p in parts for c in p["chapters"]]
+    return b
 
 
 def read_book(name, data):
@@ -388,7 +449,57 @@ def read_book(name, data):
         raise ValueError("No text found in this book. (A scanned PDF has pictures of pages, not text.)")
     if not b.get("parts"):
         _split_giant(b)
+    if not b.get("parts"):
+        _split_restarts(b)
     return b
+
+
+NUMS = {w: i + 1 for i, w in enumerate("one two three four five six seven eight nine ten eleven twelve thirteen fourteen "
+                                         "fifteen sixteen seventeen eighteen nineteen twenty".split())}
+
+
+def _chap_num(title):
+    m = CHAP_LINE.match(title or "")
+    if not m:
+        m = re.match(r"^\s*(\d{1,3})\b", title or "")
+        return int(m.group(1)) if m else None
+    w = m.group(2).lower()
+    if w.isdigit():
+        return int(w)
+    if w in NUMS:
+        return NUMS[w]
+    if re.fullmatch(r"[ivxlc]+", w):
+        val, prev = 0, 0
+        for ch in reversed(w):
+            v = {"i": 1, "v": 5, "x": 10, "l": 50, "c": 100}[ch]
+            val, prev = (val - v, prev) if v < prev else (val + v, v)
+        return val
+    return None
+
+
+def _split_restarts(b):
+    """0.8.8: a collection whose contents list doesn't mark the books (e.g. 'The Complete Series'): a new book starts
+    where the chapter numbers go back to 1. The pages just before it (its title page, prologue) go with it."""
+    chs = b["chapters"]
+    nums = [_chap_num(c["title"]) for c in chs]
+    cuts, count = [0], 0
+    for i, n in enumerate(nums):
+        if n == 1 and count >= 3:
+            j = i
+            while j > cuts[-1] + 1 and nums[j - 1] is None:
+                j -= 1
+            cuts.append(j)
+            count = 0
+        if n is not None:
+            count += 1
+    if len(cuts) < 2:
+        return
+    parts = []
+    for k, a in enumerate(cuts):
+        part = chs[a:(cuts[k + 1] if k + 1 < len(cuts) else len(chs))]
+        name = next((c["title"] for c in part if _chap_num(c["title"]) is None and not c["title"].startswith(("Section ", "Beginning", "Pages "))), None)
+        parts.append({"title": (name or "Book %d" % (k + 1))[:120], "chapters": part})
+    b["parts"] = parts
 
 
 CHAP_LINE = re.compile(r"^\s*(chapter|chap\.)\s+([0-9]+|[ivxlc]+|one|two|three|four|five|six|seven|eight|nine|ten|"

@@ -26,7 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import books
 import cloud
 
-VERSION = "0.8.7"
+VERSION = "0.8.8"
 
 HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
@@ -99,19 +99,108 @@ def split_parts(book):
 
 
 def resume_unsplit(book):
-    """A book that was being recorded before the splitter existed (Harry Potter): keep it in one piece so its
-    recorded chapters carry on, in the voice it was recorded in. Returns that voice, or None."""
-    if not book.get("unsplit"):
-        return None
+    """A book recorded before (e.g. Harry Potter in one piece): its parts are recorded in that same voice, so the
+    old recordings can be cut into the new chapters (see slice_from). Returns that voice, or None."""
     vd = os.path.join(OUT, slug(book["title"]), "v")
     for v in sorted(os.listdir(vd)) if os.path.isdir(vd) else []:
-        f = os.path.join(vd, v)
-        if not os.path.exists(os.path.join(f, "book.json")) and any(re.match(r"^ch\d{3}\.json$", x) for x in os.listdir(f)):
-            book["chapters"] = book["unsplit"]
-            book.pop("parts", None)
-            log("carrying on unsplit book", book["title"], "in voice", v)
+        if any(re.match(r"^ch\d{3}\.json$", x) for x in os.listdir(os.path.join(vd, v))):
+            log("earlier recording of", book["title"], "in voice", v)
             return v
     return None
+
+
+def ptext(p):
+    """A paragraph's words, the same for a chapter being made (list of sentences) and a recorded one (list of dicts)."""
+    return re.sub(r"\s+", " ", " ".join(x if isinstance(x, str) else x.get("t", "") for x in p)).strip().lower()
+
+
+class Slicer:
+    """0.8.8: every paragraph recorded in this voice, so a chapter that is part of an older, bigger recording
+    (Harry Potter recorded as whole books) is cut out of it instead of recorded again."""
+
+    def __init__(self, voice):
+        self.voice, self.idx, self.cache = voice, None, {}
+
+    def build(self):
+        self.idx = {}
+        for d in os.listdir(OUT) if os.path.isdir(OUT) else []:
+            for vf in (os.path.join(OUT, d, "v", self.voice), os.path.join(OUT, d, "v", self.voice, "old")):
+                for f in os.listdir(vf) if os.path.isdir(vf) else []:
+                    if not re.match(r"^ch\d{3}(-\d+)?\.json$", f) or not os.path.exists(os.path.join(vf, f[:-5] + ".m4a")):
+                        continue
+                    try:
+                        with open(os.path.join(vf, f), encoding="utf-8") as fh:
+                            info = json.load(fh)
+                    except Exception:
+                        continue
+                    if info.get("voice") != self.voice:
+                        continue
+                    path = os.path.join(vf, f[:-5])
+                    for j, p in enumerate(info.get("paras", [])):
+                        if p and "img" not in p[0]:
+                            t = ptext(p)
+                            if len(t) > 25:
+                                self.idx.setdefault(t, []).append((path, j))
+
+    def load(self, path):
+        if path not in self.cache:
+            if len(self.cache) > 3:
+                self.cache.clear()
+            with open(path + ".json", encoding="utf-8") as f:
+                self.cache[path] = json.load(f)
+        return self.cache[path]
+
+    def cut(self, ch, ffmpeg, m4a, cj, title):
+        """Find this chapter's paragraphs, in order, inside one older recording and cut that stretch out."""
+        want = [ptext(p) for p in ch["paras"] if isinstance(p, list) and p]
+        total = sum(len(t) for t in want) or 1
+        if self.idx is None:
+            self.build()
+        starts = []
+        for t in want[:5]:
+            starts = self.idx.get(t) or []
+            if starts:
+                break
+        for path, j0 in starts:
+            src = self.load(path)["paras"]
+            k0 = next(i for i, t in enumerate(want) if t == ptext(src[j0]))
+            while k0 > 0 and j0 > 0 and src[j0 - 1] and "img" not in src[j0 - 1][0] and ptext(src[j0 - 1]) == want[k0 - 1]:
+                k0, j0 = k0 - 1, j0 - 1  # short lines like the chapter heading belong to it too
+            i, j, got, first, last = k0, j0, 0, j0, j0
+            while i < len(want) and j < len(src):
+                if not src[j] or "img" in src[j][0]:
+                    j += 1
+                    continue
+                if ptext(src[j]) == want[i]:
+                    got += len(want[i])
+                    last = j
+                    i += 1
+                    j += 1
+                    continue
+                ahead = next(((a, b) for a in range(4) for b in range(4) if (a or b) and i + a < len(want) and j + b < len(src)
+                              and src[j + b] and "img" not in src[j + b][0] and ptext(src[j + b]) == want[i + a]), None)
+                if not ahead:
+                    break
+                i, j = i + ahead[0], j + ahead[1]
+            if got < total * 0.95:
+                continue
+            t0 = max(0.0, src[first][0]["s"] - 0.3)
+            t1 = src[last][-1]["e"] + 0.5
+            paras = []
+            for p in src[first:last + 1]:
+                if p and "img" in p[0]:
+                    continue
+                paras.append([{"t": x["t"], "s": round(x["s"] - t0, 2), "e": round(x["e"] - t0, 2),
+                               "w": [[round(a - t0, 2), round(b - t0, 2)] for a, b in x.get("w", [])]} for x in p])
+            flags = 0x08000000 if os.name == "nt" else 0
+            subprocess.run([ffmpeg, "-y", "-loglevel", "error", "-ss", "%.2f" % t0, "-to", "%.2f" % t1, "-i", path + ".m4a",
+                            "-c", "copy", "-movflags", "+faststart", m4a], check=True, creationflags=flags)
+            info = {"title": title, "voice": self.voice, "engine": ENGINE.kind, "duration": round(t1 - t0, 2), "paras": paras}
+            with open(cj, "w", encoding="utf-8") as f:
+                json.dump(info, f, ensure_ascii=False, separators=(",", ":"))
+            log("cut", title, "out of", path, "%.0f-%.0fs" % (t0, t1))
+            return True
+        return False
 
 
 def keep_source(job, data):
@@ -665,6 +754,7 @@ def record(job):
     total = sum(len(s) for c in chapters for p in c["paras"] if isinstance(p, list) for s in p) or 1
     reuse = reuse_index(voice, folder)
     used = set()
+    slicer = Slicer(voice)
     done = 0
     done0 = [0]  # chapters recorded before this start don't count toward the speed
     t_start = time.time()
@@ -693,6 +783,19 @@ def record(job):
         m4a = os.path.join(folder, name + ".m4a")
         cj = os.path.join(folder, name + ".json")
         chars = sum(len(s) for p in ch["paras"] if isinstance(p, list) for s in p)
+        if os.path.exists(cj) and os.path.exists(m4a):  # 0.8.8: a chapter made from a different reading of the book goes aside
+            try:
+                with open(cj, encoding="utf-8") as f:
+                    have = sum(len(x.get("t", "")) for p in json.load(f).get("paras", []) for x in p if "img" not in x)
+            except Exception:
+                have = -1
+            if abs(have - chars) > max(40, chars * 0.03):
+                os.makedirs(os.path.join(folder, "old"), exist_ok=True)
+                stamp = str(int(time.time()))
+                for e in (".m4a", ".json"):
+                    os.replace(os.path.join(folder, name + e), os.path.join(folder, "old", name + "-" + stamp + e))
+                slicer.idx = None
+                log("moved aside", name, "(text changed)")
         if not os.path.exists(cj):  # the same chapter recorded before in another book folder (e.g. before a series split)
             src = pick_reuse(reuse.get(chapter_key(ch)), chars, used)
             if src:
@@ -700,6 +803,14 @@ def record(job):
                 shutil.copy2(src + ".m4a", m4a)
                 shutil.copy2(src + ".json", cj)
                 log("reused", src, "for", name)
+            else:
+                try:
+                    slicer.cut(ch, ffmpeg, m4a, cj, ch["title"])
+                except Exception:
+                    log("cut failed:", traceback.format_exc())
+                    for x in (m4a, cj):
+                        if os.path.exists(x):
+                            os.remove(x)
         if os.path.exists(cj):
             add_pictures(cj, ch)  # recorded before pictures were kept: put them in now, no new recording
         if os.path.exists(m4a) and os.path.exists(cj):  # already recorded earlier: resume
@@ -791,6 +902,11 @@ def record(job):
         if want_live():
             live.chapter_done(ci, name, time.time() - t_start)
     meta["duration"] = round(sum(c["duration"] for c in meta["chapters"]), 2)
+    try:
+        if job.get("src") and os.path.exists(job["src"]):
+            shutil.copy2(job["src"], os.path.join(top, "source." + job["name"].rsplit(".", 1)[-1].lower()))
+    except OSError:
+        pass
     with open(os.path.join(folder, "book.json"), "w", encoding="utf-8") as f:
         json.dump(meta, f, ensure_ascii=False, indent=1)
     if want_live():
@@ -863,6 +979,11 @@ def repair_series():
                 groups.setdefault((m["series"]["id"], v), []).append((m["series"]["number"], os.path.join(vdir, v), m))
     online = load_settings().get("online_books", {})
     for (sid, v), parts in groups.items():
+        for num, folder, m in parts:
+            try:
+                part_cover(folder, m, entry_of(folder) in online)
+            except Exception:
+                log("cover fix failed:", traceback.format_exc())
         parts.sort(key=lambda x: x[0])
         whole = os.path.join(OUT, sid, "v", v)
         if not os.path.isdir(whole) or any(os.path.normcase(p[1]) == os.path.normcase(whole) for p in parts):
@@ -894,6 +1015,33 @@ def repair_series():
                     json.dump(m, f, ensure_ascii=False)
                 if entry_of(folder) in online and CLOUD.signed_in():
                     upload_folder(folder)
+
+
+def part_cover(folder, m, online):
+    """0.8.8: each book of a series shows its own cover: the first picture inside it (split before 0.8.4 = series cover)."""
+    if m.get("own_cover"):
+        return
+    pic = None
+    for c in m.get("chapters", []):
+        try:
+            with open(os.path.join(folder, c["text"]), encoding="utf-8") as f:
+                pic = next((p[0]["img"] for p in json.load(f).get("paras", []) if p and "img" in p[0]), None)
+        except Exception:
+            pass
+        if pic:
+            break
+    top = os.path.dirname(os.path.dirname(folder))
+    if pic and os.path.exists(os.path.join(folder, pic)):
+        shutil.copy2(os.path.join(folder, pic), os.path.join(top, "cover.jpg"))
+        log("own cover for", folder, "from", pic)
+        if online and CLOUD.signed_in():
+            with open(os.path.join(top, "cover.jpg"), "rb") as f:
+                CLOUD.put_file(os.path.basename(top), "cover.jpg", f.read(), "image/jpeg")
+            m["cover"] = "cover.jpg"
+            CLOUD.put_file(os.path.basename(top), "v/%s/book.json" % os.path.basename(folder), json.dumps(m, ensure_ascii=False).encode(), "application/json")
+    m["own_cover"] = True
+    with open(os.path.join(folder, "book.json"), "w", encoding="utf-8") as f:
+        json.dump(m, f, ensure_ascii=False)
 
 
 def reuse_index(voice, own):
