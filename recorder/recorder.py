@@ -26,7 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import books
 import cloud
 
-VERSION = "0.10.1"
+VERSION = "0.11.0"
 
 HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
@@ -217,7 +217,7 @@ def save_queue():
     if not QUEUE_LOADED[0]:
         return  # never write the list before it was read back, or books still being read would be dropped
     items = [{k: j.get(k) for k in ("id", "name", "src", "voice", "status", "req", "pct", "publish", "live", "part", "title", "chapters")}
-             for j in list(STATE["jobs"]) if j["status"] not in ("done",) and j.get("src")]
+             for j in list(STATE["jobs"]) if j["status"] not in ("done",) and j.get("src") and not j.get("ready")]
     try:
         os.makedirs(QUEUE_DIR, exist_ok=True)
         tmp = QUEUE_FILE + ".tmp"
@@ -956,6 +956,204 @@ def record(job):
 IMG_TYPES = {"jpg": "image/jpeg", "png": "image/png", "gif": "image/gif", "webp": "image/webp"}
 
 
+# ---------------------------------------------------------------- ready recordings (a real narrator's audiobook)
+READY_DIR = os.path.join(HOME, "ready")
+
+
+def asr_words(wav, offset):
+    """Words heard in a 16 kHz wav with their times (s), by CrispASR's Parakeet (downloads once, runs on the graphics card)."""
+    exe = find_file(ENGINE_DIR, "crispasr.exe") or find_file(ENGINE_DIR, "crispasr")
+    if not exe:
+        raise RuntimeError("The voice program is not ready yet.")
+    out = wav[:-4]
+    flags = 0x08000000 if os.name == "nt" else 0
+    env = dict(os.environ, CRISPASR_CACHE_DIR=MODEL_DIR)
+    r = subprocess.run([exe, "--backend", "parakeet", "-m", "auto", "-f", wav, "-ojf", "-of", out],
+                       capture_output=True, text=True, creationflags=flags, env=env, cwd=os.path.dirname(exe))
+    if not os.path.exists(out + ".json"):
+        raise RuntimeError("Listening failed: " + (r.stderr or r.stdout or "")[-300:])
+    with open(out + ".json", encoding="utf-8", errors="replace") as f:
+        d = json.load(f)
+    os.remove(out + ".json")
+    words = []
+    for seg in d.get("transcription", []):
+        for w in seg.get("words") or []:
+            o = w.get("offsets") or {}
+            if "from" in o:
+                words.append((w.get("text", "").strip(), offset + o["from"] / 1000.0, offset + o["to"] / 1000.0))
+    return words
+
+
+def audio_secs(ffmpeg, path):
+    r = subprocess.run([ffmpeg, "-i", path], capture_output=True, text=True, creationflags=0x08000000 if os.name == "nt" else 0)
+    m = re.search(r"Duration: (\d+):(\d+):([\d.]+)", r.stderr)
+    return int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3)) if m else 0
+
+
+def make_ready(job):
+    """0.11.0 (Su): a book + a real person's recording -> a normal saved book. The audio is listened to (words with
+    times), the words are lined up with the book's text, and each sentence gets its time. Same format as recorded books."""
+    ffmpeg = ensure_ffmpeg()
+    work = job["work"]
+    with open(job["src"], "rb") as f:
+        book = books.read_book(job["name"], f.read())
+    book.pop("parts", None)
+    narrator = job["voice"]
+    top = os.path.join(OUT, slug(book["title"]))
+    folder = os.path.join(top, "v", narrator)
+    os.makedirs(folder, exist_ok=True)
+    job["title"], job["folder"] = book["title"], folder
+    files = job["audio"]
+    # 1. listen: each file in 10-minute pieces
+    heard, offset, lens = [], 0.0, []
+    total = sum(audio_secs(ffmpeg, a) for a in files) or 1
+    for fi, a in enumerate(files):
+        secs = audio_secs(ffmpeg, a)
+        lens.append(secs)
+        for p0 in range(0, int(secs) + 1, 600):
+            if job.get("cancel"):
+                raise InterruptedError()
+            wav = os.path.join(work, "piece.wav")
+            subprocess.run([ffmpeg, "-y", "-loglevel", "error", "-ss", str(p0), "-t", "600", "-i", a, "-ac", "1", "-ar", "16000", wav],
+                           check=True, creationflags=0x08000000 if os.name == "nt" else 0)
+            heard += asr_words(wav, offset + p0)
+            done = offset + min(p0 + 600, secs)
+            job["pct"] = round(done * 90.0 / total, 1)
+            job["chapter"] = "Listening: file %d of %d" % (fi + 1, len(files))
+        offset += secs
+    # 2. the book's sentences and words
+    norm = lambda s: re.sub(r"[^a-z0-9]", "", s.lower())
+    chapters, bwords, imgs = [], [], {}
+    images = book.get("images") or {}
+    for ch in book["chapters"]:
+        paras = []
+        for p in ch.get("layout") or ch["paras"]:
+            if p.startswith(books.IMG):
+                src = p[len(books.IMG):]
+                if src in images:
+                    if src not in imgs:
+                        ext = (src.rsplit(".", 1)[-1].lower() if "." in src else "jpg").replace("jpeg", "jpg")
+                        imgs[src] = "img/i%03d.%s" % (len(imgs) + 1, ext if ext in IMG_TYPES else "jpg")
+                        os.makedirs(os.path.join(folder, "img"), exist_ok=True)
+                        with open(os.path.join(folder, imgs[src]), "wb") as f:
+                            f.write(images[src])
+                    paras.append({"img": imgs[src]})
+                continue
+            sents = []
+            for s in books.sentences(p):
+                idx = []
+                for tok in s.split():
+                    idx.append(len(bwords))
+                    bwords.append(norm(tok))
+                sents.append((s, idx))
+            paras.append(sents)
+        chapters.append({"title": ch["title"], "paras": paras})
+    # 3. line them up
+    job["chapter"] = "Matching words to the book"
+    hw = [norm(w[0]) for w in heard]
+    t = [None] * len(bwords)
+    i = j = 0
+    K = 40
+    while i < len(bwords) and j < len(hw):  # walk both in order; on a mismatch, find the nearest place they agree again
+        if bwords[i] and bwords[i] == hw[j]:
+            t[i] = (heard[j][1], heard[j][2])
+            i += 1
+            j += 1
+            continue
+        best = None
+        for d in range(1, K):
+            for di, dj in ((0, d), (d, 0), (d, d)):
+                ii, jj = i + di, j + dj
+                if ii < len(bwords) and jj < len(hw) and bwords[ii] and bwords[ii] == hw[jj] and \
+                        (ii + 1 >= len(bwords) or jj + 1 >= len(hw) or bwords[ii + 1] == hw[jj + 1]):
+                    best = (ii, jj)
+                    break
+            if best:
+                break
+        if best:
+            i, j = best
+        else:
+            i += 1
+            j += 1
+    known = [i for i, x in enumerate(t) if x]
+    if len(known) < len(bwords) * 0.3:
+        raise RuntimeError("The recording doesn't seem to match this book (only %d%% of the words were found)." % (len(known) * 100 // max(1, len(bwords))))
+    for i in range(len(t)):  # words not heard clearly: between their neighbours
+        if t[i] is None:
+            prev = next((t[j] for j in range(i - 1, -1, -1) if t[j]), None)
+            nxt = next((t[j] for j in range(i + 1, len(t)) if t[j]), None)
+            if prev and nxt:
+                t[i] = (prev[1], prev[1])
+    # 4. chapters: cut the audio, write the same files as a recording
+    lst = os.path.join(work, "all.txt")
+    with open(lst, "w", encoding="utf-8") as f:
+        for a in files:
+            f.write("file '%s'\n" % a.replace("'", "'\\''"))
+    meta = {"format": 1, "title": book["title"], "author": book["author"], "voice": narrator, "engine": "ready",
+            "recorder": VERSION, "cover": "cover.jpg" if book.get("cover") else None, "chapters": []}
+    if book.get("cover"):
+        for name in ("cover.jpg", "cover-book.jpg"):
+            with open(os.path.join(top, name), "wb") as f:
+                f.write(book["cover"])
+    spans = []
+    for ch in chapters:
+        ts = [t[i] for p in ch["paras"] if isinstance(p, list) for s, idx in p for i in idx if t[i]]
+        spans.append((ts[0][0], ts[-1][1]) if ts else None)
+    n = 0
+    for ci, ch in enumerate(chapters):
+        if not spans[ci] or job.get("cancel"):
+            continue  # not read aloud (e.g. a contents page)
+        n += 1
+        nxt = next((spans[j][0] for j in range(ci + 1, len(chapters)) if spans[j]), None)
+        t0 = max(0.0, spans[ci][0] - 0.3)
+        t1 = (nxt - 0.05) if nxt else offset
+        name = "ch%03d" % n
+        job["chapter"] = "Making chapter %d" % n
+        job["pct"] = round(90 + ci * 10.0 / len(chapters), 1)
+        subprocess.run([ffmpeg, "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", lst, "-ss", "%.2f" % t0, "-to", "%.2f" % t1,
+                        "-ac", "1", "-c:a", "aac", "-b:a", "%dk" % AUDIO_KBPS, "-movflags", "+faststart", os.path.join(folder, name + ".m4a")],
+                       check=True, creationflags=0x08000000 if os.name == "nt" else 0)
+        paras_out, last = [], 0.0
+        for p in ch["paras"]:
+            if isinstance(p, dict):
+                paras_out.append([{"img": p["img"], "t": "", "s": round(last, 2), "e": round(last, 2), "w": []}])
+                continue
+            sents = []
+            for s, idx in p:
+                ws = [t[i] for i in idx if t[i]]
+                if not ws:
+                    ws = [(last + t0, last + t0)]
+                a, z = max(ws[0][0] - t0, last), max(ws[-1][1] - t0, last)
+                w = [[round(max(x[0] - t0, 0), 2), round(max(x[1] - t0, 0), 2)] for x in (t[i] or (a + t0, a + t0) for i in idx)]
+                sents.append({"t": s, "s": round(a, 2), "e": round(z, 2), "w": w})
+                last = z
+            paras_out.append(sents)
+        info = {"title": ch["title"], "voice": narrator, "engine": "ready", "duration": round(t1 - t0, 2), "paras": paras_out}
+        with open(os.path.join(folder, name + ".json"), "w", encoding="utf-8") as f:
+            json.dump(info, f, ensure_ascii=False, separators=(",", ":"))
+        meta["chapters"].append({"title": ch["title"], "audio": name + ".m4a", "text": name + ".json", "duration": info["duration"]})
+    meta["duration"] = round(sum(c["duration"] for c in meta["chapters"]), 2)
+    with open(os.path.join(folder, "book.json"), "w", encoding="utf-8") as f:
+        json.dump(meta, f, ensure_ascii=False, indent=1)
+    shutil.copy2(job["src"], os.path.join(top, "source." + job["name"].rsplit(".", 1)[-1].lower()))
+    log("ready recording done:", book["title"], narrator, n, "chapters,", "%d%% of words matched" % (len(known) * 100 // max(1, len(bwords))))
+
+
+def ready_worker(job):
+    try:
+        job["status"] = "recording"
+        make_ready(job)
+        job["status"], job["pct"], job["chapter"] = "done", 100, None
+        shutil.rmtree(job["work"], ignore_errors=True)
+        if CLOUD.signed_in() and job.get("publish", True):
+            upload_then(job)
+    except InterruptedError:
+        job["status"] = "stopped"
+    except Exception as e:
+        log("ready recording failed:", traceback.format_exc())
+        job["status"], job["error"] = "failed", str(e)[:300]
+
+
 def relayout(info, layout):
     """0.9.7: regroup a recorded chapter's words into the book's real paragraphs (contents page, short lines),
     using each word's own timing. No new recording. Returns the new paragraphs, or None if the words don't match."""
@@ -1048,7 +1246,7 @@ def fix_book(eid):
                 relayout_file(cj, layout[ci])
             with open(cj, encoding="utf-8") as f:
                 info = json.load(f)
-            bad = [x for p in info["paras"] for x in p if "img" not in x and babbled(x)]
+            bad = [] if m.get("engine") == "ready" else [x for p in info["paras"] for x in p if "img" not in x and babbled(x)]
             if not bad:
                 continue
             while STATE["setup"] != "ready":
@@ -1923,6 +2121,17 @@ class Handler(BaseHTTPRequestHandler):
         BOOKS_CACHE[0] = 0
         n = int(self.headers.get("Content-Length") or 0)
         data = self.rfile.read(n)
+        if self.path.startswith("/readyfile?"):  # 0.11.0: one file of a ready recording (the book, or one audio file)
+            q = urllib.parse.parse_qs(self.path.split("?", 1)[1])
+            jid = re.sub(r"[^0-9]", "", q.get("job", [""])[0])
+            name = re.sub(r"[^A-Za-z0-9 ._()-]", "_", os.path.basename(q.get("name", ["file"])[0]))[-80:]
+            if not jid:
+                return self.send(400, {"error": "no job"})
+            d = os.path.join(READY_DIR, jid)
+            os.makedirs(d, exist_ok=True)
+            with open(os.path.join(d, ("book-" if q.get("kind", [""])[0] == "book" else "a-") + name), "wb") as fh:
+                fh.write(data)
+            return self.send(200, {"ok": True})
         if self.path.startswith("/seriescover?"):
             q = urllib.parse.parse_qs(self.path.split("?", 1)[1])
             sid = os.path.basename(q.get("sid", [""])[0])
@@ -1980,6 +2189,21 @@ class Handler(BaseHTTPRequestHandler):
                     STATE["jobs"].append(job)
             return self.send(200, {"ok": True, "books": len(book.get("parts") or [1])})
         body = json.loads(data or b"{}")
+        if self.path == "/readystart":
+            jid = re.sub(r"[^0-9]", "", str(body.get("job", "")))
+            d = os.path.join(READY_DIR, jid)
+            fs = sorted(os.listdir(d)) if jid and os.path.isdir(d) else []
+            bk = [f for f in fs if f.startswith("book-")]
+            au = [os.path.join(d, f) for f in fs if f.startswith("a-")]
+            narrator = re.sub(r"[^A-Za-z0-9 _-]", "", body.get("narrator") or "").strip()[:40] or "Narrator"
+            if not bk or not au:
+                return self.send(400, {"error": "Add the book file and at least one audio file."})
+            job = {"id": jid, "name": bk[0][5:], "title": bk[0][5:].rsplit(".", 1)[0], "src": os.path.join(d, bk[0]), "audio": au, "work": d,
+                   "voice": narrator, "status": "waiting", "pct": 0, "chapters": None, "publish": True, "ready": True}
+            with LOCK:
+                STATE["jobs"].append(job)
+            threading.Thread(target=ready_worker, args=(job,), daemon=True).start()
+            return self.send(200, {"ok": True})
         if self.path == "/voice":
             with LOCK:
                 STATE["voice"] = body["voice"]
