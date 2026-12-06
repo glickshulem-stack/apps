@@ -55,7 +55,4 @@ A Windows program for Su's PC. Su drops in a book (EPUB, PDF or Word) and it rec
 - 0.7.2: EPUB pictures kept (books.IMG paragraphs) -> <voice folder>/img/iNNN.ext, chapter json paragraph [{"img","t":"","s","e","w":[]}], uploaded as <id>/v/<Voice>/img/<f> (website thread adds Worker key + display). Chapters already recorded in any other folder (same voice, same title + first words) are reused instead of recorded again (reuse_index), e.g. after splitting an omnibus.
 - 0.7.3: safer folder detection (_MEIPASS inside exe folder) and the one-file copy never hands over to itself or twice (QR_HANDED), after Su reported 0.7.2 not opening.
 - 0.7.4: one-file copy runs where it is (no hand-over to the folder copy) until the start problem on Su PC is understood; start/crash lines in log.txt.
-<<<<<<< HEAD
 - 0.7.5: root cause of "no window" (since 0.7.0): the window never loaded, and another copy checking /state kept it alive 45 s. Now only the page (/state?ui=1) counts, a second start POSTs /focus (show/restore), and if the page never loads in 30 s an Edge app window opens. Update restarts go through explorer.exe.
-=======
->>>>>>> origin/main
