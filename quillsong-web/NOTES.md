@@ -50,3 +50,7 @@ An invite-only website where approved readers read Su's books with the audio the
 - Rotation: re-cut pages when pageSize() changes (resize + orientationchange + visualViewport, checked at 250 and 800 ms).
 - 0.9.1: we drive StPageFlip ourselves (useMouseEvents false): swipe direction decides next/back from anywhere; slow drag curls (move x2.2), release past 40px finishes. touch-action none + overscroll none (no page scrolling). Page numbers count through the whole book (other chapters estimated from their audio length until opened).
 - 0.9.2: faster page turns (420 ms) and chapter loading (whole paragraphs measured at once).
+
+## 0.10.0
+- Swipe anywhere turns the page; tap anywhere shows/hides bars (side taps removed).
+- Pinch = text size 12-40 (setPref, preview by scaling #book). Aa and speed sheets have slider + −/+ (speed 0.5-3 in 0.05 steps).
