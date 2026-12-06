@@ -26,7 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import books
 import cloud
 
-VERSION = "0.9.7"
+VERSION = "0.9.8"
 
 HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
@@ -533,7 +533,7 @@ def say_robust(text, voice, eng=None):
     tries = [text, text.rstrip(".!?\"'\u201d ") + ".", "And " + text[0].lower() + text[1:] if text else text,
              '"' + text + '"', text.replace(",", "")]
     last, longest = None, None
-    limit = max(8.0, len(text) / 12.0 * 3 + 3)  # far longer than the words need = the voice is babbling (0.9.7)
+    limit = len(text) / 15.0 * 2 + 1.5  # 0.9.8: tighter (short "Well..." babble was missed)  # far longer than the words need = the voice is babbling (0.9.7)
     for t in tries:
         try:
             r, pcm = (eng or ENGINE).say(t, voice)
@@ -1009,7 +1009,11 @@ def relayout_file(cj, layout):
 
 
 def babbled(x):
-    return x.get("t") and (x["e"] - x["s"]) > max(8.0, len(x["t"]) / 12.0 * 3 + 3)
+    """Far longer than its words need, or sound where there are no words at all (0.9.8)."""
+    if not x.get("t"):
+        return False
+    said = books.speakable(x["t"])
+    return (x["e"] - x["s"]) > (len(said) / 15.0 * 2 + 1.5 if said else 0.5)
 
 
 def fix_book(eid):
@@ -1055,12 +1059,13 @@ def fix_book(eid):
                         x["w"] = [[round(a + shift, 2), round(b + shift, 2)] for a, b in x["w"]]
                     if "img" in x or not babbled(x):
                         continue
-                    r, clip = say_robust(books.speakable(x["t"]), voice)
+                    said = books.speakable(x["t"])
+                    r, clip = say_robust(said, voice) if said else (rate, b"\0\0" * int(rate * 0.3))
                     if not clip:
                         continue
                     if r != rate:  # keep it simple: only the usual rate
                         continue
-                    clip = trim(clip, r)
+                    clip = trim(clip, r) if said else clip
                     a, z = int(x["s"] * rate) * 2, int(x["e"] * rate) * 2
                     pcm[a:z] = clip
                     new_e = x["s"] + len(clip) / 2 / rate
