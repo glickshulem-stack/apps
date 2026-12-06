@@ -216,7 +216,7 @@ async function clearLog(){ await post('/clearlog',{}); $('logText').value = ''; 
 let tab = 'books', lists = {readers:null, requests:null}, listErr = {};
 document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => showTab(b.dataset.t));
 function showTab(t){
-  tab = t;
+  tab = t; try{ history.replaceState(null,'','#'+t); }catch(e){}
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.t===t));
   ['books','recording','voices','readers','requests'].forEach(x => $('p-'+x).style.display = x===t ? '' : 'none');
   if (t==='readers'||t==='requests') loadList(t);
@@ -429,6 +429,7 @@ function render(s){
 async function refresh(){
   try{ state = await (await fetch('/state?ui=1')).json(); render(state); }catch(e){}
 }
+{ const h=(location.hash||'').slice(1); if (['recording','voices','readers','requests'].includes(h)) showTab(h); }
 setInterval(refresh, 1000); refresh(); setTimeout(loadBooks, 500);
 </script>
 </body>

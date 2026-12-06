@@ -66,3 +66,4 @@ A Windows program for Su's PC. Su drops in a book (EPUB, PDF or Word) and it rec
 - 0.8.3: add_pictures(): chapters recorded before pictures were kept get picture paragraphs inserted (text timings unchanged) when the book is added again and started; no re-recording.
 - 0.8.4: series show as ONE stacked tile in Books ("3 books"), tap opens Part 1/2/3; pages with only a picture are kept (joined to the next chapter), each part uses its first picture as cover; website storage line (GET /api/usage, cached 5 min).
 - 0.8.5: Harry Potter vanished because 0.7.9 updated while 0.7.8 was still reading the queue and saved the list without it. Now save_queue waits until the list is read; recover_dropped() shows any kept book file missing from the list as Stopped (Start carries on in the voice folder it already has).
+- 0.8.6: Reload keeps the current tab (#tab in the address).
