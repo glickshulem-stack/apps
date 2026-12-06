@@ -142,6 +142,11 @@ input,textarea{font:inherit}
 .pp svg{width:28px;height:28px}
 .sheet{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);border-radius:20px 20px 0 0;padding:18px 18px calc(20px + var(--safe-b));z-index:20;transform:translateY(105%);transition:transform .25s;max-height:80vh;overflow-y:auto}
 .sheet.on{transform:none}
+.stepper{display:flex;align-items:center;gap:10px;margin-top:14px}
+.stepper button{width:42px;height:42px;border-radius:12px;background:var(--inp);border:1px solid var(--line);color:var(--gold2);font-size:22px;font-weight:600;flex:none}
+.stepper input{flex:1;accent-color:var(--gold)}
+.stepper b{min-width:52px;text-align:right;color:var(--gold3);font-size:15px}
+.sheet .hint{margin:10px 4px 0;color:var(--muted);font-size:12px}
 .sheet h4{margin:4px 4px 10px;font-weight:600;font-size:12px;letter-spacing:1.5px;color:var(--muted);text-transform:uppercase}
 .dim{position:fixed;inset:0;background:#0008;z-index:19;display:none}
 .dim.on{display:block}
@@ -358,17 +363,20 @@ input,textarea{font:inherit}
 <div class="sheet" id="sheetAa">
   <h4>Text size</h4>
   <div class="seg" id="segSize"><button data-v="16" style="font-size:12px">A</button><button data-v="19" style="font-size:15px">A</button><button data-v="22" style="font-size:18px">A</button><button data-v="26" style="font-size:22px">A</button></div>
+  <div class="stepper"><button data-k="size" data-step="-1" aria-label="Smaller">−</button><input type="range" id="rngSize" min="12" max="40" step="1"><button data-k="size" data-step="1" aria-label="Bigger">+</button><b id="valSize"></b></div>
+  <p class="hint">Tip: pinch the page with two fingers to make the words bigger or smaller.</p>
 </div>
 <div class="sheet" id="sheetSpd">
   <h4>Reading speed</h4>
   <div class="seg" id="segSpeed"><button data-v="0.8">0.8×</button><button data-v="1">1×</button><button data-v="1.2">1.2×</button><button data-v="1.5">1.5×</button><button data-v="2">2×</button></div>
+  <div class="stepper"><button data-k="speed" data-step="-0.05" aria-label="Slower">−</button><input type="range" id="rngSpeed" min="0.5" max="3" step="0.05"><button data-k="speed" data-step="0.05" aria-label="Faster">+</button><b id="valSpeed"></b></div>
 </div>
 <div class="sheet" id="sheetVoice"><h4>Voice</h4><div id="voicePick"></div></div>
 <div class="toast" id="toast"></div>
 
 <script src="/page-flip.browser.js"></script>
 <script type="module">
-const VERSION = '0.9.2';
+const VERSION = '0.10.0';
 const FB_CONFIG = { apiKey:'AIzaSyC9HRHjPw7WebTY-6OaRipAcC5rtNMH8dA', authDomain:'app-vault-962b9.firebaseapp.com', projectId:'app-vault-962b9' };
 const FB_SDK = 'https://www.gstatic.com/firebasejs/10.14.1/';
 const DEV = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && new URLSearchParams(location.search).has('dev');
@@ -408,7 +416,10 @@ function applyPrefs() {
   $('audio').playbackRate = bookPref('speed');
   for (const [seg, val] of [['segLook', prefs.look], ['segLib', prefs.lib], ['segSize', String(bookPref('size'))], ['segSpeed', String(bookPref('speed'))]])
     $(seg).querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === val));
-  $('rSpd').textContent = bookPref('speed') + '×';
+  const sp = +bookPref('speed'), sz = +bookPref('size');
+  $('rSpd').textContent = (Math.round(sp * 100) / 100) + '×';
+  $('rngSize').value = sz; $('valSize').textContent = sz + ' pt';
+  $('rngSpeed').value = sp; $('valSpeed').textContent = sp.toFixed(2).replace(/0$/, '') + '×';
   const m = document.querySelector('meta[name=theme-color]');
   m.content = prefs.look === 'night' ? '#07090f' : '#0f1626';
 }
@@ -416,6 +427,7 @@ function segHandler(seg, key, num) {
   $(seg).addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
     const val = num ? +b.dataset.v : b.dataset.v;
+    if (key === 'size' || key === 'speed') { setPref(key, val); if (key === 'speed') setTimeout(() => sheet(null), 250); return; }
     if ((key === 'size' || key === 'speed') && openBookId) { const all = store.get('bookPrefs', {}); all[openBookId] = { ...(all[openBookId] || {}), [key]: val }; store.set('bookPrefs', all); }
     else { prefs[key] = val; store.set('prefs', prefs); }
     applyPrefs();
@@ -424,6 +436,18 @@ function segHandler(seg, key, num) {
     if ((key === 'size' || key === 'look') && cur.book) requestAnimationFrame(keepPlace);
   });
 }
+// any size 12-40 and any speed 0.5x-3x (slider, - and +, or pinch), kept per book
+let relayT = 0;
+function setPref(key, val) {
+  val = key === 'size' ? Math.max(12, Math.min(40, Math.round(val))) : Math.max(0.5, Math.min(3, Math.round(val * 20) / 20));
+  if (openBookId) { const all = store.get('bookPrefs', {}); all[openBookId] = { ...(all[openBookId] || {}), [key]: val }; store.set('bookPrefs', all); }
+  else { prefs[key] = val; store.set('prefs', prefs); }
+  applyPrefs();
+  if (key === 'size' && cur.book) { clearTimeout(relayT); relayT = setTimeout(keepPlace, 250); }
+}
+$('rngSize').addEventListener('input', e => setPref('size', +e.target.value));
+$('rngSpeed').addEventListener('input', e => setPref('speed', +e.target.value));
+document.querySelectorAll('.stepper [data-step]').forEach(b => b.onclick = () => setPref(b.dataset.k, +bookPref(b.dataset.k) + +b.dataset.step));
 segHandler('segLook', 'look'); segHandler('segLib', 'lib'); segHandler('segSize', 'size', true); segHandler('segSpeed', 'speed', true);
 applyPrefs();
 
@@ -1050,7 +1074,17 @@ async function turn(dir) {
   // from anywhere on the page. A slow drag curls the page under the finger; a quick flick turns it.
   let x0 = null, y0 = 0, t0 = 0, drag = null, lastTap = { t: 0 };
   const blockRect = () => { const b = $('book').querySelector('.stf__block'); return b ? b.getBoundingClientRect() : null; };
-  pg.addEventListener('pointerdown', e => { x0 = e.clientX; y0 = e.clientY; t0 = Date.now(); drag = null; try { pg.setPointerCapture(e.pointerId); } catch {} });
+  // pinch with two fingers = bigger / smaller words (previewed by scaling the book, applied when the fingers lift)
+  const pts = new Map(); let pinch = null;
+  const dist = () => { const [a, b] = [...pts.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+  pg.addEventListener('pointerdown', e => { pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pts.size === 2) { if (drag && drag.started) pager.pf.userStop({ x: drag.sx, y: 10 }); x0 = null; drag = null; pinch = { d0: dist(), s0: +bookPref('size') }; } }, true);
+  pg.addEventListener('pointermove', e => { if (!pts.has(e.pointerId)) return; pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pinch && pts.size === 2) { const k = Math.max(0.5, Math.min(2.2, dist() / pinch.d0)); pinch.k = k; $('book').style.transform = `scale(${k})`; e.stopImmediatePropagation(); } }, true);
+  const lift = e => { pts.delete(e.pointerId);
+    if (pinch && pts.size < 2) { const p = pinch; pinch = null; $('book').style.transform = ''; x0 = null; if (p.k) setPref('size', p.s0 * p.k); e.stopImmediatePropagation(); } };
+  pg.addEventListener('pointerup', lift, true); pg.addEventListener('pointercancel', lift, true);
+  pg.addEventListener('pointerdown', e => { if (pts.size > 1) return; x0 = e.clientX; y0 = e.clientY; t0 = Date.now(); drag = null; try { pg.setPointerCapture(e.pointerId); } catch {} });
   pg.addEventListener('pointermove', e => {
     if (x0 === null) return;
     const dx = e.clientX - x0, dy = e.clientY - y0;
@@ -1085,10 +1119,7 @@ async function turn(dir) {
     }
     if (d && Math.abs(dx) > 30) { pager.browsing = true; pager.userFlip = true; d.dir > 0 ? pager.pf.flipNext('bottom') : pager.pf.flipPrev('bottom'); return; }
     if (Math.abs(dx) < 10 && Math.abs(dy) < 10 && Date.now() - t0 < 500) {
-      // tap the sides = turn the page; tap the middle = show/hide the bars; double-tap a sentence = read from there
-      const r = pg.getBoundingClientRect(), fx = (e.clientX - r.left) / r.width;
-      if (fx < 0.18) return turn(-1);
-      if (fx > 0.82) return turn(1);
+      // tap anywhere = show/hide the bars; double-tap a sentence = read from there
       const s = e.target.closest('.s'), now = Date.now();
       if (s && now - lastTap.t < 350 && lastTap.i === s.dataset.i) {
         clearTimeout(lastTap.timer); lastTap.t = 0;
