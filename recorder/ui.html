@@ -110,6 +110,7 @@
 <div id="jobs"></div>
 </section>
 <section id="p-books">
+<div id="usage" class="muted" style="font-size:13px;margin-top:4px"></div>
 <div id="books" class="shelf"></div>
 </section>
 
@@ -281,7 +282,12 @@ function coverColor(t){ let h=0; for(const c of (t||'')) h=(h*31+c.charCodeAt(0)
 let delAsk = null;
 async function loadBooks(){
   const B = await (await fetch('/books')).json(); const on = state && state.signedIn;
-  const html = B.length ? B.map(b => {
+  const seen = {}, list = [];
+  B.forEach(b => { if (!b.series) { list.push(b); return; } const k=b.series.id;
+    if (!seen[k]) { seen[k] = {stack:true, id:'s:'+k, sid:k, title:b.series.title, parts:[], cover:b.cover, coverId:b.id}; list.push(seen[k]); }
+    seen[k].parts.push(b); });
+  list.forEach(x => x.parts && x.parts.sort((a,c)=>a.series.number-c.series.number));
+  const tileOf = b => {
     const id=esc(b.id), A=(act,label)=>'<a onclick="bookAct(\''+id+'\',\''+act+'\')">'+label+'</a>';
     let st = 'Only on this PC', acts = '<a onclick="listen(\''+id+'\')">▶ Listen</a>';
     if (b.up==='uploading') st = 'Uploading… '+(b.pct||0)+'%';
@@ -290,16 +296,30 @@ async function loadBooks(){
     else if (b.online) { st = '<span class="done">✓ On website</span>'; if(on) acts += A('remove','Take off website'); }
     else if (on) acts += A('upload','⬆ Upload');
     acts += A('open','Folder') + (delAsk===b.id ? '<a style="color:#e57" onclick="bookAct(\''+id+'\',\'delete\')">Tap again to delete</a>' : '<a onclick="delAsk=\''+id+'\';loadBooks();setTimeout(()=>{delAsk=null;loadBooks()},4000)">🗑 Delete</a>');
-    const t = b.series ? b.series.title : b.title, sub = b.series ? 'Book '+b.series.number+' of '+b.series.of : '';
+    const t = b.series ? b.series.title : b.title, sub = b.series ? 'Part '+b.series.number+' of '+b.series.of : '';
     const cover = b.cover ? 'background-image:url(\'/bookfile?id='+encodeURIComponent(b.id)+'&f=cover.jpg\')' : 'background-color:'+coverColor(t);
     const bar = b.up==='uploading' ? '<div class="pb"><i style="width:'+(b.pct||0)+'%"></i></div>' : '';
     const tile = '<div class="bk"><div class="cv" style="'+cover+'" onclick="listen(\''+id+'\')">'+(b.cover?'':'<div class="t">'+esc(t)+'</div><div class="s">'+esc(sub)+'</div>')+bar+'</div><div class="m">'+st+' · '+esc(nice(b.voice||''))+' · '+b.hours+' h</div><div class="ba">'+acts+'</div></div>';
     const panel = '<div class="lsp" id="'+lsId(b.id)+'" style="display:'+(openLs[b.id]?'':'none')+'"><b>'+esc(b.title)+'</b><div class="pl"></div>'+b.chapters.map((c,i)=>'<a style="display:block;font-size:13px;cursor:pointer" onclick="listen(\''+id+'\','+i+')">▶ '+esc(c||('Chapter '+(i+1)))+'</a>').join('')+'</div>';
     return tile+panel;
+  };
+  const html = list.length ? list.map(x => {
+    if (!x.stack) return tileOf(x);
+    const sid=esc(x.sid), cover = x.cover ? 'background-image:url(\'/bookfile?id='+encodeURIComponent(x.coverId)+'&f=cover.jpg\')' : 'background-color:'+coverColor(x.title);
+    const on = x.parts.filter(p=>p.online).length;
+    const tile = '<div class="bk"><div class="cv" style="'+cover+';box-shadow:4px 6px 14px #0008,8px 8px 0 -2px #2a3753,14px 14px 0 -4px #1f2b43" onclick="openSeries[\''+sid+'\']=!openSeries[\''+sid+'\'];loadBooks()">'+(x.cover?'':'<div class="t">'+esc(x.title)+'</div>')+'<div class="s" style="position:absolute;bottom:10px">'+x.parts.length+' books</div></div><div class="m">'+(on?'<span class="done">✓ '+on+' of '+x.parts.length+' on website</span>':'Only on this PC')+'</div><div class="ba"><a onclick="openSeries[\''+sid+'\']=!openSeries[\''+sid+'\'];loadBooks()">'+(openSeries[x.sid]?'▴ Close':'▾ Open series')+'</a></div></div>';
+    return tile + (openSeries[x.sid] ? '<div class="lsp"><b>'+esc(x.title)+'</b><div class="shelf" style="margin-top:10px">'+x.parts.map(tileOf).join('')+'</div></div>' : '');
   }).join('') : '<div class="muted">No recorded books yet. Add a book on the Recording tab.</div>';
   const bx=$('books'); if (bx.dataset.h===html) return; bx.dataset.h=html; bx.innerHTML=html;
   if (lAudio && lAudio.dataset.box && $(lAudio.dataset.box)) $(lAudio.dataset.box).querySelector('.pl').appendChild(lAudio);
 }
+async function loadUsage(){ try{ const u = await (await fetch('/usage')).json();
+  if (u.error || u.bytes==null) { $('usage').textContent=''; return; }
+  const gb = u.bytes/1e9, pct = Math.min(100, gb*10);
+  $('usage').innerHTML = 'Website storage: <b'+(gb>8?' class="err"':'')+'>'+gb.toFixed(2)+' GB of 10 GB free</b><div class="bar" style="max-width:320px;margin-top:4px"><i style="width:'+pct+'%"></i></div>'+(gb>8?'<span class="err">Almost full: above 10 GB Cloudflare starts charging.</span>':'');
+}catch(e){} }
+setTimeout(loadUsage, 1500); setInterval(()=>{ if(tab==='books') loadUsage(); }, 300000);
+let openSeries = {};
 async function bookAct(id, action){ delAsk=null; await post('/book',{id, action}); if(action==='delete') say('Book deleted from this PC.'); setTimeout(loadBooks, 300); }
 async function loadVoices(){
   const V = await (await fetch('/voicelist')).json(); const on = state && state.signedIn;
