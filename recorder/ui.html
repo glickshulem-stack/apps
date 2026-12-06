@@ -318,7 +318,7 @@ async function loadBooks(){
     const sid=esc(x.sid), first = x.parts.find(p=>p.cover) || x.parts[0], sc = x.parts.find(p=>p.scover);
     const on = x.parts.filter(p=>p.online).length, click = 'openSeries[\''+sid+'\']=!openSeries[\''+sid+'\'];loadBooks()';
     const tile = '<div class="bk">'+(sc ? '<div class="im st" onclick="'+click+'"><img src="/seriescover?sid='+encodeURIComponent(x.sid)+'&v='+sc.scover+'"></div>' : face({cover:first.cover, coverId:first.id, cv:first.cv}, x.title, x.parts.length+' books', click, true))+'<div class="cap">'+esc(x.title)+'<br>'+x.parts.length+' books'+(on?' · ✓ '+on+' online':'')+'</div></div>';
-    return [tile, openSeries[x.sid] ? '<div class="lsp" style="display:block"><b>'+esc(x.title)+'</b> <a style="cursor:pointer;color:var(--goldhi);font-size:13px;margin-left:10px" onclick="pickSeriesCover(\''+sid+'\')">🖼 Change series cover</a> <a style="cursor:pointer;color:var(--muted);font-size:13px;margin-left:10px" onclick="'+click+'">▴ Close</a><div class="pics" id="spk-'+lsId(x.sid)+'" data-parts="'+esc(x.parts.map(p=>p.id).join('|'))+'"></div><div class="shelf">'+rows(x.parts.map(tileOf))+'</div></div>' : ''];
+    return [tile, openSeries[x.sid] ? '<div class="lsp" style="display:block"><b>'+esc(x.title)+'</b> <a style="cursor:pointer;color:var(--goldhi);font-size:13px;margin-left:10px" onclick="pickSeriesCover(\''+sid+'\')">🖼 Change series cover</a>'+(state && state.signedIn && x.parts.some(p=>!p.online && p.up!=='uploading') ? ' <a style="cursor:pointer;color:var(--goldhi);font-size:13px;margin-left:10px" onclick="uploadSeries(\''+esc(x.parts.filter(p=>!p.online && p.up!=='uploading').map(p=>p.id).join('|'))+'\')">⬆ Upload series</a>' : '')+' <a style="cursor:pointer;color:var(--muted);font-size:13px;margin-left:10px" onclick="'+click+'">▴ Close</a><div class="pics" id="spk-'+lsId(x.sid)+'" data-parts="'+esc(x.parts.map(p=>p.id).join('|'))+'"></div><div class="shelf">'+rows(x.parts.map(tileOf))+'</div></div>' : ''];
   })) : '<div class="muted">No recorded books yet. Add a book on the Recording tab.</div>';
   const bx=$('books'); if (bx.dataset.h===html) return; bx.dataset.h=html; bx.innerHTML=html;
   if (lAudio && lAudio.dataset.box && $(lAudio.dataset.box)) $(lAudio.dataset.box).querySelector('.pl').appendChild(lAudio);
@@ -330,6 +330,7 @@ async function loadUsage(){ try{ const u = await (await fetch('/usage')).json();
 }catch(e){} }
 setTimeout(loadUsage, 1500); setInterval(()=>{ if(tab==='books') loadUsage(); }, 300000);
 let openSeries = {};
+async function uploadSeries(ids){ for (const id of ids.split('|')) await post('/book',{id, action:'upload'}); say('Uploading the finished books of this series.'); setTimeout(loadBooks, 400); }
 async function pickSeriesCover(sid){
   const box = $('spk-'+lsId(sid)); let h = '<div class="muted" style="font-size:13px">Tap a picture for the series cover, or use your own photo:</div>';
   for (const id of box.dataset.parts.split('|')) { const P = await (await fetch('/bookpics?id='+encodeURIComponent(id))).json();
