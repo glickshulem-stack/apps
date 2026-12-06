@@ -74,3 +74,4 @@ A Windows program for Su's PC. Su drops in a book (EPUB, PDF or Word) and it rec
 - 0.9.1: covers all one size again (150x225, Su: not shaped by the photo); full titles under books; shelf hides the whole-book folder a series was cut from and unfinished folders of books still in the recording line.
 - 0.9.2 (Su): Books tab = finished books only; website = finished books only (live chapter uploads off, unpublish_unfinished at start); Change cover lists real front covers first (@book cover-book.jpg saved at record, @now, series covers); own cover (.own_cover marker) never overwritten by recording.
 - 0.9.3: one long even shelf per row (rows built in JS by width, plank behind covers); open series has "Change series cover" (OUT/<sid>/series-cover.jpg, GET/POST /seriescover; local only, website not yet).
+- 0.9.4: every cover pinned to the bottom of a fixed 225px box so all books stand exactly on the plank.
