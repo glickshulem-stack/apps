@@ -115,6 +115,7 @@
 </section>
 <section id="p-books">
 <div id="usage" class="muted" style="font-size:13px;margin-top:4px"></div>
+<div style="font-size:13px;margin-top:6px"><a style="cursor:pointer;color:var(--goldhi)" onclick="if(confirm('Fix all finished books? Only the bad spots are said again, and paragraphs are fixed. Nothing else is recorded again.')){post('/book',{id:'',action:'fixall'});say('Fixing all books. Each book shows its progress.')}">🩺 Fix reading in all books</a></div>
 <div id="books" class="shelf"></div>
 </section>
 
@@ -297,12 +298,14 @@ async function loadBooks(){
     const id=esc(b.id), A=(act,label)=>'<a onclick="bookAct(\''+id+'\',\''+act+'\')">'+label+'</a>';
     let st = 'Only on this PC', acts = '';
     if (b.unfinished) st = '<span class="err">Unfinished: '+b.done+' chapters kept ('+b.hours+' h). Add its book file on Recording to carry on.</span>';
+    else if (b.up==='fixing') st = '🩺 Fixing… '+(b.pct||0)+'%';
+    else if (b.up==='fixed') st = '<span class="done">✓ Fixed'+(b.fixed?' ('+b.fixed+' spots said again)':'')+'</span>'+(b.online?' · ✓ On website':'');
     else if (b.up==='uploading') st = 'Uploading… '+(b.pct||0)+'%';
     else if (b.up==='removing') st = 'Taking it off the website…';
     else if (b.up==='failed') { st = '<span class="err">Upload failed</span>'; if(on) acts += A('upload','⬆ Try again'); }
     else if (b.online) { st = '<span class="done">✓ On website</span>'; if(on) acts += A('remove','Take off website'); }
     else if (on) acts += A('upload','⬆ Upload');
-    if (!b.unfinished) acts = '<a onclick="pickCover(\''+id+'\')">🖼 Change cover</a>' + acts;
+    if (!b.unfinished) acts = '<a onclick="pickCover(\''+id+'\')">🖼 Change cover</a>' + A('fix','🩺 Fix reading') + acts;
     acts += A('open','📁 Folder') + (delAsk===b.id ? '<a style="color:#e57" onclick="bookAct(\''+id+'\',\'delete\')">Tap again to delete</a>' : '<a onclick="delAsk=\''+id+'\';loadBooks();setTimeout(()=>{delAsk=null;loadBooks()},4000)">🗑 Delete</a>');
     const t = b.title, sub = b.series ? 'Book '+b.series.number+' of '+b.series.of : '';
     const tile = '<div class="bk">'+face(b, t, sub, 'listen(\''+id+'\')')+'<div class="cap">'+esc(b.series?sub:t)+'<br>'+(b.online?'✓ ':'')+b.hours+' h</div></div>';

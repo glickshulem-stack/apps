@@ -308,7 +308,12 @@ def read_pdf(data):
             pass
         pages.append(text)
 
-    def paras_of(text):
+    lens = sorted(len(l.strip()) for pg in pages for l in pg.split("\n") if len(l.strip()) > 20)
+    full = lens[int(len(lens) * 0.8)] if lens else 70  # a full line on this book's pages
+
+    def paras_of(text, fine=False):
+        """fine (0.9.7, for showing the text): a line much shorter than a full line ends its paragraph, so a contents
+        page or short lines don't run together. The recording keeps the old way so older recordings still match."""
         out = []
         for block in re.split(r"\n\s*\n", text):
             if block.strip().startswith(IMG):
@@ -331,7 +336,7 @@ def read_pdf(data):
                     buf = buf[:-1] + l
                 else:
                     buf = (buf + " " + l).strip()
-                if re.search(r"[.!?\"”]$", l) and len(l) < 55:
+                if (re.search(r"[.!?\"”]$", l) and len(l) < 55) or (fine and len(l) < full * 0.7 and not l.endswith("-")):
                     out.append(clean(buf))
                     buf = ""
             if buf:
@@ -386,7 +391,7 @@ def read_pdf(data):
                 continue
             while len(parts) <= k:
                 parts.append({"title": items[tops[len(parts)]][2][:120] or "Book %d" % (len(parts) + 1), "chapters": []})
-            parts[k]["chapters"].append({"title": t[:120] or "Chapter", "paras": ps})
+            parts[k]["chapters"].append({"title": t[:120] or "Chapter", "paras": ps, "layout": paras_of("\n\n".join(pages[n:end]), True)})
         parts = [p for p in parts if p["chapters"]]
         if len(parts) < 2:
             parts = None
@@ -399,7 +404,7 @@ def read_pdf(data):
             end = starts[i + 1][0] if i + 1 < len(starts) else len(pages)
             ps = paras_of("\n\n".join(pages[n:end]))
             if ps:
-                chapters.append({"title": t[:120] or "Part %d" % (i + 1), "paras": ps})
+                chapters.append({"title": t[:120] or "Part %d" % (i + 1), "paras": ps, "layout": paras_of("\n\n".join(pages[n:end]), True)})
     else:
         # no table of contents: start a chapter at lines like "Chapter 3" / "CHAPTER III" / "Part One"
         allp = paras_of("\n\n".join(pages))
@@ -421,7 +426,7 @@ def read_pdf(data):
         for i in range(0, len(pages), step):
             ps = paras_of("\n\n".join(pages[i:i + step]))
             if ps:
-                chapters.append({"title": "Pages %d-%d" % (i + 1, min(i + step, len(pages))), "paras": ps})
+                chapters.append({"title": "Pages %d-%d" % (i + 1, min(i + step, len(pages))), "paras": ps, "layout": paras_of("\n\n".join(pages[i:i + step]), True)})
     def tag(k):
         v = clean(str(info.get(k) or ""))
         return "" if v.lower() in ("(anonymous)", "anonymous", "unknown", "untitled") else v
@@ -618,7 +623,9 @@ def speakable(s):
     s = re.sub(r"\b(\d+)(st|nd|rd|th)\b", lambda m: ordinal(int(m.group(1))), s)
     s = re.sub(r"\b\d{1,9}\b", lambda m: num_words(int(m.group())), s)
     s = s.replace("[", "").replace("]", "")
-    return s
+    s = re.sub(r"\s*(?:\.\s*){2,}|\s*…+", ", ", s)  # 0.9.7: "..." made the voice babble for minutes
+    s = re.sub(r"(,\s*)+", ", ", s).strip(" ,")
+    return s if re.search(r"[A-Za-z0-9]", s) else ""
 
 
 def ordinal(n):
