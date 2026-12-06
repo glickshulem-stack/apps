@@ -26,7 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import books
 import cloud
 
-VERSION = "0.7.1"
+VERSION = "0.7.2"
 
 HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
@@ -91,7 +91,7 @@ def split_parts(book):
     out = []
     for k, p in enumerate(parts):
         out.append({"title": p["title"] if book["title"].lower() in p["title"].lower() else "%s - %s" % (book["title"], p["title"]),
-                    "author": book["author"], "cover": book.get("cover"), "chapters": p["chapters"],
+                    "author": book["author"], "cover": book.get("cover"), "chapters": p["chapters"], "images": book.get("images"),
                     "series": {"id": sid, "title": book["title"], "number": k + 1, "of": len(parts)}})
     return out
 
@@ -567,10 +567,27 @@ def record(job):
     if book.get("cover"):
         with open(os.path.join(top, "cover.jpg"), "wb") as f:
             f.write(book["cover"])
-    chapters = []
+    chapters, imgs = [], {}
+    images = book.get("images") or {}
     for ci, ch in enumerate(book["chapters"]):
-        chapters.append({"title": ch["title"], "paras": [books.sentences(p) for p in ch["paras"]]})
-    total = sum(len(s) for c in chapters for p in c["paras"] for s in p) or 1
+        paras = []
+        for p in ch["paras"]:
+            if p.startswith(books.IMG):  # a picture: saved beside the chapters, no voice
+                src = p[len(books.IMG):]
+                if src not in images:
+                    continue
+                if src not in imgs:
+                    ext = (src.rsplit(".", 1)[-1].lower() if "." in src else "jpg").replace("jpeg", "jpg")
+                    imgs[src] = "img/i%03d.%s" % (len(imgs) + 1, ext if ext in ("jpg", "png", "gif", "webp") else "jpg")
+                    os.makedirs(os.path.join(folder, "img"), exist_ok=True)
+                    with open(os.path.join(folder, imgs[src]), "wb") as f:
+                        f.write(images[src])
+                paras.append({"img": imgs[src]})
+            else:
+                paras.append(books.sentences(p))
+        chapters.append({"title": ch["title"], "paras": paras})
+    total = sum(len(s) for c in chapters for p in c["paras"] if isinstance(p, list) for s in p) or 1
+    reuse = reuse_index(voice, folder)
     done = 0
     done0 = [0]  # chapters recorded before this start don't count toward the speed
     t_start = time.time()
@@ -585,7 +602,7 @@ def record(job):
         nonlocal live
         if live is None and job.get("live") and CLOUD.signed_in():
             live = Live(job, top, folder, voice, meta, [c["title"] for c in chapters],
-                        [sum(len(s) for p in c["paras"] for s in p) for c in chapters], chapters)
+                        [sum(len(s) for p in c["paras"] if isinstance(p, list) for s in p) for c in chapters], chapters)
             live.start()
             for i, c in enumerate(meta["chapters"]):  # chapters finished before the tick was turned on
                 live.chapter_done(i, c["audio"][:-4], 0)
@@ -598,7 +615,13 @@ def record(job):
         name = "ch%03d" % (ci + 1)
         m4a = os.path.join(folder, name + ".m4a")
         cj = os.path.join(folder, name + ".json")
-        chars = sum(len(s) for p in ch["paras"] for s in p)
+        chars = sum(len(s) for p in ch["paras"] if isinstance(p, list) for s in p)
+        if not os.path.exists(cj):  # the same chapter recorded before in another book folder (e.g. before a series split)
+            key = chapter_key(ch)
+            if key in reuse:
+                shutil.copy2(reuse[key] + ".m4a", m4a)
+                shutil.copy2(reuse[key] + ".json", cj)
+                log("reused", reuse[key], "for", name)
         if os.path.exists(m4a) and os.path.exists(cj):  # already recorded earlier: resume
             with open(cj, encoding="utf-8") as f:
                 info = json.load(f)
@@ -621,7 +644,7 @@ def record(job):
             pcm.extend(b"\0\0" * n)
             t += n / rate
 
-        flat = [x for para in ch["paras"] for x in para]
+        flat = [x for para in ch["paras"] if isinstance(para, list) for x in para]
         pool = ThreadPoolExecutor(max_workers=4)
         futs, nxt = {}, [0]
 
@@ -636,6 +659,9 @@ def record(job):
 
         job["_pool"] = pool
         for pi, para in enumerate(ch["paras"]):
+            if isinstance(para, dict):  # a picture takes no time
+                paras_out.append([{"img": para["img"], "t": "", "s": round(t, 2), "e": round(t, 2), "w": []}])
+                continue
             sents = []
             for si, s in enumerate(para):
                 while job.get("paused") and not job.get("cancel"):
@@ -689,6 +715,39 @@ def record(job):
         json.dump(meta, f, ensure_ascii=False, indent=1)
     if want_live():
         live.finish()
+
+
+IMG_TYPES = {"jpg": "image/jpeg", "png": "image/png", "gif": "image/gif", "webp": "image/webp"}
+
+
+def chapter_key(ch):
+    """Same chapter = same title and same first words (pictures left out)."""
+    first = next((p for p in ch["paras"] if isinstance(p, list) and p), [""])
+    return (ch["title"].strip().lower(), " ".join(first)[:200])
+
+
+def reuse_index(voice, own):
+    """Chapters already recorded in this voice in any book folder, by chapter_key -> path without extension."""
+    idx = {}
+    try:
+        for d in os.listdir(OUT):
+            vf = os.path.join(OUT, d, "v", voice)
+            if not os.path.isdir(vf) or os.path.normcase(vf) == os.path.normcase(own):
+                continue
+            for f in os.listdir(vf):
+                if re.match(r"^ch\d{3}\.json$", f) and os.path.exists(os.path.join(vf, f[:-5] + ".m4a")):
+                    try:
+                        with open(os.path.join(vf, f), encoding="utf-8") as fh:
+                            info = json.load(fh)
+                        if info.get("voice") != voice:
+                            continue
+                        first = next((p for p in info.get("paras", []) if p and "img" not in p[0]), [])
+                        idx.setdefault((info.get("title", "").strip().lower(), " ".join(x["t"] for x in first)[:200]), os.path.join(vf, f[:-5]))
+                    except Exception:
+                        pass
+    except Exception:
+        log("reuse index failed:", traceback.format_exc())
+    return idx
 
 
 def remove_job_files(job):
@@ -751,8 +810,15 @@ class Live:
             cover = os.path.join(self.top, "cover.jpg")
             if os.path.exists(cover):
                 self._put("cover.jpg", cover, "image/jpeg")
+            idir = os.path.join(self.folder, "img")
+            for f in sorted(os.listdir(idir)) if os.path.isdir(idir) else []:
+                try:
+                    self._put(self.prefix + "img/" + f, os.path.join(idir, f), IMG_TYPES.get(f.rsplit(".", 1)[-1], "image/jpeg"))
+                except Exception as e:
+                    log("live: picture upload failed", f, e)
             for i, c in enumerate(self.chapters):  # readable text for every chapter right away
-                d = {"title": c["title"], "paras": [[{"t": x} for x in para] for para in c["paras"]]}
+                d = {"title": c["title"], "paras": [[{"img": para["img"], "t": ""}] if isinstance(para, dict) else [{"t": x} for x in para]
+                                                    for para in c["paras"]]}
                 try:  # one bad draft must not keep the book off the website
                     CLOUD.put_file(self.bid, self.prefix + "ch%03d.draft.json" % (i + 1),
                                    json.dumps(d, ensure_ascii=False, separators=(",", ":")).encode(), "application/json")
