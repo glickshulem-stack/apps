@@ -26,7 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import books
 import cloud
 
-VERSION = "0.8.8"
+VERSION = "0.8.9"
 
 HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
@@ -717,6 +717,23 @@ def record(job):
                 job["voice"] = v
         job["book"] = split_parts(b)[job["part"]] if job.get("part") is not None else b
     book = job["book"]
+    if book.get("parts") and job.get("part") is None:  # 0.8.9: a book in the list from before splitting: one job per book now
+        voice = job.get("voice") or resume_unsplit(book) or STATE.get("voice")
+        base = int(time.time() * 1000)
+        with LOCK:
+            at = STATE["jobs"].index(job) if job in STATE["jobs"] else len(STATE["jobs"])
+            for k, part in enumerate(split_parts(book)):
+                nj = {"id": str(base + k), "name": job["name"], "title": part["title"], "book": part, "part": k, "src": job["src"],
+                      "status": "waiting", "pct": 0, "chapters": len(part["chapters"]), "voice": voice, "publish": job.get("publish", True),
+                      "live": job.get("live")}
+                STATE["jobs"].insert(at + 1 + k, nj)
+                JOBQ.put(nj)
+            if job in STATE["jobs"]:
+                STATE["jobs"].remove(job)
+        job["publish"], job["live"] = False, False
+        log("split", book["title"], "into", len(book["parts"]), "books")
+        save_queue()
+        return
     voice = job.get("voice")
     top = os.path.join(OUT, slug(book["title"]))
     if not voice:  # a recovered book: carry on in the voice it was being recorded in
@@ -869,7 +886,7 @@ def record(job):
                     log("SKIPPED sentence (voice gave no audio):", s)
                     job.setdefault("skipped", []).append({"chapter": ch["title"], "text": s})
                     r, clip = (rate or 24000), b"\0\0" * int(0.3 * (rate or 24000))
-                if rate is None:
+                if rate is None:  # noqa (set from the first clip)
                     rate = r
                     silence(CHAP_LEAD)
                 clip = trim(clip, rate)
@@ -886,6 +903,10 @@ def record(job):
                 want_live()  # "Upload now" pressed in the middle of a chapter
             paras_out.append(sents)
         pool.shutdown(wait=False)
+        if rate is None:  # 0.8.9: a chapter with nothing to say (only a picture): a short silence, not "sampling rate not specified"
+            rate = 24000
+            pcm.extend(b"\0\0" * int(rate * 0.5))
+            t = max(t, 0.5)
         tmp = os.path.join(folder, name + ".wav")
         with wave.open(tmp, "wb") as w:
             w.setnchannels(1)
