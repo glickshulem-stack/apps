@@ -12,17 +12,22 @@
 //   DELETE /api/book/<bookId>  or  /api/book/<bookId>/v/<Voice>   Authorization: Bearer <Su's ID token>
 //   PUT /api/inbox/<file name>?k=KEY  a reader's own book file -> {file:'_inbox/<uid>/<time>-<name>'}; GET/DELETE /api/inbox/<uid>/<time>-<name> (Su only)
 //   PUT /api/upload/_voices/<Name>.m4a | voices.json, DELETE /api/voice/<Name>.m4a   (Su only)
-const VER = '0.8.0';
+const VER = '0.10.1';
 const KEY_DAYS = 14;
 const FILE_RE = /^(book\.json|cover\.(jpg|png)|ch\d{3}\.(json|m4a|draft\.json))$/;
 // Voice samples: _voices/voices.json = [{name, sample:'<Name>.m4a', note?}] and _voices/<Name>.m4a
 const VOICE_RE = /^(voices\.json|[A-Za-z0-9][A-Za-z0-9 _-]{0,39}\.m4a)$/;
 const okPath = (id, name) => id === '_voices' ? VOICE_RE.test(name || '') : ID_RE.test(id || '') && FILE_RE.test(name || '');
 // A book can be recorded in several voices: <id>/v/<Voice>/book.json + chNNN.* (0.6.0). Old books keep files at <id>/.
+const IMG_RE = /^i\d{3,4}\.(jpg|png|gif|webp)$/;
+const ctype = n => n.endsWith('.m4a') ? 'audio/mp4' : n.endsWith('.json') ? 'application/json' : n.endsWith('.png') ? 'image/png' : n.endsWith('.gif') ? 'image/gif' : n.endsWith('.webp') ? 'image/webp' : 'image/jpeg';
 const VNAME_RE = /^[A-Za-z0-9][A-Za-z0-9 _-]{0,39}$/;
 function splitKey(key) {   // -> normalized R2 key or null
   const a = key.split('/');
   if (a.length === 2 && okPath(a[0], a[1])) return a.join('/');
+  // book pictures (0.10.1): <id>/img/<name> or <id>/v/<Voice>/img/<name>
+  if (a.length === 3 && a[1] === 'img' && ID_RE.test(a[0]) && IMG_RE.test(a[2])) return a.join('/');
+  if (a.length === 5 && a[1] === 'v' && a[3] === 'img' && ID_RE.test(a[0]) && VNAME_RE.test(a[2]) && IMG_RE.test(a[4])) return a.join('/');
   if (a.length === 4 && a[1] === 'v' && ID_RE.test(a[0]) && VNAME_RE.test(a[2]) && FILE_RE.test(a[3]) && !/^cover/.test(a[3])) return a.join('/');
   return null;
 }
@@ -158,7 +163,7 @@ async function file(req, env, url) {
   h.set('etag', head.httpEtag);
   h.set('accept-ranges', 'bytes');
   h.set('cache-control', 'private, max-age=86400');
-  if (!h.get('content-type')) h.set('content-type', name.endsWith('.m4a') ? 'audio/mp4' : name.endsWith('.json') ? 'application/json' : 'image/jpeg');
+  if (!h.get('content-type')) h.set('content-type', ctype(name));
   let opt = {};
   let status = 200;
   const m = range && /^bytes=(\d*)-(\d*)$/.exec(range);
@@ -182,7 +187,7 @@ async function upload(req, env, p) {
   const key = splitKey(decodeURIComponent(p.slice('/api/upload/'.length)));
   if (!key) return json({ error: 'bad name' }, 400);
   const id = key.split('/')[0], name = key.split('/').pop();
-  const type = name.endsWith('.m4a') ? 'audio/mp4' : name.endsWith('.json') ? 'application/json' : name.endsWith('.png') ? 'image/png' : 'image/jpeg';
+  const type = ctype(name);
   await env.BOOKS.put(key, req.body, { httpMetadata: { contentType: type } });
   if (name === 'book.json' && id !== '_voices') { await findCover(env, id); await reindex(env); }
   return json({ ok: true });
