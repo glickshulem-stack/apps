@@ -26,7 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import books
 import cloud
 
-VERSION = "0.9.2"
+VERSION = "0.9.3"
 
 HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
@@ -1466,6 +1466,7 @@ def local_books():
             u = UPLOADS.get(eid, {})
             out.append({"id": eid, "title": m.get("title") or d, "voice": m.get("voice"), "series": m.get("series"),
                         "cover": os.path.exists(os.path.join(OUT, d, "cover.jpg")),
+                        "scover": int(os.path.getmtime(os.path.join(OUT, m["series"]["id"], "series-cover.jpg"))) if m.get("series") and os.path.exists(os.path.join(OUT, m["series"]["id"], "series-cover.jpg")) else 0,
                         "cv": int(os.path.getmtime(os.path.join(OUT, d, "cover.jpg"))) if os.path.exists(os.path.join(OUT, d, "cover.jpg")) else 0,
                         "chapters": [c.get("title") for c in m.get("chapters", [])],
                         "hours": round(m.get("duration", 0) / 3600, 1), "online": eid in online,
@@ -1675,6 +1676,13 @@ class Handler(BaseHTTPRequestHandler):
                 with open(pic, "rb") as fh:
                     return self.send(200, fh.read(), IMG_TYPES.get(f.rsplit(".", 1)[-1], "image/jpeg"))
             return self.send(404, {"error": "no file"})
+        if self.path.startswith("/seriescover?"):
+            sid = os.path.basename(urllib.parse.parse_qs(self.path.split("?", 1)[1]).get("sid", [""])[0])
+            p = os.path.join(OUT, sid, "series-cover.jpg")
+            if sid and os.path.exists(p):
+                with open(p, "rb") as fh:
+                    return self.send(200, fh.read(), "image/jpeg")
+            return self.send(404, {"error": "no file"})
         if self.path.startswith("/bookpics?"):
             folder = entry_folder(urllib.parse.parse_qs(self.path.split("?", 1)[1]).get("id", [""])[0])
             idir = os.path.join(folder or "", "img")
@@ -1714,6 +1722,24 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         n = int(self.headers.get("Content-Length") or 0)
         data = self.rfile.read(n)
+        if self.path.startswith("/seriescover?"):
+            q = urllib.parse.parse_qs(self.path.split("?", 1)[1])
+            sid = os.path.basename(q.get("sid", [""])[0])
+            if q.get("pic"):
+                folder = entry_folder(q.get("id", [""])[0])
+                f = q["pic"][0]
+                pf = dict(cover_files(folder, True)).get(f, "") if f.startswith("@") else os.path.join(folder or "", "img", os.path.basename(f))
+                if not folder or not os.path.exists(pf):
+                    return self.send(400, {"error": "Picture not found."})
+                with open(pf, "rb") as fh:
+                    data = fh.read()
+            if not sid or not data or len(data) < 200:
+                return self.send(400, {"error": "No picture."})
+            os.makedirs(os.path.join(OUT, sid), exist_ok=True)
+            with open(os.path.join(OUT, sid, "series-cover.jpg"), "wb") as fh:
+                fh.write(data)
+            log("new series cover for", sid)
+            return self.send(200, {"ok": True})
         if self.path.startswith("/cover?"):
             q = urllib.parse.parse_qs(self.path.split("?", 1)[1])
             eid = q.get("id", [""])[0]
