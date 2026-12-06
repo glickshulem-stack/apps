@@ -26,7 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import books
 import cloud
 
-VERSION = "0.9.8"
+VERSION = "0.9.9"
 
 HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
@@ -1242,6 +1242,7 @@ def cover_files(folder, paths=False):
 
 
 SYNCED = [0]
+BOOKS_CACHE = [0, []]
 
 
 def sync_online():
@@ -1831,10 +1832,13 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 return self.send(500, {"error": str(e)})
         if self.path == "/books":
+            if time.time() - BOOKS_CACHE[0] < 2:
+                return self.send(200, BOOKS_CACHE[1])
             if time.time() - SYNCED[0] > 60:
                 SYNCED[0] = time.time()
                 threading.Thread(target=safe, args=(sync_online,), daemon=True).start()
-            return self.send(200, local_books())
+            BOOKS_CACHE[:] = [time.time(), local_books()]
+            return self.send(200, BOOKS_CACHE[1])
         if self.path == "/usage":
             if time.time() - USAGE[0] > 300 or "fresh" in self.path:
                 try:
@@ -1908,6 +1912,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send(404, {"error": "not found"})
 
     def do_POST(self):
+        BOOKS_CACHE[0] = 0
         n = int(self.headers.get("Content-Length") or 0)
         data = self.rfile.read(n)
         if self.path.startswith("/seriescover?"):
@@ -2082,8 +2087,11 @@ class Handler(BaseHTTPRequestHandler):
                 threading.Thread(target=fix_book, args=(bid,), daemon=True).start()
             elif act == "fixall":
                 def fix_all():
-                    for b in local_books():
-                        fix_book(b["id"])
+                    todo = [b["id"] for b in local_books()]
+                    for e in todo:  # every book shows it is in line, not only the one being fixed (0.9.9)
+                        UPLOADS[e] = {"status": "fixwait"}
+                    for e in todo:
+                        fix_book(e)
                 threading.Thread(target=fix_all, daemon=True).start()
             elif act == "upload" and os.path.isdir(folder):
                 threading.Thread(target=upload_folder, args=(folder,), daemon=True).start()
