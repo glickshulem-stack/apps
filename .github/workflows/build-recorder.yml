@@ -19,6 +19,10 @@ jobs:
           pip install pyinstaller pypdf pywebview
           cd recorder
           pyinstaller --onefile --noconsole --name QuillsongRecorder --icon icon.ico --add-data "ui.html;." recorder.py
+          pyinstaller --onedir --noconsole --name QuillsongRecorder --icon icon.ico --add-data "ui.html;." --distpath dist2 --workpath build2 recorder.py
+      - name: Zip the folder version
+        shell: pwsh
+        run: Compress-Archive -Path recorder/dist2/QuillsongRecorder/* -DestinationPath recorder/dist/QuillsongRecorder.zip
       - name: Smoke test (window page answers)
         shell: pwsh
         run: |
@@ -29,6 +33,12 @@ jobs:
           $s | ConvertTo-Json -Depth 3
           if (-not $s.version) { exit 1 }
           Stop-Process $p.Id
+          $env:QR_PORT = "18778"
+          $p = Start-Process recorder/dist2/QuillsongRecorder/QuillsongRecorder.exe -PassThru
+          Start-Sleep 10
+          $s = Invoke-RestMethod http://127.0.0.1:18778/state
+          if (-not $s.version) { exit 1 }
+          Stop-Process $p.Id
       - name: Release if the version is new
         shell: bash
         env: { GH_TOKEN: '${{ github.token }}' }
@@ -36,4 +46,4 @@ jobs:
           ver=$(grep -oP 'VERSION = "\K[^"]+' recorder/recorder.py)
           tag="recorder-v$ver"
           if gh release view "$tag" >/dev/null 2>&1; then echo "$tag already released"; exit 0; fi
-          gh release create "$tag" recorder/dist/QuillsongRecorder.exe --title "Quillsong Recorder $ver" --notes "Quillsong Recorder $ver for Windows"
+          gh release create "$tag" recorder/dist/QuillsongRecorder.exe recorder/dist/QuillsongRecorder.zip --title "Quillsong Recorder $ver" --notes "Quillsong Recorder $ver for Windows"
