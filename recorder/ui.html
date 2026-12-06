@@ -71,6 +71,7 @@
 </head>
 <body>
 <header><h1>Quillsong Recorder</h1><span class="ver" id="ver" title="Check for updates" style="cursor:pointer" onclick="checkUpd()"></span><span id="updInfo" class="muted" style="font-size:12px;margin-left:8px;cursor:pointer" onclick="checkUpd()"></span><button id="upd" class="gold" style="display:none;margin-left:12px" onclick="doUpdate()"></button><span class="muted" id="who" style="margin-left:auto;font-size:13px"></span><button class="plain" style="margin-left:10px" title="Reload" onclick="post('/checkupdate',{}).finally(()=>location.reload())">⟳ Reload</button></header>
+<div id="gprog" style="display:none;margin:0 0 10px;font-size:13px"><span id="gprogT"></span><div class="bar" style="margin-top:4px"><i id="gprogB" style="width:0%"></i></div></div>
 <nav class="tabs"><button data-t="books" class="on">📚 Books</button><button data-t="recording">🎙 Recording<span class="dot" id="dotRec"></span></button><button data-t="voices">🗣 Voices</button><button data-t="readers">👥 Readers<span class="dot" id="dotR"></span></button><button data-t="requests">✉ Requests<span class="dot" id="dotQ"></span></button></nav>
 
 <div class="card" id="signin" style="display:none">
@@ -405,6 +406,8 @@ function nice(v){ return v.replace(/_/g,' ').replace(/\b\w/g,c=>c.toUpperCase())
 
 function render(s){
   $('ver').textContent = 'v'+s.version;
+  const g = s.progress || (s.updating ? {text:s.updating, pct:null} : null);
+  $('gprog').style.display = g ? '' : 'none'; if (g) { $('gprogT').textContent = g.text; $('gprogB').style.width = (g.pct==null?100:g.pct)+'%'; }
   const c=s.updateCheck; $('updInfo').innerHTML = s.updateErr ? '<span class="err">'+esc(s.updateErr)+'</span>' : c ? ('Checked '+c.at+(s.update ? '' : ' · you have the newest')) : 'Checking for updates…';
   const u=$('upd'); if(s.update){ u.style.display=''; u.textContent = s.updating || ('Update available: v'+s.update.version+' · Install'); u.disabled=!!s.updating && !/failed/.test(s.updating); } else u.style.display='none';
   $('who').innerHTML = s.signedIn ? 'Signed in as '+esc(s.email)+' · <a onclick="signOut()">Sign out</a>' : 'Not signed in';
