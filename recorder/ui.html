@@ -407,7 +407,7 @@ function render(s){
   if (jb.dataset.h !== jobsHtml && !focus){ jb.dataset.h = jobsHtml; jb.innerHTML = jobsHtml; }
 }
 async function refresh(){
-  try{ state = await (await fetch('/state')).json(); render(state); }catch(e){}
+  try{ state = await (await fetch('/state?ui=1')).json(); render(state); }catch(e){}
 }
 setInterval(refresh, 1000); refresh(); setTimeout(loadBooks, 500);
 </script>

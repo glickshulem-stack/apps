@@ -26,7 +26,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import books
 import cloud
 
+<<<<<<< HEAD
+VERSION = "0.7.5"
+=======
 VERSION = "0.7.4"
+>>>>>>> origin/main
 
 HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
@@ -1207,8 +1211,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, GPU_CACHE[1])
             except Exception as e:
                 return self.send(200, {"error": str(e)[:100]})
-        if self.path == "/state":
-            LAST_POLL[0] = time.time()
+        if self.path.startswith("/state"):
+            if "ui=1" in self.path:  # only the window counts as "the window is open", not another copy checking
+                LAST_POLL[0] = time.time()
+                UI_SEEN[0] = True
             with LOCK:
                 s = dict(STATE)
                 s["jobs"] = public_jobs()
@@ -1475,6 +1481,15 @@ class Handler(BaseHTTPRequestHandler):
                         j["note"] = "Paused: one book at a time. It continues when the other book is done."
                 threading.Thread(target=lambda: (time.sleep(1), not any(j.get("_eng") is ENGINE2 and j["status"] in ("recording", "paused") for j in STATE["jobs"]) and ENGINE2.stop()), daemon=True).start()
             return self.send(200, {"ok": True})
+        if self.path == "/focus":  # a second start brings this window to the front
+            for f in ("show", "restore"):
+                try:
+                    getattr(WIN[0], f)() if WIN else None
+                except Exception:
+                    pass
+            if not UI_SEEN[0]:
+                open_window("http://127.0.0.1:%d/" % self.server.server_address[1])
+            return self.send(200, {"ok": True})
         if self.path == "/checkupdate":
             if time.time() - LAST_UPD[0] > 60:  # at most once a minute, however often it is asked
                 LAST_UPD[0] = time.time()
@@ -1517,6 +1532,8 @@ def free_port():
 
 
 LAST_POLL = [time.time()]
+UI_SEEN = [False]
+WIN = []
 PORT_FILE = os.path.join(HOME, "port.txt")
 
 
@@ -1608,7 +1625,7 @@ def install_update():
             bat = os.path.join(HOME, "update.bat")
             with open(bat, "w") as f:
                 f.write('@echo off\r\n:wait\r\ntimeout /t 1 /nobreak >nul\r\nrmdir /s /q "%s" 2>nul\r\nif exist "%s" goto wait\r\n'
-                        'move /y "%s" "%s" >nul\r\nstart "" /d "%s" "%s"\r\ndel "%%~f0"\r\n' % (APP_DIR, APP_DIR, new, APP_DIR, APP_DIR, APP_EXE))
+                        'move /y "%s" "%s" >nul\r\nexplorer.exe "%s"\r\ndel "%%~f0"\r\n' % (APP_DIR, APP_DIR, new, APP_DIR, APP_EXE))
             log("installing update", up.get("version"))
             STATE["updating"] = "Restarting…"
             save_queue()
@@ -1626,7 +1643,7 @@ def install_update():
         bat = os.path.join(HOME, "update.bat")
         with open(bat, "w") as f:
             f.write('@echo off\r\n:wait\r\ntimeout /t 2 /nobreak >nul\r\n'
-                    'move /y "%s" "%s" >nul 2>&1 || goto wait\r\nstart "" "%s"\r\ndel "%%~f0"\r\n' % (new, exe, exe))
+                    'move /y "%s" "%s" >nul 2>&1 || goto wait\r\nexplorer.exe "%s"\r\ndel "%%~f0"\r\n' % (new, exe, exe))
         log("installing update", up.get("version"))
         STATE["updating"] = "Restarting…"
         save_queue()  # books being recorded carry on after the restart
@@ -1664,7 +1681,7 @@ def already_running():
             p = int(f.read().strip())
         with urllib.request.urlopen("http://127.0.0.1:%d/state" % p, timeout=2) as r:
             json.load(r)
-        open_window("http://127.0.0.1:%d/" % p)
+        urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:%d/focus" % p, data=b"{}", method="POST"), timeout=5).close()
         return True
     except Exception:
         return False
@@ -1875,6 +1892,20 @@ def main():
             return bool(ok)  # False keeps the window open
 
         win.events.closing += on_closing
+        WIN.append(win)
+
+        def make_sure_visible():  # Su saw no window at all (0.7.0): show it, and fall back to an Edge window if it never loads
+            time.sleep(3)
+            for f in ("show", "restore"):
+                try:
+                    getattr(win, f)()
+                except Exception:
+                    pass
+            time.sleep(27)
+            if not UI_SEEN[0]:
+                log("the window never loaded the page; opening it in Edge instead")
+                open_window(url)
+        threading.Thread(target=make_sure_visible, daemon=True).start()
         webview.start()
         log("window closed")
     except Exception:
