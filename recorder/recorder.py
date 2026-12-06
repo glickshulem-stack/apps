@@ -26,7 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import books
 import cloud
 
-VERSION = "0.7.6"
+VERSION = "0.7.7"
 
 HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
@@ -1616,16 +1616,14 @@ def install_update():
     up = STATE.get("update") or {}
     try:
         STATE["updating"] = "Downloading the new version…"
-        if ONEDIR:
+        if ONEDIR:  # the new copy (in app-new) waits for this one to quit, then moves itself into place
             new = fetch_app(up["version"], APP_DIR)
-            bat = os.path.join(HOME, "update.bat")
-            with open(bat, "w") as f:
-                f.write('@echo off\r\n:wait\r\ntimeout /t 1 /nobreak >nul\r\nrmdir /s /q "%s" 2>nul\r\nif exist "%s" goto wait\r\n'
-                        'move /y "%s" "%s" >nul\r\nexplorer.exe "%s"\r\ndel "%%~f0"\r\n' % (APP_DIR, APP_DIR, new, APP_DIR, APP_EXE))
             log("installing update", up.get("version"))
             STATE["updating"] = "Restarting…"
             save_queue()
-            subprocess.Popen(["cmd", "/c", bat], creationflags=0x08000000, env=clean_env())
+            env = clean_env()
+            env["QR_SWAP"] = "1"
+            subprocess.Popen([os.path.join(new, "QuillsongRecorder.exe")], env=env, cwd=new)
             time.sleep(0.5)
             ENGINE.stop()
             ENGINE2.stop()
@@ -1639,7 +1637,7 @@ def install_update():
         bat = os.path.join(HOME, "update.bat")
         with open(bat, "w") as f:
             f.write('@echo off\r\n:wait\r\ntimeout /t 2 /nobreak >nul\r\n'
-                    'move /y "%s" "%s" >nul 2>&1 || goto wait\r\nexplorer.exe "%s"\r\ndel "%%~f0"\r\n' % (new, exe, exe))
+                    'move /y "%s" "%s" >nul 2>&1 || goto wait\r\nstart "" "%s"\r\ndel "%%~f0"\r\n' % (new, exe, exe))
         log("installing update", up.get("version"))
         STATE["updating"] = "Restarting…"
         save_queue()  # books being recorded carry on after the restart
@@ -1685,7 +1683,7 @@ def already_running():
 
 def clean_env():
     """A new copy of the program must not reuse this copy's unpacked files (they vanish when it quits)."""
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("_MEI", "_PYI", "PYINSTALLER", "QR_HANDED"))}
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("_MEI", "_PYI", "PYINSTALLER", "QR_HANDED", "QR_SWAP"))}
     env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
     return env
 
@@ -1754,6 +1752,21 @@ def install_self():
         return False
     me = os.path.abspath(sys.executable)
     vf = os.path.join(INSTALL_DIR, "version.txt")
+    if ONEDIR and os.environ.get("QR_SWAP"):  # finishing an update: take the place of the old folder
+        try:
+            for _ in range(60):
+                shutil.rmtree(APP_DIR, ignore_errors=True)
+                if not os.path.exists(APP_DIR):
+                    break
+                time.sleep(1)
+            shutil.copytree(os.path.dirname(me), APP_DIR)
+            env = clean_env()
+            env["QR_HANDED"] = "1"
+            subprocess.Popen([APP_EXE], env=env, cwd=APP_DIR)
+            return True
+        except Exception:
+            log("update swap failed, running from here:", traceback.format_exc())
+            return False
     if ONEDIR and os.path.normcase(os.path.dirname(me)) != os.path.normcase(APP_DIR) and not os.environ.get("QR_HANDED"):
         try:  # unzipped somewhere else (e.g. Downloads): copy the folder into place and run it from there
             here = os.path.dirname(me)
