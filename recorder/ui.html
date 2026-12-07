@@ -115,8 +115,8 @@
   <div class="muted" style="font-size:13px;margin:4px 0 10px">A real person's audiobook. The Recorder matches every sentence to the book, so the website can highlight as it plays. Add it again with another narrator name for a second narration of the same book. A whole series in one file (like Harry Potter 1-7)? Add the one file and ALL the audio files at once: each book gets its own part of the audio. Files are taken in name order.</div>
   <div style="display:flex;gap:12px;flex-wrap:wrap">
     <label class="drop2" id="rBookL">📖 Book file<br><small id="rBookN">EPUB, PDF or Word</small><input type="file" id="rBook" accept=".epub,.pdf,.docx" style="display:none" onchange="$('rBookN').textContent=this.files[0]?this.files[0].name+' ✓':''"></label>
-    <label class="drop2">🎧 Audio files<br><small id="rAudN">MP3, M4B, M4A… one or many</small><input type="file" id="rAud" accept="audio/*,.m4b" multiple style="display:none" onchange="$('rAudN').textContent=this.files.length+' file(s) ✓'"></label>
-    <label class="drop2">📁 Or a whole folder<br><small id="rDirN">with Book 1, Book 2… folders inside</small><input type="file" id="rDir" webkitdirectory multiple style="display:none" onchange="$('rAud').value='';$('rDirN').textContent=audOf(this).length+' audio file(s) ✓'"></label>
+    <label class="drop2" onclick="pickAud('files')">🎧 Audio files<br><small id="rAudN">MP3, M4B, M4A… one or many</small></label>
+    <label class="drop2" onclick="pickAud('folder')">📁 Or a whole folder<br><small id="rDirN">with Book 1, Book 2… folders inside</small></label>
   </div>
   <div style="margin-top:10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><input id="rNar" placeholder="Narrator's name (e.g. Jim Dale)" style="max-width:260px"><button class="gold" onclick="addReady()">Match words to the audio</button><span id="rMsg" class="muted" style="font-size:13px"></span></div>
 </div>
@@ -356,13 +356,14 @@ async function loadUsage(){ try{ const u = await (await fetch('/usage')).json();
 }catch(e){} }
 setTimeout(loadUsage, 1500); setInterval(()=>{ if(tab==='books') loadUsage(); }, 300000);
 let openSeries = {};
-function audOf(inp){ return [...inp.files].filter(f=>/\.(mp3|m4a|m4b|aac|wav|ogg|opus|flac|wma)$/i.test(f.name)); }
+let rPaths=[];
+async function pickAud(mode){ const r=await (await fetch('/pickaudio?'+mode)).json(); if(r.error) return say(r.error); if(!r.paths.length) return;
+  rPaths=r.paths; $('rAudN').textContent=mode==='files'?rPaths.length+' file(s) ✓':'MP3, M4B, M4A… one or many'; $('rDirN').textContent=mode==='folder'?rPaths.length+' audio file(s) ✓':'with Book 1, Book 2… folders inside'; }
 async function addReady(){
-  const bk=$('rBook').files[0], au=$('rAud').files.length?[...$('rAud').files]:audOf($('rDir')); if(!bk||!au.length) return say('Pick the book file and the audio files first.');
-  const job=String(Date.now()), up=(f,kind,i)=>fetch('/readyfile?job='+job+'&kind='+kind+'&name='+encodeURIComponent(kind==='audio'&&f.webkitRelativePath?f.webkitRelativePath.split('/').slice(1).join('__'):f.name),{method:'POST',body:f});
-  $('rMsg').textContent='Adding the book…'; await up(bk,'book',0);
-  for (let i=0;i<au.length;i++){ $('rMsg').textContent='Adding audio '+(i+1)+' of '+au.length+'…'; await up(au[i],'audio',i); }
-  const r = await post('/readystart',{job, narrator:$('rNar').value}); $('rMsg').textContent = r.error ? r.error : 'Started. It shows in the list below.'; refresh();
+  const bk=$('rBook').files[0]; if(!bk||!rPaths.length) return say('Pick the book file and the audio first.');
+  const job=String(Date.now());
+  $('rMsg').textContent='Adding the book…'; await fetch('/readyfile?job='+job+'&kind=book&name='+encodeURIComponent(bk.name),{method:'POST',body:bk});
+const r = await post('/readystart',{job, narrator:$('rNar').value, paths:rPaths}); $('rMsg').textContent = r.error ? r.error : 'Started. It shows in the list below.'; refresh();
 }
 async function uploadSeries(ids){ for (const id of ids.split('|')) await post('/book',{id, action:'upload'}); say('Uploading the finished books of this series.'); setTimeout(loadBooks, 400); }
 async function pickSeriesCover(sid){

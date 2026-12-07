@@ -26,7 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import books
 import cloud
 
-VERSION = "0.12.1"
+VERSION = "0.12.2"
 
 HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
@@ -990,9 +990,12 @@ def audio_secs(ffmpeg, path):
     return int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3)) if m else 0
 
 
+AUDIO_EXT = ("mp3", "m4a", "m4b", "aac", "wav", "ogg", "opus", "flac", "wma")
+
+
 def natural(name):
-    """'Book 2 part 10' after 'Book 2 part 9': numbers inside file names sort as numbers."""
-    return [int(x) if x.isdigit() else x.lower() for x in re.split(r"(\d+)", os.path.basename(name))]
+    """'Book 2/part 10' after 'Book 2/part 9': numbers inside folder and file names sort as numbers."""
+    return [int(x) if x.isdigit() else x.lower() for x in re.split(r"(\d+)", name.replace("\\", "/"))]
 
 
 def make_ready(job):
@@ -2033,6 +2036,22 @@ class Handler(BaseHTTPRequestHandler):
         if self.path in ("/", "/index.html"):
             with open(os.path.join(HERE, "ui.html"), "rb") as f:
                 return self.send(200, f.read(), "text/html; charset=utf-8")
+        if self.path.startswith("/pickaudio"):  # 0.12.2: audio chosen in a Windows dialog, used where it is (no copying)
+            if not WIN:
+                return self.send(400, {"error": "Open the Recorder in its own window to pick audio."})
+            import webview
+            folder = "folder" in self.path
+            try:
+                r = WIN[0].create_file_dialog(webview.FOLDER_DIALOG if folder else webview.OPEN_DIALOG, allow_multiple=not folder,
+                                              file_types=() if folder else ("Audio (*.mp3;*.m4a;*.m4b;*.aac;*.wav;*.ogg;*.opus;*.flac;*.wma)", "All files (*.*)"))
+            except Exception as e:
+                return self.send(400, {"error": str(e)})
+            paths = list(r or [])
+            if folder and paths:
+                top, paths = paths[0], []
+                for d, _, fs in os.walk(top):
+                    paths += [os.path.join(d, f) for f in fs if f.lower().rsplit(".", 1)[-1] in AUDIO_EXT]
+            return self.send(200, {"paths": sorted(paths, key=natural)})
         if self.path == "/gpu":
             if time.time() - GPU_CACHE[0] < 4:
                 return self.send(200, GPU_CACHE[1])
@@ -2224,6 +2243,7 @@ class Handler(BaseHTTPRequestHandler):
             fs = sorted(os.listdir(d)) if jid and os.path.isdir(d) else []
             bk = [f for f in fs if f.startswith("book-")]
             au = [os.path.join(d, f) for f in fs if f.startswith("a-")]
+            au += [x for x in body.get("paths") or [] if isinstance(x, str) and os.path.isfile(x)]
             narrator = re.sub(r"[^A-Za-z0-9 _-]", "", body.get("narrator") or "").strip()[:40] or "Narrator"
             if not bk or not au:
                 return self.send(400, {"error": "Add the book file and at least one audio file."})
@@ -2858,6 +2878,7 @@ def main():
             unpublish_unfinished()
         except Exception:
             log("unpublish failed:", traceback.format_exc())
+        shutil.rmtree(READY_DIR, ignore_errors=True)  # half-copied audio from an earlier try (ready jobs don't survive a restart)
         threading.Thread(target=queue_saver, daemon=True).start()
     threading.Thread(target=queue_then_saver, daemon=True).start()
     threading.Thread(target=worker, daemon=True).start()
