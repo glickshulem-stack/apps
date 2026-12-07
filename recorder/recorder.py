@@ -27,7 +27,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import books
 import cloud
 
-VERSION = "0.13.0"
+VERSION = "0.13.1"
 
 HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
@@ -1067,9 +1067,16 @@ def make_ready(job):
                     heard += [tuple(x) for x in json.load(f)]
                 continue
             wav = os.path.join(work, "piece.wav")
-            subprocess.run([ffmpeg, "-y", "-loglevel", "error", "-ss", str(p0), "-t", "600", "-i", a, "-ac", "1", "-ar", "16000", wav],
-                           check=True, creationflags=0x08000000 if os.name == "nt" else 0)
-            got = asr_words(wav, offset + p0)
+            if os.path.exists(wav):
+                os.remove(wav)
+            r = subprocess.run([ffmpeg, "-y", "-loglevel", "error", "-ss", str(p0), "-t", "600", "-i", a, "-ac", "1", "-ar", "16000", wav],
+                               capture_output=True, text=True, creationflags=0x08000000 if os.name == "nt" else 0)
+            if r.returncode != 0 or not os.path.exists(wav) or os.path.getsize(wav) < 16000:
+                # 0.13.1: the end of a file (or a damaged spot) gives no sound: nothing to hear there, carry on
+                log("no sound at", os.path.basename(a), p0, "s:", (r.stderr or "")[-200:])
+                got = []
+            else:
+                got = asr_words(wav, offset + p0)
             with open(cache + ".tmp", "w", encoding="utf-8") as f:
                 json.dump(got, f)
             os.replace(cache + ".tmp", cache)

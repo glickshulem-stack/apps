@@ -89,3 +89,4 @@ A Windows program for Su's PC. Su drops in a book (EPUB, PDF or Word) and it rec
 - 0.12.3: Pause/Stop answer within 0.3 s (the sentence being made finishes in the background and is kept); closing the window kills the voice engines (taskkill /T) and quits within 3 s.
 - 0.12.4: ready recordings saved in HOME/ready/jobs.json and restarted at start; each 10-min listened piece cached (heard-<file>-<sec>.json) so a restart skips it; Pause works while listening; Start/Try again on a ready job reruns ready_worker.
 - 0.13.0 (Su picked layout 1 from recorder-layout.png): Recording tab asks 'What do you want to add?' with two tiles (Record a book / Add a ready recording), only the picked one opens (addMode); Graphics card and Make a new voice are folded <details class=fold> rows.
+- 0.13.1: a listening piece ffmpeg can't cut (end of file, damaged spot) is skipped with a log line instead of failing the whole ready recording.
