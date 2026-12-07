@@ -27,7 +27,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import books
 import cloud
 
-VERSION = "0.13.1"
+VERSION = "0.13.2"
 
 HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
@@ -1048,9 +1048,12 @@ def make_ready(job):
     files = sorted(job["audio"], key=natural)
     # 1. listen: each file in 10-minute pieces
     heard, offset = [], 0.0
-    total = sum(audio_secs(ffmpeg, a) for a in files) or 1
+    job["chapter"] = "Checking the audio files"
+    lens = [audio_secs(ffmpeg, a) for a in files]
+    total = sum(lens) or 1
+    log("ready recording: %d audio files, %d listened pieces kept from before" % (len(files), len([x for x in os.listdir(work) if x.startswith("heard-")])))
     for fi, a in enumerate(files):
-        secs = audio_secs(ffmpeg, a)
+        secs = lens[fi]
         for p0 in range(0, int(secs) + 1, 600):
             while job.get("paused") and not job.get("cancel"):
                 job["status"] = "paused"
@@ -1063,6 +1066,7 @@ def make_ready(job):
             job["chapter"] = "Listening: file %d of %d" % (fi + 1, len(files))
             cache = os.path.join(work, "heard-%d-%d.json" % (fi, p0))  # 0.12.4: kept, so a restart skips what was heard
             if os.path.exists(cache):
+                job["chapter"] = "Already heard: file %d of %d (skipping fast)" % (fi + 1, len(files))
                 with open(cache, encoding="utf-8") as f:
                     heard += [tuple(x) for x in json.load(f)]
                 continue
