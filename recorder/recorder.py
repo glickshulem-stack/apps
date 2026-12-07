@@ -27,7 +27,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import books
 import cloud
 
-VERSION = "0.14.0"
+VERSION = "0.14.1"
 
 HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
@@ -2812,8 +2812,8 @@ def install_update():
             env["QR_SWAP"] = "1"
             subprocess.Popen([os.path.join(new, "QuillsongRecorder.exe")], env=env, cwd=new)
             time.sleep(0.5)
-            ENGINE.stop()
-            ENGINE2.stop()
+            ENGINE.stop(True)  # 0.14.1: quit at once, so the new copy can replace this folder
+            ENGINE2.stop(True)
             os._exit(0)
         new = os.path.join(HOME, "QuillsongRecorder-new.exe")
         download(up["url"], new, "update")
@@ -2908,7 +2908,9 @@ def fetch_app(ver, dest):
     z = os.path.join(HOME, "app.zip")
     download(DLZ % ver, z, "Program")
     new = dest + "-new"
-    shutil.rmtree(new, ignore_errors=True)
+    here = os.path.normcase(os.path.dirname(os.path.abspath(sys.executable)))
+    if here == os.path.normcase(new) or (os.path.exists(new) and not shutil.rmtree(new, ignore_errors=True) and os.path.exists(new)):
+        new = dest + "-next%d" % int(time.time())  # 0.14.1: that folder is in use (running from it): unpack beside it
     with zipfile.ZipFile(z) as zz:
         zz.extractall(new)
     os.remove(z)
@@ -2959,12 +2961,15 @@ def install_self():
     vf = os.path.join(INSTALL_DIR, "version.txt")
     if ONEDIR and os.environ.get("QR_SWAP"):  # finishing an update: take the place of the old folder
         try:
-            for _ in range(60):
+            tmp = APP_DIR + "-tmp"  # 0.14.1: copy first, then swap only once the old folder is fully gone
+            shutil.rmtree(tmp, ignore_errors=True)
+            shutil.copytree(os.path.dirname(me), tmp)
+            for _ in range(90):
                 shutil.rmtree(APP_DIR, ignore_errors=True)
                 if not os.path.exists(APP_DIR):
                     break
                 time.sleep(1)
-            shutil.copytree(os.path.dirname(me), APP_DIR)
+            os.replace(tmp, APP_DIR)
             env = clean_env()
             env["QR_HANDED"] = "1"
             subprocess.Popen([APP_EXE], env=env, cwd=APP_DIR)
@@ -2997,7 +3002,7 @@ def install_self():
             make_shortcuts(force=not os.path.exists(mark))
             open(mark, "w").close()
             register_app()
-            for old in (INSTALLED, APP_DIR + "-new"):
+            for old in [INSTALLED, APP_DIR + "-new", APP_DIR + "-tmp"] + [os.path.join(INSTALL_DIR, x) for x in os.listdir(INSTALL_DIR) if x.startswith("app-next")]:
                 if os.path.isfile(old):
                     os.remove(old)
                 elif os.path.isdir(old):
