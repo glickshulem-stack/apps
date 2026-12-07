@@ -27,7 +27,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import books
 import cloud
 
-VERSION = "0.13.5"
+VERSION = "0.13.6"
 
 HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
@@ -1057,12 +1057,15 @@ def cut_audio(ffmpeg, files, starts, lens, lst, t0, t1, out, work):
                     f.write("outpoint %.3f\n" % (t1 - a0))
         tries.append([ffmpeg, "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", part] + enc)
     tries.append([ffmpeg, "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", lst, "-ss", "%.2f" % t0, "-to", "%.2f" % t1] + enc)
+    # 0.13.6: a damaged spot can claim "32 channels": then take only the first channel
+    tries += [[x for x in c if x not in ("-ac", "1")][:-len(enc) + 2] + ["-af", "pan=mono|c0=c0", "-err_detect", "ignore_err"] + enc[2:] for c in tries[:1]]
     for k, cmd in enumerate(tries):
         r = subprocess.run(cmd, capture_output=True, text=True, creationflags=nw)
         if r.returncode == 0 and os.path.exists(out) and os.path.getsize(out) > 0:
             return
         log("cutting failed (try %d) at %.1f-%.1f s:" % (k + 1, t0, t1), (r.stderr or "")[-400:])
-    raise RuntimeError("Could not cut the audio at %.0f s. Press Copy log and send it to Claude." % t0)
+    log("this part of the audio is damaged; silence instead at %.0f-%.0f s" % (t0, t1))
+    subprocess.run([ffmpeg, "-y", "-loglevel", "error", "-f", "lavfi", "-i", "anullsrc=r=24000:cl=mono", "-t", "%.2f" % (t1 - t0)] + enc, check=True, creationflags=nw)
 
 
 def make_ready(job):
@@ -1111,6 +1114,9 @@ def make_ready(job):
                 os.remove(wav)
             r = subprocess.run([ffmpeg, "-y", "-loglevel", "error", "-ss", str(p0), "-t", "600", "-i", a, "-ac", "1", "-ar", "16000", wav],
                                capture_output=True, text=True, creationflags=0x08000000 if os.name == "nt" else 0)
+            if r.returncode != 0:  # 0.13.6: damaged spot ("32 channels"): first channel only
+                r = subprocess.run([ffmpeg, "-y", "-loglevel", "error", "-err_detect", "ignore_err", "-ss", str(p0), "-t", "600", "-i", a,
+                                    "-af", "pan=mono|c0=c0", "-ar", "16000", wav], capture_output=True, text=True, creationflags=0x08000000 if os.name == "nt" else 0)
             if r.returncode != 0 or not os.path.exists(wav) or os.path.getsize(wav) < 16000:
                 # 0.13.1: the end of a file (or a damaged spot) gives no sound: nothing to hear there, carry on
                 log("no sound at", os.path.basename(a), p0, "s:", (r.stderr or "")[-200:])
@@ -1391,7 +1397,10 @@ def babbled(x):
     if not x.get("t"):
         return False
     said = books.speakable(x["t"])
-    return (x["e"] - x["s"]) > (len(said) / 15.0 * 2 + 1.5 if said else 0.5)
+    d = x["e"] - x["s"]
+    if said and len(re.sub(r"[^A-Za-z]", "", said)) >= 8 and d < 0.4:
+        return True  # 0.13.6: skipped (the voice gave no audio, only a short pause): say it again too
+    return d > (len(said) / 15.0 * 2 + 1.5 if said else 0.5)
 
 
 def fix_book(eid):
