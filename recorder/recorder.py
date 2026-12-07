@@ -27,7 +27,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import books
 import cloud
 
-VERSION = "0.13.3"
+VERSION = "0.13.4"
 
 HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
@@ -1170,6 +1170,7 @@ def make_ready(job):
         for a in files:
             f.write("file '%s'\n" % a.replace("'", "'\\''"))
     allch = [ch for o in outs for ch in o[3]]
+    starts = [sum(lens[:i]) for i in range(len(lens))]
     spans = []
     for ch in allch:
         ts = [t[i] for p in ch["paras"] if isinstance(p, list) for s, idx in p for i in idx if t[i]]
@@ -1197,9 +1198,25 @@ def make_ready(job):
             name = "ch%03d" % n
             job["chapter"] = ("Book %d of %d, chapter %d" % (k + 1, len(outs), n)) if len(outs) > 1 else "Making chapter %d" % n
             job["pct"] = round(90 + ci * 10.0 / len(allch), 1)
-            subprocess.run([ffmpeg, "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", lst, "-ss", "%.2f" % t0, "-to", "%.2f" % t1,
-                            "-ac", "1", "-c:a", "aac", "-b:a", "%dk" % AUDIO_KBPS, "-movflags", "+faststart", os.path.join(folder, name + ".m4a")],
-                           check=True, creationflags=0x08000000 if os.name == "nt" else 0)
+            m4a = os.path.join(folder, name + ".m4a")
+            if not (os.path.exists(m4a) and os.path.exists(os.path.join(folder, name + ".json")) and os.path.getmtime(m4a) > os.path.getmtime(job["src"])):
+                # 0.13.4: only the files this chapter lies in, starting at the right spot (before, ffmpeg played the
+                # whole audio from the start for every chapter, so the last chapters took ages)
+                part = os.path.join(work, "part.txt")
+                with open(part, "w", encoding="utf-8") as f:
+                    for fi, a in enumerate(files):
+                        a0, a1 = starts[fi], starts[fi] + lens[fi]
+                        if a1 <= t0 or a0 >= t1:
+                            continue
+                        f.write("file '%s'\n" % a.replace("'", "'\\''"))
+                        if t0 > a0:
+                            f.write("inpoint %.3f\n" % (t0 - a0))
+                        if t1 < a1:
+                            f.write("outpoint %.3f\n" % (t1 - a0))
+                subprocess.run([ffmpeg, "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", part,
+                                "-ac", "1", "-c:a", "aac", "-b:a", "%dk" % AUDIO_KBPS, "-movflags", "+faststart", m4a + ".tmp.m4a"],
+                               check=True, creationflags=0x08000000 if os.name == "nt" else 0)
+                os.replace(m4a + ".tmp.m4a", m4a)
             paras_out, last = [], 0.0
             for p in ch["paras"]:
                 if isinstance(p, dict):
