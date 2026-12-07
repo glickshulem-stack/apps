@@ -27,7 +27,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import books
 import cloud
 
-VERSION = "0.13.6"
+VERSION = "0.14.0"
 
 HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
@@ -1670,6 +1670,49 @@ def unpublish_unfinished():
             remove_book(eid)
 
 
+def set_series_number(eid, n):
+    """0.14.0 (Su): set which book is which number in a series; 0 = 'Not a book' (hidden, off the website).
+    The others move up or down so the numbers stay 1, 2, 3... and every book's "of" is the new count."""
+    folder = entry_folder(eid)
+    with open(os.path.join(folder, "book.json"), encoding="utf-8") as f:
+        me = json.load(f)
+    sid, voice = (me.get("series") or {}).get("id"), os.path.basename(folder)
+    if not sid:
+        return
+    sibs = []  # (eid, folder, meta) of the same series in the same voice
+    for d in os.listdir(OUT):
+        vf = os.path.join(OUT, d, "v", voice)
+        try:
+            with open(os.path.join(vf, "book.json"), encoding="utf-8") as f:
+                m = json.load(f)
+        except Exception:
+            continue
+        if (m.get("series") or {}).get("id") == sid:
+            e = entry_of(vf)
+            sibs.append((e, vf, me if e == eid else m))
+    shown = sorted([x for x in sibs if not x[2].get("hidden") and x[0] != eid], key=lambda x: x[2]["series"].get("number", 99))
+    if n > 0:
+        shown.insert(min(n, len(shown) + 1) - 1, (eid, folder, me))
+    me["hidden"] = n <= 0
+    for i, (e, vf, m) in enumerate(shown):
+        m["series"]["number"], m["series"]["of"] = i + 1, len(shown)
+    if n <= 0:
+        me["series"]["number"], me["series"]["of"] = 0, len(shown)
+    online = load_settings().get("online_books", {})
+    for e, vf, m in sibs:
+        with open(os.path.join(vf, "book.json"), "w", encoding="utf-8") as f:
+            json.dump(m, f, ensure_ascii=False, indent=1)
+        if e in online and CLOUD.signed_in():
+            try:
+                if m.get("hidden"):
+                    remove_book(e)
+                else:
+                    CLOUD.put_file(e.split("/")[0], "v/%s/book.json" % voice, json.dumps(m, ensure_ascii=False).encode(), "application/json")
+            except Exception:
+                log("series number upload failed:", traceback.format_exc())
+    log("series numbers:", sid, [(x[2]["series"]["number"], x[0]) for x in shown], "hidden" if n <= 0 else "")
+
+
 def set_cover(eid, folder, data):
     """0.9.0: Su picks a book's cover (a picture from the book or an own photo); it goes on the website too."""
     top = os.path.join(OUT, eid.split("/")[0])
@@ -1939,6 +1982,13 @@ def entry_of(folder):
 
 def upload_folder(folder):
     eid = entry_of(folder)
+    try:
+        with open(os.path.join(folder, "book.json"), encoding="utf-8") as f:
+            if json.load(f).get("hidden"):
+                log("not uploading (marked Not a book):", eid)
+                return
+    except Exception:
+        pass
     parts = eid.split("/")
     bid, voice = parts[0], (parts[2] if len(parts) == 3 else None)
     UPLOADS[eid] = {"status": "uploading", "pct": 0}
@@ -2040,7 +2090,7 @@ def local_books():
             except Exception:
                 continue
             u = UPLOADS.get(eid, {})
-            out.append({"id": eid, "title": m.get("title") or d, "voice": m.get("voice"), "series": m.get("series"),
+            out.append({"id": eid, "title": m.get("title") or d, "voice": m.get("voice"), "series": m.get("series"), "hidden": bool(m.get("hidden")),
                         "cover": os.path.exists(os.path.join(OUT, d, "cover.jpg")),
                         "scover": int(os.path.getmtime(os.path.join(OUT, m["series"]["id"], "series-cover.jpg"))) if m.get("series") and os.path.exists(os.path.join(OUT, m["series"]["id"], "series-cover.jpg")) else 0,
                         "cv": int(os.path.getmtime(os.path.join(OUT, d, "cover.jpg"))) if os.path.exists(os.path.join(OUT, d, "cover.jpg")) else 0,
@@ -2391,6 +2441,16 @@ class Handler(BaseHTTPRequestHandler):
                     STATE["jobs"].append(job)
             return self.send(200, {"ok": True, "books": len(book.get("parts") or [1])})
         body = json.loads(data or b"{}")
+        if self.path == "/seriesnum":
+            folder = entry_folder(body.get("id"))
+            if not folder or not os.path.exists(os.path.join(folder, "book.json")):
+                return self.send(400, {"error": "Book not found."})
+            try:
+                set_series_number(body["id"], int(body.get("n") or 0))
+            except Exception as e:
+                log("series number failed:", traceback.format_exc())
+                return self.send(400, {"error": str(e)})
+            return self.send(200, {"ok": True})
         if self.path == "/readystart":
             jid = re.sub(r"[^0-9]", "", str(body.get("job", "")))
             d = os.path.join(READY_DIR, jid)
