@@ -3,6 +3,7 @@
 Opens a small navy & gold window (a local page shown in Edge app mode).
 The voice runs in CrispASR (a ready-made program for Windows + NVIDIA) with Mistral's Voxtral voice.
 """
+from concurrent.futures import TimeoutError as FutureTimeout
 import json
 import os
 import queue
@@ -26,7 +27,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import books
 import cloud
 
-VERSION = "0.12.2"
+VERSION = "0.12.3"
 
 HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
@@ -427,6 +428,15 @@ ATTEST = {"consent_attestation": "Designed voice made with Breeze voice design, 
           "marking_attestation": "I will disclose this is AI-generated.", "spoken_disclaimer": False}
 
 
+def kill_tree(proc):
+    try:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True, creationflags=0x08000000)
+        proc.kill()
+    except Exception:
+        pass
+
+
 class Engine:
     def __init__(self, port=None, logname="engine-log.txt", test_env="QR_ENGINE_URL"):
         self.proc = None
@@ -476,13 +486,16 @@ class Engine:
             time.sleep(1)
         raise RuntimeError("The voice engine took too long to load")
 
-    def stop(self):
+    def stop(self, fast=False):
         if self.proc and self.proc.poll() is None:
-            self.proc.terminate()
-            try:
-                self.proc.wait(20)
-            except Exception:
-                self.proc.kill()
+            if fast:  # 0.12.3: closing the Recorder ends the voice engine at once
+                kill_tree(self.proc)
+            else:
+                self.proc.terminate()
+                try:
+                    self.proc.wait(20)
+                except Exception:
+                    kill_tree(self.proc)
         self.proc = None
         if not os.environ.get(self.test_env):
             self.url = None
@@ -879,7 +892,7 @@ def record(job):
                 if j not in futs:
                     futs[j] = pool.submit(say_robust, books.speakable(flat[j]), voice, job.get("_eng"))
             nxt[0] += 1
-            return futs.pop(k).result()
+            return futs.pop(k)
 
         job["_pool"] = pool
         for pi, para in enumerate(ch["paras"]):
@@ -897,7 +910,28 @@ def record(job):
                     job["status"] = "recording"
                 if job.get("cancel"):
                     raise InterruptedError()
-                r, clip = next_clip()
+                fut = next_clip()
+                while True:  # 0.12.3: Pause/Stop answer at once; a sentence already being made finishes in the background (kept)
+                    try:
+                        r, clip = fut.result(timeout=0.3)
+                        break
+                    except FutureTimeout:
+                        pass
+                    if job.get("cancel"):
+                        raise InterruptedError()
+                    if job.get("paused"):
+                        job["status"] = "paused"
+                        want_live()
+                if job.get("cancel"):
+                    raise InterruptedError()
+                while job.get("paused") and not job.get("cancel"):
+                    job["status"] = "paused"
+                    want_live()
+                    time.sleep(0.5)
+                if job.get("cancel"):
+                    raise InterruptedError()
+                if job["status"] == "paused":
+                    job["status"] = "recording"
                 if clip is None:  # the voice could not say it at all: a short pause instead of stopping the book
                     log("SKIPPED sentence (voice gave no audio):", s)
                     job.setdefault("skipped", []).append({"chapter": ch["title"], "text": s})
@@ -2934,6 +2968,10 @@ def main():
         threading.Thread(target=make_sure_visible, daemon=True).start()
         webview.start()
         log("window closed")
+        threading.Timer(3, lambda: os._exit(0)).start()  # 0.12.3: never left running after the window is closed
+        ENGINE.stop(True)
+        ENGINE2.stop(True)
+        os._exit(0)
     except Exception:
         log("own window failed, using Edge:", traceback.format_exc())
         open_window(url)
