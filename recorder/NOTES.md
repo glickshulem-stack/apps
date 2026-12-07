@@ -90,3 +90,4 @@ A Windows program for Su's PC. Su drops in a book (EPUB, PDF or Word) and it rec
 - 0.12.4: ready recordings saved in HOME/ready/jobs.json and restarted at start; each 10-min listened piece cached (heard-<file>-<sec>.json) so a restart skips it; Pause works while listening; Start/Try again on a ready job reruns ready_worker.
 - 0.13.0 (Su picked layout 1 from recorder-layout.png): Recording tab asks 'What do you want to add?' with two tiles (Record a book / Add a ready recording), only the picked one opens (addMode); Graphics card and Make a new voice are folded <details class=fold> rows.
 - 0.13.1: a listening piece ffmpeg can't cut (end of file, damaged spot) is skipped with a log line instead of failing the whole ready recording.
+- 0.13.2: listening shows 'Already heard: file X (skipping fast)' for cached pieces; log line counts kept pieces (Su thought Try again restarted).
