@@ -26,7 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import books
 import cloud
 
-VERSION = "0.11.0"
+VERSION = "0.12.0"
 
 HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
@@ -990,26 +990,30 @@ def audio_secs(ffmpeg, path):
     return int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3)) if m else 0
 
 
+def natural(name):
+    """'Book 2 part 10' after 'Book 2 part 9': numbers inside file names sort as numbers."""
+    return [int(x) if x.isdigit() else x.lower() for x in re.split(r"(\d+)", os.path.basename(name))]
+
+
 def make_ready(job):
     """0.11.0 (Su): a book + a real person's recording -> a normal saved book. The audio is listened to (words with
-    times), the words are lined up with the book's text, and each sentence gets its time. Same format as recorded books."""
+    times), the words are lined up with the book's text, and each sentence gets its time. Same format as recorded books.
+    0.12.0: a whole series in one file (Harry Potter 1-7) + all its audio files at once -> one book per part, each
+    getting its own stretch of the audio. Audio files are taken in name order (part 2 before part 10)."""
     ffmpeg = ensure_ffmpeg()
     work = job["work"]
     with open(job["src"], "rb") as f:
-        book = books.read_book(job["name"], f.read())
-    book.pop("parts", None)
+        whole = books.read_book(job["name"], f.read())
+    whole.pop("unsplit", None)
+    parts = split_parts(whole)
     narrator = job["voice"]
-    top = os.path.join(OUT, slug(book["title"]))
-    folder = os.path.join(top, "v", narrator)
-    os.makedirs(folder, exist_ok=True)
-    job["title"], job["folder"] = book["title"], folder
-    files = job["audio"]
+    job["title"] = whole["title"]
+    files = sorted(job["audio"], key=natural)
     # 1. listen: each file in 10-minute pieces
-    heard, offset, lens = [], 0.0, []
+    heard, offset = [], 0.0
     total = sum(audio_secs(ffmpeg, a) for a in files) or 1
     for fi, a in enumerate(files):
         secs = audio_secs(ffmpeg, a)
-        lens.append(secs)
         for p0 in range(0, int(secs) + 1, 600):
             if job.get("cancel"):
                 raise InterruptedError()
@@ -1021,33 +1025,39 @@ def make_ready(job):
             job["pct"] = round(done * 90.0 / total, 1)
             job["chapter"] = "Listening: file %d of %d" % (fi + 1, len(files))
         offset += secs
-    # 2. the book's sentences and words
+    # 2. every part's sentences and words, in one long row (so the audio can run across books)
     norm = lambda s: re.sub(r"[^a-z0-9]", "", s.lower())
-    chapters, bwords, imgs = [], [], {}
-    images = book.get("images") or {}
-    for ch in book["chapters"]:
-        paras = []
-        for p in ch.get("layout") or ch["paras"]:
-            if p.startswith(books.IMG):
-                src = p[len(books.IMG):]
-                if src in images:
-                    if src not in imgs:
-                        ext = (src.rsplit(".", 1)[-1].lower() if "." in src else "jpg").replace("jpeg", "jpg")
-                        imgs[src] = "img/i%03d.%s" % (len(imgs) + 1, ext if ext in IMG_TYPES else "jpg")
-                        os.makedirs(os.path.join(folder, "img"), exist_ok=True)
-                        with open(os.path.join(folder, imgs[src]), "wb") as f:
-                            f.write(images[src])
-                    paras.append({"img": imgs[src]})
-                continue
-            sents = []
-            for s in books.sentences(p):
-                idx = []
-                for tok in s.split():
-                    idx.append(len(bwords))
-                    bwords.append(norm(tok))
-                sents.append((s, idx))
-            paras.append(sents)
-        chapters.append({"title": ch["title"], "paras": paras})
+    bwords, outs = [], []
+    for k, book in enumerate(parts):
+        top = os.path.join(OUT, slug(book["title"]))
+        folder = os.path.join(top, "v", narrator)
+        os.makedirs(folder, exist_ok=True)
+        chapters, imgs = [], {}
+        images = book.get("images") or {}
+        for ch in book["chapters"]:
+            paras = []
+            for p in ch.get("layout") or ch["paras"]:
+                if p.startswith(books.IMG):
+                    src = p[len(books.IMG):]
+                    if src in images:
+                        if src not in imgs:
+                            ext = (src.rsplit(".", 1)[-1].lower() if "." in src else "jpg").replace("jpeg", "jpg")
+                            imgs[src] = "img/i%03d.%s" % (len(imgs) + 1, ext if ext in IMG_TYPES else "jpg")
+                            os.makedirs(os.path.join(folder, "img"), exist_ok=True)
+                            with open(os.path.join(folder, imgs[src]), "wb") as f:
+                                f.write(images[src])
+                        paras.append({"img": imgs[src]})
+                    continue
+                sents = []
+                for s in books.sentences(p):
+                    idx = []
+                    for tok in s.split():
+                        idx.append(len(bwords))
+                        bwords.append(norm(tok))
+                    sents.append((s, idx))
+                paras.append(sents)
+            chapters.append({"title": ch["title"], "paras": paras})
+        outs.append((book, top, folder, chapters))
     # 3. line them up
     job["chapter"] = "Matching words to the book"
     hw = [norm(w[0]) for w in heard]
@@ -1076,7 +1086,7 @@ def make_ready(job):
             i += 1
             j += 1
     known = [i for i, x in enumerate(t) if x]
-    if len(known) < len(bwords) * 0.3:
+    if len(known) < len(bwords) * 0.3 and len(parts) == 1:
         raise RuntimeError("The recording doesn't seem to match this book (only %d%% of the words were found)." % (len(known) * 100 // max(1, len(bwords))))
     for i in range(len(t)):  # words not heard clearly: between their neighbours
         if t[i] is None:
@@ -1084,59 +1094,77 @@ def make_ready(job):
             nxt = next((t[j] for j in range(i + 1, len(t)) if t[j]), None)
             if prev and nxt:
                 t[i] = (prev[1], prev[1])
-    # 4. chapters: cut the audio, write the same files as a recording
+    # 4. chapters: cut the audio, write the same files as a recording (one book per part)
     lst = os.path.join(work, "all.txt")
     with open(lst, "w", encoding="utf-8") as f:
         for a in files:
             f.write("file '%s'\n" % a.replace("'", "'\\''"))
-    meta = {"format": 1, "title": book["title"], "author": book["author"], "voice": narrator, "engine": "ready",
-            "recorder": VERSION, "cover": "cover.jpg" if book.get("cover") else None, "chapters": []}
-    if book.get("cover"):
-        for name in ("cover.jpg", "cover-book.jpg"):
-            with open(os.path.join(top, name), "wb") as f:
-                f.write(book["cover"])
+    allch = [ch for o in outs for ch in o[3]]
     spans = []
-    for ch in chapters:
+    for ch in allch:
         ts = [t[i] for p in ch["paras"] if isinstance(p, list) for s, idx in p for i in idx if t[i]]
         spans.append((ts[0][0], ts[-1][1]) if ts else None)
-    n = 0
-    for ci, ch in enumerate(chapters):
-        if not spans[ci] or job.get("cancel"):
-            continue  # not read aloud (e.g. a contents page)
-        n += 1
-        nxt = next((spans[j][0] for j in range(ci + 1, len(chapters)) if spans[j]), None)
-        t0 = max(0.0, spans[ci][0] - 0.3)
-        t1 = (nxt - 0.05) if nxt else offset
-        name = "ch%03d" % n
-        job["chapter"] = "Making chapter %d" % n
-        job["pct"] = round(90 + ci * 10.0 / len(chapters), 1)
-        subprocess.run([ffmpeg, "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", lst, "-ss", "%.2f" % t0, "-to", "%.2f" % t1,
-                        "-ac", "1", "-c:a", "aac", "-b:a", "%dk" % AUDIO_KBPS, "-movflags", "+faststart", os.path.join(folder, name + ".m4a")],
-                       check=True, creationflags=0x08000000 if os.name == "nt" else 0)
-        paras_out, last = [], 0.0
-        for p in ch["paras"]:
-            if isinstance(p, dict):
-                paras_out.append([{"img": p["img"], "t": "", "s": round(last, 2), "e": round(last, 2), "w": []}])
-                continue
-            sents = []
-            for s, idx in p:
-                ws = [t[i] for i in idx if t[i]]
-                if not ws:
-                    ws = [(last + t0, last + t0)]
-                a, z = max(ws[0][0] - t0, last), max(ws[-1][1] - t0, last)
-                w = [[round(max(x[0] - t0, 0), 2), round(max(x[1] - t0, 0), 2)] for x in (t[i] or (a + t0, a + t0) for i in idx)]
-                sents.append({"t": s, "s": round(a, 2), "e": round(z, 2), "w": w})
-                last = z
-            paras_out.append(sents)
-        info = {"title": ch["title"], "voice": narrator, "engine": "ready", "duration": round(t1 - t0, 2), "paras": paras_out}
-        with open(os.path.join(folder, name + ".json"), "w", encoding="utf-8") as f:
-            json.dump(info, f, ensure_ascii=False, separators=(",", ":"))
-        meta["chapters"].append({"title": ch["title"], "audio": name + ".m4a", "text": name + ".json", "duration": info["duration"]})
-    meta["duration"] = round(sum(c["duration"] for c in meta["chapters"]), 2)
-    with open(os.path.join(folder, "book.json"), "w", encoding="utf-8") as f:
-        json.dump(meta, f, ensure_ascii=False, indent=1)
-    shutil.copy2(job["src"], os.path.join(top, "source." + job["name"].rsplit(".", 1)[-1].lower()))
-    log("ready recording done:", book["title"], narrator, n, "chapters,", "%d%% of words matched" % (len(known) * 100 // max(1, len(bwords))))
+    gi, made, missing = 0, [], []
+    for k, (book, top, folder, chapters) in enumerate(outs):
+        meta = {"format": 1, "title": book["title"], "author": book["author"], "voice": narrator, "engine": "ready",
+                "recorder": VERSION, "cover": "cover.jpg" if book.get("cover") else None, "chapters": []}
+        if book.get("series"):
+            meta["series"] = book["series"]
+        if book.get("cover"):
+            with open(os.path.join(top, "cover.jpg"), "wb") as f:
+                f.write(book["cover"])
+            with open(os.path.join(top, "cover-book.jpg"), "wb") as f:
+                f.write(book.get("book_cover") or book["cover"])
+        n = 0
+        for ch in chapters:
+            ci, gi = gi, gi + 1
+            if not spans[ci] or job.get("cancel"):
+                continue  # not read aloud (e.g. a contents page)
+            n += 1
+            nxt = next((spans[j][0] for j in range(ci + 1, len(allch)) if spans[j]), None)
+            t0 = max(0.0, spans[ci][0] - 0.3)
+            t1 = (nxt - 0.05) if nxt else offset
+            name = "ch%03d" % n
+            job["chapter"] = ("Book %d of %d, chapter %d" % (k + 1, len(outs), n)) if len(outs) > 1 else "Making chapter %d" % n
+            job["pct"] = round(90 + ci * 10.0 / len(allch), 1)
+            subprocess.run([ffmpeg, "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", lst, "-ss", "%.2f" % t0, "-to", "%.2f" % t1,
+                            "-ac", "1", "-c:a", "aac", "-b:a", "%dk" % AUDIO_KBPS, "-movflags", "+faststart", os.path.join(folder, name + ".m4a")],
+                           check=True, creationflags=0x08000000 if os.name == "nt" else 0)
+            paras_out, last = [], 0.0
+            for p in ch["paras"]:
+                if isinstance(p, dict):
+                    paras_out.append([{"img": p["img"], "t": "", "s": round(last, 2), "e": round(last, 2), "w": []}])
+                    continue
+                sents = []
+                for s, idx in p:
+                    ws = [t[i] for i in idx if t[i]]
+                    if not ws:
+                        ws = [(last + t0, last + t0)]
+                    a, z = max(ws[0][0] - t0, last), max(ws[-1][1] - t0, last)
+                    w = [[round(max(x[0] - t0, 0), 2), round(max(x[1] - t0, 0), 2)] for x in (t[i] or (a + t0, a + t0) for i in idx)]
+                    sents.append({"t": s, "s": round(a, 2), "e": round(z, 2), "w": w})
+                    last = z
+                paras_out.append(sents)
+            info = {"title": ch["title"], "voice": narrator, "engine": "ready", "duration": round(t1 - t0, 2), "paras": paras_out}
+            with open(os.path.join(folder, name + ".json"), "w", encoding="utf-8") as f:
+                json.dump(info, f, ensure_ascii=False, separators=(",", ":"))
+            meta["chapters"].append({"title": ch["title"], "audio": name + ".m4a", "text": name + ".json", "duration": info["duration"]})
+        if not meta["chapters"]:  # no audio for this book (e.g. only books 1-3 were added)
+            missing.append(book["title"])
+            shutil.rmtree(folder, ignore_errors=True)
+            continue
+        meta["duration"] = round(sum(c["duration"] for c in meta["chapters"]), 2)
+        with open(os.path.join(folder, "book.json"), "w", encoding="utf-8") as f:
+            json.dump(meta, f, ensure_ascii=False, indent=1)
+        shutil.copy2(job["src"], os.path.join(top, "source." + job["name"].rsplit(".", 1)[-1].lower()))
+        made.append(folder)
+    if not made:
+        raise RuntimeError("The recording doesn't seem to match this book (only %d%% of the words were found)." % (len(known) * 100 // max(1, len(bwords))))
+    job["folders"] = made
+    job["folder"] = made[0]
+    job["title"] = whole["title"] + (" (%d books)" % len(made) if len(made) > 1 else "")
+    log("ready recording done:", whole["title"], narrator, len(made), "books,", "%d%% of words matched" % (len(known) * 100 // max(1, len(bwords))),
+        ("no audio for: " + ", ".join(missing)) if missing else "")
 
 
 def ready_worker(job):
@@ -1146,7 +1174,8 @@ def ready_worker(job):
         job["status"], job["pct"], job["chapter"] = "done", 100, None
         shutil.rmtree(job["work"], ignore_errors=True)
         if CLOUD.signed_in() and job.get("publish", True):
-            upload_then(job)
+            for fd in job.get("folders") or [job["folder"]]:
+                upload_folder(fd)
     except InterruptedError:
         job["status"] = "stopped"
     except Exception as e:
