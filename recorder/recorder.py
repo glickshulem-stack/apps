@@ -27,7 +27,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import books
 import cloud
 
-VERSION = "0.13.4"
+VERSION = "0.13.5"
 
 HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
@@ -1032,6 +1032,39 @@ def natural(name):
     return [int(x) if x.isdigit() else x.lower() for x in re.split(r"(\d+)", name.replace("\\", "/"))]
 
 
+def cut_audio(ffmpeg, files, starts, lens, lst, t0, t1, out, work):
+    """0.13.5: one chapter's audio. Inside one file: seek straight to it. Across files: a short list with in/out
+    points. If that fails, the slow old way (whole list), so a book never fails here."""
+    nw = 0x08000000 if os.name == "nt" else 0
+    enc = ["-ac", "1", "-c:a", "aac", "-b:a", "%dk" % AUDIO_KBPS, "-movflags", "+faststart", out]
+    hit = [fi for fi in range(len(files)) if starts[fi] < t1 and starts[fi] + lens[fi] > t0]
+    if t1 - t0 < 0.2 or not hit:
+        subprocess.run([ffmpeg, "-y", "-loglevel", "error", "-f", "lavfi", "-i", "anullsrc=r=24000:cl=mono", "-t", "0.5"] + enc, check=True, creationflags=nw)
+        return
+    tries = []
+    if len(hit) == 1:
+        fi = hit[0]
+        tries.append([ffmpeg, "-y", "-loglevel", "error", "-ss", "%.3f" % max(0, t0 - starts[fi]), "-i", files[fi], "-t", "%.3f" % (t1 - t0)] + enc)
+    elif hit:
+        part = os.path.join(work, "part.txt")
+        with open(part, "w", encoding="utf-8") as f:
+            for fi in hit:
+                a0, a1 = starts[fi], starts[fi] + lens[fi]
+                f.write("file '%s'\n" % files[fi].replace("'", "'\\''"))
+                if t0 > a0:
+                    f.write("inpoint %.3f\n" % (t0 - a0))
+                if t1 < a1:
+                    f.write("outpoint %.3f\n" % (t1 - a0))
+        tries.append([ffmpeg, "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", part] + enc)
+    tries.append([ffmpeg, "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", lst, "-ss", "%.2f" % t0, "-to", "%.2f" % t1] + enc)
+    for k, cmd in enumerate(tries):
+        r = subprocess.run(cmd, capture_output=True, text=True, creationflags=nw)
+        if r.returncode == 0 and os.path.exists(out) and os.path.getsize(out) > 0:
+            return
+        log("cutting failed (try %d) at %.1f-%.1f s:" % (k + 1, t0, t1), (r.stderr or "")[-400:])
+    raise RuntimeError("Could not cut the audio at %.0f s. Press Copy log and send it to Claude." % t0)
+
+
 def make_ready(job):
     """0.11.0 (Su): a book + a real person's recording -> a normal saved book. The audio is listened to (words with
     times), the words are lined up with the book's text, and each sentence gets its time. Same format as recorded books.
@@ -1202,20 +1235,7 @@ def make_ready(job):
             if not (os.path.exists(m4a) and os.path.exists(os.path.join(folder, name + ".json")) and os.path.getmtime(m4a) > os.path.getmtime(job["src"])):
                 # 0.13.4: only the files this chapter lies in, starting at the right spot (before, ffmpeg played the
                 # whole audio from the start for every chapter, so the last chapters took ages)
-                part = os.path.join(work, "part.txt")
-                with open(part, "w", encoding="utf-8") as f:
-                    for fi, a in enumerate(files):
-                        a0, a1 = starts[fi], starts[fi] + lens[fi]
-                        if a1 <= t0 or a0 >= t1:
-                            continue
-                        f.write("file '%s'\n" % a.replace("'", "'\\''"))
-                        if t0 > a0:
-                            f.write("inpoint %.3f\n" % (t0 - a0))
-                        if t1 < a1:
-                            f.write("outpoint %.3f\n" % (t1 - a0))
-                subprocess.run([ffmpeg, "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", part,
-                                "-ac", "1", "-c:a", "aac", "-b:a", "%dk" % AUDIO_KBPS, "-movflags", "+faststart", m4a + ".tmp.m4a"],
-                               check=True, creationflags=0x08000000 if os.name == "nt" else 0)
+                cut_audio(ffmpeg, files, starts, lens, lst, t0, t1, m4a + ".tmp.m4a", work)
                 os.replace(m4a + ".tmp.m4a", m4a)
             paras_out, last = [], 0.0
             for p in ch["paras"]:
