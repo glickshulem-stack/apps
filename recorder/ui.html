@@ -112,7 +112,7 @@
 <div id="drop" class="off">Drop a book here<small>EPUB, PDF or Word · or click to pick a file</small></div>
 <div id="addMsg" style="display:none"></div>
 <div class="card" id="readyCard"><b style="color:var(--goldhi)">🎧 Add a ready recording</b>
-  <div class="muted" style="font-size:13px;margin:4px 0 10px">A real person's audiobook. The Recorder matches every sentence to the book, so the website can highlight as it plays. Add it again with another narrator name for a second narration of the same book.</div>
+  <div class="muted" style="font-size:13px;margin:4px 0 10px">A real person's audiobook. The Recorder matches every sentence to the book, so the website can highlight as it plays. Add it again with another narrator name for a second narration of the same book. A whole series in one file (like Harry Potter 1-7)? Add the one file and ALL the audio files at once: each book gets its own part of the audio. Files are taken in name order.</div>
   <div style="display:flex;gap:12px;flex-wrap:wrap">
     <label class="drop2" id="rBookL">📖 Book file<br><small id="rBookN">EPUB, PDF or Word</small><input type="file" id="rBook" accept=".epub,.pdf,.docx" style="display:none" onchange="$('rBookN').textContent=this.files[0]?this.files[0].name+' ✓':''"></label>
     <label class="drop2">🎧 Audio files<br><small id="rAudN">MP3, M4B, M4A… one or many</small><input type="file" id="rAud" accept="audio/*,.m4b" multiple style="display:none" onchange="$('rAudN').textContent=this.files.length+' file(s) ✓'"></label>
@@ -357,7 +357,7 @@ setTimeout(loadUsage, 1500); setInterval(()=>{ if(tab==='books') loadUsage(); },
 let openSeries = {};
 async function addReady(){
   const bk=$('rBook').files[0], au=[...$('rAud').files]; if(!bk||!au.length) return say('Pick the book file and the audio files first.');
-  const job=String(Date.now()), up=(f,kind,i)=>fetch('/readyfile?job='+job+'&kind='+kind+'&name='+encodeURIComponent((kind==='audio'?String(i).padStart(3,'0')+'-':'')+f.name),{method:'POST',body:f});
+  const job=String(Date.now()), up=(f,kind,i)=>fetch('/readyfile?job='+job+'&kind='+kind+'&name='+encodeURIComponent(f.name),{method:'POST',body:f});
   $('rMsg').textContent='Adding the book…'; await up(bk,'book',0);
   for (let i=0;i<au.length;i++){ $('rMsg').textContent='Adding audio '+(i+1)+' of '+au.length+'…'; await up(au[i],'audio',i); }
   const r = await post('/readystart',{job, narrator:$('rNar').value}); $('rMsg').textContent = r.error ? r.error : 'Started. It shows in the list below.'; refresh();
