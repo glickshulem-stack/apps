@@ -26,7 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import books
 import cloud
 
-VERSION = "0.12.0"
+VERSION = "0.12.1"
 
 HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
@@ -2153,7 +2153,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path.startswith("/readyfile?"):  # 0.11.0: one file of a ready recording (the book, or one audio file)
             q = urllib.parse.parse_qs(self.path.split("?", 1)[1])
             jid = re.sub(r"[^0-9]", "", q.get("job", [""])[0])
-            name = re.sub(r"[^A-Za-z0-9 ._()-]", "_", os.path.basename(q.get("name", ["file"])[0]))[-80:]
+            name = re.sub(r"[^A-Za-z0-9 ._()-]", "_", os.path.basename(q.get("name", ["file"])[0]))[-150:]
             if not jid:
                 return self.send(400, {"error": "no job"})
             d = os.path.join(READY_DIR, jid)
