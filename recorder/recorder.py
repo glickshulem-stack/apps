@@ -27,7 +27,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import books
 import cloud
 
-VERSION = "0.15.1"
+VERSION = "0.15.2"
 
 HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
@@ -57,7 +57,10 @@ def log(*a):
                 f.write(line + "\n")
         except OSError:
             pass
-    print(line, flush=True)
+    try:  # 0.15.2: a Windows console can't show every letter ('charmap' error): never let that stop a book
+        print(line, flush=True)
+    except Exception:
+        pass
 
 
 def load_settings():
