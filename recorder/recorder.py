@@ -27,7 +27,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import books
 import cloud
 
-VERSION = "0.14.1"
+VERSION = "0.15.0"
 
 HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
@@ -1068,6 +1068,91 @@ def cut_audio(ffmpeg, files, starts, lens, lst, t0, t1, out, work):
     subprocess.run([ffmpeg, "-y", "-loglevel", "error", "-f", "lavfi", "-i", "anullsrc=r=24000:cl=mono", "-t", "%.2f" % (t1 - t0)] + enc, check=True, creationflags=nw)
 
 
+def align_words(bw, hw, heard, N=4):
+    """0.15.0: line up the book's words with the heard words. Anchors first: runs of N words found exactly once in
+    both, kept only where they go forward together (longest rising chain), so pages the narrator doesn't read
+    (credits, contents) and words he adds (intro) are simply passed over. Then a careful walk between anchors."""
+    import bisect
+    def uniq(ws):
+        seen, dup = {}, set()
+        for k in range(len(ws) - N + 1):
+            g = tuple(ws[k:k + N])
+            if not all(g):
+                continue
+            if g in seen:
+                dup.add(g)
+            else:
+                seen[g] = k
+        return {g: k for g, k in seen.items() if g not in dup}
+    ub, uh = uniq(bw), uniq(hw)
+    pairs = sorted((ub[g], uh[g]) for g in ub.keys() & uh.keys())
+    # longest chain rising in both (patience sort on j)
+    tails, tidx, prev = [], [], [-1] * len(pairs)
+    for k, (i, j) in enumerate(pairs):
+        p = bisect.bisect_left(tails, j)
+        if p == len(tails):
+            tails.append(j)
+            tidx.append(k)
+        else:
+            tails[p], tidx[p] = j, k
+        prev[k] = tidx[p - 1] if p else -1
+    chain, k = [], (tidx[-1] if tidx else -1)
+    while k >= 0:
+        chain.append(pairs[k])
+        k = prev[k]
+    chain.reverse()
+    t = [None] * len(bw)
+    for i, j in chain:
+        for d in range(N):
+            t[i + d] = (heard[j + d][1], heard[j + d][2])
+    # between anchors: walk in order, only equal words get a time
+    bounds = [(-N, -N)] + chain + [(len(bw), len(hw))]
+    for (i0, j0), (i1, j1) in zip(bounds, bounds[1:]):
+        i, j = i0 + N, j0 + N
+        if i0 < 0:  # before the first anchor: only close to it (the narrator's intro and the front pages don't match)
+            i, j = max(0, i1 - 60), max(0, j1 - 60)
+        if i1 >= len(bw) and j1 >= len(hw) and chain:
+            i1, j1 = min(i1, i + 400), min(j1, j + 400)
+        while i < i1 and j < j1:
+            if bw[i] and bw[i] == hw[j]:
+                t[i] = (heard[j][1], heard[j][2])
+                i += 1
+                j += 1
+                continue
+            best = None
+            for d in range(1, 12):
+                for di, dj in ((0, d), (d, 0), (d, d)):
+                    ii, jj = i + di, j + dj
+                    if ii < i1 and jj < j1 and bw[ii] and bw[ii] == hw[jj]:
+                        best = (ii, jj)
+                        break
+                if best:
+                    break
+            i, j = best if best else (i + 1, j + 1)
+    log("matching: %d anchors, %d%% of words timed" % (len(chain), sum(1 for x in t if x) * 100 // max(1, len(t))))
+    return t
+
+
+def fill_gaps(t):
+    """Words not heard clearly get times spread evenly between the heard words around them (inside a stretch of
+    at most 80 words; longer stretches, like a contents page the narrator skips, stay untimed)."""
+    i, n = 0, len(t)
+    while i < n:
+        if t[i] is not None:
+            i += 1
+            continue
+        k = i
+        while k < n and t[k] is None:
+            k += 1
+        if i > 0 and k < n and k - i <= 80:
+            a, z = t[i - 1][1], t[k][0]
+            step = max(0.0, z - a) / (k - i + 1)
+            for m in range(i, k):
+                x = a + step * (m - i + 1)
+                t[m] = (x - step * 0.9, x)
+        i = k
+
+
 def make_ready(job):
     """0.11.0 (Su): a book + a real person's recording -> a normal saved book. The audio is listened to (words with
     times), the words are lined up with the book's text, and each sentence gets its time. Same format as recorded books.
@@ -1080,7 +1165,10 @@ def make_ready(job):
     # 1. listen: each file in 10-minute pieces
     heard, offset = [], 0.0
     job["chapter"] = "Checking the audio files"
-    lf = os.path.join(work, "lens.json")  # 0.13.3: kept, so a restart doesn't check every file again
+    import hashlib  # 0.15.0: what was heard is kept for good (per set of audio files), so matching can be redone without listening again
+    keep = os.path.join(HOME, "heard", hashlib.sha1("|".join(os.path.basename(a) + ":%d" % os.path.getsize(a) for a in files).encode()).hexdigest()[:16])
+    os.makedirs(keep, exist_ok=True)
+    lf = os.path.join(keep, "lens.json")  # 0.13.3: kept, so a restart doesn't check every file again
     try:
         with open(lf, encoding="utf-8") as f:
             lens = json.load(f)
@@ -1090,7 +1178,7 @@ def make_ready(job):
         with open(lf, "w", encoding="utf-8") as f:
             json.dump(lens, f)
     total = sum(lens) or 1
-    log("ready recording: %d audio files, %d listened pieces kept from before" % (len(files), len([x for x in os.listdir(work) if x.startswith("heard-")])))
+    log("ready recording: %d audio files, %d listened pieces kept from before" % (len(files), len([x for x in os.listdir(keep) if x.startswith("heard-")])))
     for fi, a in enumerate(files):
         secs = lens[fi]
         for p0 in range(0, int(secs) + 1, 600):
@@ -1103,7 +1191,9 @@ def make_ready(job):
             done = offset + min(p0 + 600, secs)
             job["pct"] = round(done * 90.0 / total, 1)
             job["chapter"] = "Listening: file %d of %d" % (fi + 1, len(files))
-            cache = os.path.join(work, "heard-%d-%d.json" % (fi, p0))  # 0.12.4: kept, so a restart skips what was heard
+            cache = os.path.join(keep, "heard-%d-%d.json" % (fi, p0))  # 0.12.4: kept, so a restart skips what was heard
+            if not os.path.exists(cache) and os.path.exists(os.path.join(work, os.path.basename(cache))):
+                shutil.copy2(os.path.join(work, os.path.basename(cache)), cache)
             if os.path.exists(cache):
                 job["chapter"] = "Already heard: file %d of %d (skipping fast)" % (fi + 1, len(files))
                 with open(cache, encoding="utf-8") as f:
@@ -1170,39 +1260,11 @@ def make_ready(job):
     # 3. line them up
     job["chapter"] = "Matching words to the book"
     hw = [norm(w[0]) for w in heard]
-    t = [None] * len(bwords)
-    i = j = 0
-    K = 40
-    while i < len(bwords) and j < len(hw):  # walk both in order; on a mismatch, find the nearest place they agree again
-        if bwords[i] and bwords[i] == hw[j]:
-            t[i] = (heard[j][1], heard[j][2])
-            i += 1
-            j += 1
-            continue
-        best = None
-        for d in range(1, K):
-            for di, dj in ((0, d), (d, 0), (d, d)):
-                ii, jj = i + di, j + dj
-                if ii < len(bwords) and jj < len(hw) and bwords[ii] and bwords[ii] == hw[jj] and \
-                        (ii + 1 >= len(bwords) or jj + 1 >= len(hw) or bwords[ii + 1] == hw[jj + 1]):
-                    best = (ii, jj)
-                    break
-            if best:
-                break
-        if best:
-            i, j = best
-        else:
-            i += 1
-            j += 1
+    t = align_words(bwords, hw, heard)
     known = [i for i, x in enumerate(t) if x]
     if len(known) < len(bwords) * 0.3 and len(parts) == 1:
         raise RuntimeError("The recording doesn't seem to match this book (only %d%% of the words were found)." % (len(known) * 100 // max(1, len(bwords))))
-    for i in range(len(t)):  # words not heard clearly: between their neighbours
-        if t[i] is None:
-            prev = next((t[j] for j in range(i - 1, -1, -1) if t[j]), None)
-            nxt = next((t[j] for j in range(i + 1, len(t)) if t[j]), None)
-            if prev and nxt:
-                t[i] = (prev[1], prev[1])
+    fill_gaps(t)
     # 4. chapters: cut the audio, write the same files as a recording (one book per part)
     lst = os.path.join(work, "all.txt")
     with open(lst, "w", encoding="utf-8") as f:
@@ -1238,7 +1300,12 @@ def make_ready(job):
             job["chapter"] = ("Book %d of %d, chapter %d" % (k + 1, len(outs), n)) if len(outs) > 1 else "Making chapter %d" % n
             job["pct"] = round(90 + ci * 10.0 / len(allch), 1)
             m4a = os.path.join(folder, name + ".m4a")
-            if not (os.path.exists(m4a) and os.path.exists(os.path.join(folder, name + ".json")) and os.path.getmtime(m4a) > os.path.getmtime(job["src"])):
+            try:  # 0.15.0: an already made chapter is reused only if it was cut at exactly the same place
+                with open(os.path.join(folder, name + ".json"), encoding="utf-8") as f:
+                    same = json.load(f).get("cut") == [round(t0, 2), round(t1, 2)] and os.path.exists(m4a)
+            except Exception:
+                same = False
+            if not same:
                 # 0.13.4: only the files this chapter lies in, starting at the right spot (before, ffmpeg played the
                 # whole audio from the start for every chapter, so the last chapters took ages)
                 cut_audio(ffmpeg, files, starts, lens, lst, t0, t1, m4a + ".tmp.m4a", work)
@@ -1258,7 +1325,8 @@ def make_ready(job):
                     sents.append({"t": s, "s": round(a, 2), "e": round(z, 2), "w": w})
                     last = z
                 paras_out.append(sents)
-            info = {"title": ch["title"], "voice": narrator, "engine": "ready", "duration": round(t1 - t0, 2), "paras": paras_out}
+            info = {"title": ch["title"], "voice": narrator, "engine": "ready", "duration": round(t1 - t0, 2), "paras": paras_out,
+                    "cut": [round(t0, 2), round(t1, 2)]}
             with open(os.path.join(folder, name + ".json"), "w", encoding="utf-8") as f:
                 json.dump(info, f, ensure_ascii=False, separators=(",", ":"))
             meta["chapters"].append({"title": ch["title"], "audio": name + ".m4a", "text": name + ".json", "duration": info["duration"]})
