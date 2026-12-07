@@ -27,7 +27,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import books
 import cloud
 
-VERSION = "0.15.0"
+VERSION = "0.15.1"
 
 HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
@@ -1109,8 +1109,16 @@ def align_words(bw, hw, heard, N=4):
     bounds = [(-N, -N)] + chain + [(len(bw), len(hw))]
     for (i0, j0), (i1, j1) in zip(bounds, bounds[1:]):
         i, j = i0 + N, j0 + N
-        if i0 < 0:  # before the first anchor: only close to it (the narrator's intro and the front pages don't match)
-            i, j = max(0, i1 - 60), max(0, j1 - 60)
+        if i0 < 0:  # 0.15.1: before the first anchor, walk BACK from it and stop where book and audio stop agreeing
+            ii, jj, miss = i1 - 1, j1 - 1, 0
+            while ii >= 0 and jj >= 0 and miss < 3:
+                if bw[ii] and bw[ii] == hw[jj]:
+                    t[ii] = (heard[jj][1], heard[jj][2])
+                    miss = 0
+                else:
+                    miss += 1
+                ii, jj = ii - 1, jj - 1
+            continue
         if i1 >= len(bw) and j1 >= len(hw) and chain:
             i1, j1 = min(i1, i + 400), min(j1, j + 400)
         while i < i1 and j < j1:
@@ -1123,8 +1131,8 @@ def align_words(bw, hw, heard, N=4):
             for d in range(1, 12):
                 for di, dj in ((0, d), (d, 0), (d, d)):
                     ii, jj = i + di, j + dj
-                    if ii < i1 and jj < j1 and bw[ii] and bw[ii] == hw[jj]:
-                        best = (ii, jj)
+                    if ii + 1 < i1 and jj + 1 < j1 and bw[ii] and bw[ii] == hw[jj] and bw[ii + 1] == hw[jj + 1]:
+                        best = (ii, jj)  # 0.15.1: two words must agree, so a lone "the" in an extra sentence isn't taken
                         break
                 if best:
                     break
