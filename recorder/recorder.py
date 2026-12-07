@@ -27,7 +27,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import books
 import cloud
 
-VERSION = "0.12.3"
+VERSION = "0.12.4"
 
 HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
@@ -1052,15 +1052,28 @@ def make_ready(job):
     for fi, a in enumerate(files):
         secs = audio_secs(ffmpeg, a)
         for p0 in range(0, int(secs) + 1, 600):
+            while job.get("paused") and not job.get("cancel"):
+                job["status"] = "paused"
+                time.sleep(0.5)
+            job["status"] = "recording"
             if job.get("cancel"):
                 raise InterruptedError()
-            wav = os.path.join(work, "piece.wav")
-            subprocess.run([ffmpeg, "-y", "-loglevel", "error", "-ss", str(p0), "-t", "600", "-i", a, "-ac", "1", "-ar", "16000", wav],
-                           check=True, creationflags=0x08000000 if os.name == "nt" else 0)
-            heard += asr_words(wav, offset + p0)
             done = offset + min(p0 + 600, secs)
             job["pct"] = round(done * 90.0 / total, 1)
             job["chapter"] = "Listening: file %d of %d" % (fi + 1, len(files))
+            cache = os.path.join(work, "heard-%d-%d.json" % (fi, p0))  # 0.12.4: kept, so a restart skips what was heard
+            if os.path.exists(cache):
+                with open(cache, encoding="utf-8") as f:
+                    heard += [tuple(x) for x in json.load(f)]
+                continue
+            wav = os.path.join(work, "piece.wav")
+            subprocess.run([ffmpeg, "-y", "-loglevel", "error", "-ss", str(p0), "-t", "600", "-i", a, "-ac", "1", "-ar", "16000", wav],
+                           check=True, creationflags=0x08000000 if os.name == "nt" else 0)
+            got = asr_words(wav, offset + p0)
+            with open(cache + ".tmp", "w", encoding="utf-8") as f:
+                json.dump(got, f)
+            os.replace(cache + ".tmp", cache)
+            heard += got
         offset += secs
     # 2. every part's sentences and words, in one long row (so the audio can run across books)
     norm = lambda s: re.sub(r"[^a-z0-9]", "", s.lower())
@@ -1204,7 +1217,47 @@ def make_ready(job):
         ("no audio for: " + ", ".join(missing)) if missing else "")
 
 
+READY_FILE = os.path.join(READY_DIR, "jobs.json")
+READY_KEYS = ("id", "name", "title", "src", "audio", "work", "voice", "publish", "ready")
+
+
+def save_ready():
+    try:
+        keep = [dict({k: j.get(k) for k in READY_KEYS}, status=j["status"]) for j in list(STATE["jobs"])
+                if j.get("ready") and j["status"] != "done" and not j.get("remove")]
+        os.makedirs(READY_DIR, exist_ok=True)
+        with open(READY_FILE + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(keep, f)
+        os.replace(READY_FILE + ".tmp", READY_FILE)
+    except Exception:
+        log("save_ready failed:", traceback.format_exc())
+
+
+def load_ready():
+    try:
+        with open(READY_FILE, encoding="utf-8") as f:
+            saved = json.load(f)
+    except Exception:
+        saved = []
+    ids = set()
+    for j in saved:
+        if not os.path.exists(j.get("src") or ""):
+            continue
+        ids.add(j["id"])
+        go = j.get("status") in ("waiting", "recording")
+        j.update(status="waiting" if go else "stopped", pct=0, chapters=None)
+        with LOCK:
+            STATE["jobs"].append(j)
+        if go:
+            threading.Thread(target=ready_worker, args=(j,), daemon=True).start()
+    for d in os.listdir(READY_DIR) if os.path.isdir(READY_DIR) else []:  # leftovers of finished or removed ones
+        if d.isdigit() and d not in ids:
+            shutil.rmtree(os.path.join(READY_DIR, d), ignore_errors=True)
+    log("ready recordings carried on:", len(ids))
+
+
 def ready_worker(job):
+    save_ready()
     try:
         job["status"] = "recording"
         make_ready(job)
@@ -1218,6 +1271,7 @@ def ready_worker(job):
     except Exception as e:
         log("ready recording failed:", traceback.format_exc())
         job["status"], job["error"] = "failed", str(e)[:300]
+    save_ready()
 
 
 def relayout(info, layout):
@@ -2332,6 +2386,10 @@ class Handler(BaseHTTPRequestHandler):
                     j["live"] = bool(body.get("on"))
                     if j["live"]:
                         j["publish"] = True
+                elif act == "start" and j.get("ready") and j["status"] in ("stopped", "failed"):  # 0.12.4: a ready recording carries on
+                    j.pop("cancel", None), j.pop("paused", None), j.pop("error", None)
+                    j["status"] = "waiting"
+                    threading.Thread(target=ready_worker, args=(j,), daemon=True).start()
                 elif act == "start" and j["status"] in ("ready", "stopped", "failed"):
                     vs = [v for v in (body.get("voices") or []) if v in STATE["voices"]]
                     if vs:
@@ -2912,7 +2970,7 @@ def main():
             unpublish_unfinished()
         except Exception:
             log("unpublish failed:", traceback.format_exc())
-        shutil.rmtree(READY_DIR, ignore_errors=True)  # half-copied audio from an earlier try (ready jobs don't survive a restart)
+        load_ready()  # 0.12.4: ready recordings carry on after a restart (listening done so far is kept)
         threading.Thread(target=queue_saver, daemon=True).start()
     threading.Thread(target=queue_then_saver, daemon=True).start()
     threading.Thread(target=worker, daemon=True).start()
