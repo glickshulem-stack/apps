@@ -79,6 +79,7 @@
   details.fold{background:var(--card);border:1px solid var(--line);border-radius:12px;margin-top:10px}details.fold>summary{list-style:none;cursor:pointer;padding:12px 14px;display:flex;justify-content:space-between;color:var(--goldhi);font-weight:600}
   details.fold>summary::-webkit-details-marker{display:none}details.fold>summary i{color:var(--muted);font-style:normal;font-weight:400;font-size:13px}details.fold>summary i:after{content:" ▸"}details.fold[open]>summary i:after{content:" ▾"}
   details.fold>.in{padding:0 14px 12px}details.fold .card{margin:0;border:none;padding:0;background:none}
+  .numsel{background:var(--input);color:var(--goldhi);border:1px solid var(--gold);border-radius:6px;padding:2px 6px;font-size:13px}
 </style>
 </head>
 <body>
@@ -324,7 +325,7 @@ function drawBooks(){ // 0.9.9: opening a book or series draws at once from what
   B.forEach(b => { if (!b.series) { list.push(b); return; } const k=b.series.id;
     if (!seen[k]) { seen[k] = {stack:true, id:'s:'+k, sid:k, title:b.series.title, parts:[], cover:b.cover, coverId:b.id}; list.push(seen[k]); }
     seen[k].parts.push(b); });
-  list.forEach(x => x.parts && x.parts.sort((a,c)=>a.series.number-c.series.number));
+  list.forEach(x => x.parts && x.parts.sort((a,c)=>(a.hidden?999:a.series.number)-(c.hidden?999:c.series.number)));
   const img = (id, cv) => '/bookfile?id='+encodeURIComponent(id)+'&f=cover.jpg&v='+(cv||0);
   const face = (b, t, sub, click, stack) => '<div class="im'+(stack?' st':'')+'" onclick="'+click+'">'+(b.cover ? '<img src="'+img(b.coverId||b.id, b.cv)+'">' : '<div class="ph" style="background:'+coverColor(t)+'">'+esc(t)+'<div style="font-size:12px;margin-top:8px">'+esc(sub)+'</div></div>')+(b.up==='uploading'?'<div class="pb"><i style="width:'+(b.pct||0)+'%"></i></div>':'')+'</div>';
   const tileOf = b => {
@@ -341,8 +342,10 @@ function drawBooks(){ // 0.9.9: opening a book or series draws at once from what
     else if (on) acts += A('upload','⬆ Upload');
     if (!b.unfinished) acts = '<a onclick="pickCover(\''+id+'\')">🖼 Change cover</a>' + A('fix','🩺 Fix reading') + acts;
     acts += A('open','📁 Folder') + (delAsk===b.id ? '<a style="color:#e57" onclick="bookAct(\''+id+'\',\'delete\')">Tap again to delete</a>' : '<a onclick="delAsk=\''+id+'\';drawBooks();setTimeout(()=>{delAsk=null;drawBooks()},4000)">🗑 Delete</a>');
-    const t = b.title, sub = b.series ? 'Book '+b.series.number+' of '+b.series.of : '';
-    const tile = '<div class="bk">'+face(b, t, sub, 'listen(\''+id+'\')')+'<div class="cap">'+esc(b.series?sub:t)+'<br>'+(b.online?'✓ ':'')+b.hours+' h</div></div>';
+    const t = b.title, sub = b.series ? (b.hidden ? 'Not a book' : 'Book '+b.series.number+' of '+b.series.of) : '';
+    const numSel = b.series ? '<select class="numsel" onclick="event.stopPropagation()" onchange="setNum(\''+id+'\',this.value)"><option value="0"'+(b.hidden?' selected':'')+'>Not a book</option>'
+      +Array.from({length:(b.series.of||1)+(b.hidden?1:0)},(_,i)=>'<option value="'+(i+1)+'"'+(!b.hidden&&b.series.number===i+1?' selected':'')+'>Book '+(i+1)+'</option>').join('')+'</select>' : '';
+    const tile = '<div class="bk"'+(b.hidden?' style="opacity:.45"':'')+'>'+face(b, t, sub, 'listen(\''+id+'\')')+'<div class="cap">'+(b.series?numSel:esc(t))+'<br>'+(b.online?'✓ ':'')+b.hours+' h</div></div>';
     const all = moreCh[b.id], chs = b.chapters.map((c,i)=>'<a title="'+esc(c||'')+'" onclick="listen(\''+id+'\','+i+')"><b>▶</b>'+(i+1)+'. '+esc(c||('Chapter '+(i+1)))+'</a>');
     const panel = '<div class="lsp" id="'+lsId(b.id)+'" style="display:'+(openLs[b.id]?'':'none')+'"><span class="x" onclick="listen(\''+id+'\')">✕</span>'+(b.cover?'<img class="big" src="'+img(b.id,b.cv)+'">':'')
       +'<div style="flex:1;min-width:260px"><div style="font-size:19px;font-weight:600;padding-right:24px">'+esc(b.title)+'</div><div style="margin-top:8px"><span class="chip">'+st+'</span><span class="chip">'+esc(nice(b.voice||''))+'</span><span class="chip">'+b.hours+' h</span><span class="chip">'+b.chapters.length+' chapters</span></div>'
@@ -354,7 +357,7 @@ function drawBooks(){ // 0.9.9: opening a book or series draws at once from what
   const rows = items => { let h=''; for (let i=0;i<items.length;i+=per){ const g=items.slice(i,i+per); h += '<div class="row"><div class="plank"></div>'+g.map(x=>x[0]).join('')+'</div>'+g.map(x=>x[1]).join(''); } return h; };
   const html = list.length ? rows(list.map(x => {
     if (!x.stack) return tileOf(x);
-    const sid=esc(x.sid), first = x.parts.find(p=>p.cover) || x.parts[0], sc = x.parts.find(p=>p.scover);
+    const sid=esc(x.sid), first = x.parts.find(p=>p.cover&&!p.hidden) || x.parts[0], sc = x.parts.find(p=>p.scover);
     const on = x.parts.filter(p=>p.online).length, click = 'openSeries[\''+sid+'\']=!openSeries[\''+sid+'\'];drawBooks()';
     const tile = '<div class="bk">'+(sc ? '<div class="im st" onclick="'+click+'"><img src="/seriescover?sid='+encodeURIComponent(x.sid)+'&v='+sc.scover+'"></div>' : face({cover:first.cover, coverId:first.id, cv:first.cv}, x.title, x.parts.length+' books', click, true))+'<div class="cap">'+esc(x.title)+'<br>'+x.parts.length+' books'+(on?' · ✓ '+on+' online':'')+'</div></div>';
     return [tile, openSeries[x.sid] ? '<div class="lsp ser"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><b style="font-size:18px">'+esc(x.title)+'</b><span class="chip">'+x.parts.length+' books</span>'+(on?'<span class="chip">✓ '+on+' online</span>':'')+'<span style="flex:1"></span><a class="pill" onclick="pickSeriesCover(\''+sid+'\')">🖼 Series cover</a>'+(state && state.signedIn && x.parts.some(p=>!p.online && p.up!=='uploading') ? '<a class="pill" onclick="uploadSeries(\''+esc(x.parts.filter(p=>!p.online && p.up!=='uploading').map(p=>p.id).join('|'))+'\')">⬆ Upload series</a>' : '')+'<span style="cursor:pointer;color:var(--muted);font-size:16px;margin-left:6px" onclick="'+click+'">✕</span></div><div class="pics" id="spk-'+lsId(x.sid)+'" data-parts="'+esc(x.parts.map(p=>p.id).join('|'))+'"></div><div class="shelf">'+rows(x.parts.map(tileOf))+'</div></div>' : ''];
@@ -369,6 +372,7 @@ async function loadUsage(){ try{ const u = await (await fetch('/usage')).json();
 }catch(e){} }
 setTimeout(loadUsage, 1500); setInterval(()=>{ if(tab==='books') loadUsage(); }, 300000);
 let openSeries = {};
+async function setNum(id,n){ const r=await post('/seriesnum',{id,n:+n}); if(r.error) say(r.error); loadBooks(); }
 let rPaths=[];
 async function addMode(m){ $('tRec').classList.toggle('sel',m==='rec'); $('tReady').classList.toggle('sel',m==='ready'); $('modeRec').style.display=m==='rec'?'':'none'; $('readyCard').style.display=m==='ready'?'':'none'; }
 async function pickAud(mode){ const r=await (await fetch('/pickaudio?'+mode)).json(); if(r.error) return say(r.error); if(!r.paths.length) return;
