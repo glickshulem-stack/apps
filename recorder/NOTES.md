@@ -91,3 +91,4 @@ A Windows program for Su's PC. Su drops in a book (EPUB, PDF or Word) and it rec
 - 0.13.0 (Su picked layout 1 from recorder-layout.png): Recording tab asks 'What do you want to add?' with two tiles (Record a book / Add a ready recording), only the picked one opens (addMode); Graphics card and Make a new voice are folded <details class=fold> rows.
 - 0.13.1: a listening piece ffmpeg can't cut (end of file, damaged spot) is skipped with a log line instead of failing the whole ready recording.
 - 0.13.2: listening shows 'Already heard: file X (skipping fast)' for cached pieces; log line counts kept pieces (Su thought Try again restarted).
+- 0.13.3: ready recordings resume first at start (load_ready before load_queue), listening runs before the big book is read, audio lengths cached (lens.json): resume begins skipping within seconds.

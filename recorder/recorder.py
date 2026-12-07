@@ -27,7 +27,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import books
 import cloud
 
-VERSION = "0.13.2"
+VERSION = "0.13.3"
 
 HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
@@ -1039,17 +1039,20 @@ def make_ready(job):
     getting its own stretch of the audio. Audio files are taken in name order (part 2 before part 10)."""
     ffmpeg = ensure_ffmpeg()
     work = job["work"]
-    with open(job["src"], "rb") as f:
-        whole = books.read_book(job["name"], f.read())
-    whole.pop("unsplit", None)
-    parts = split_parts(whole)
     narrator = job["voice"]
-    job["title"] = whole["title"]
     files = sorted(job["audio"], key=natural)
     # 1. listen: each file in 10-minute pieces
     heard, offset = [], 0.0
     job["chapter"] = "Checking the audio files"
-    lens = [audio_secs(ffmpeg, a) for a in files]
+    lf = os.path.join(work, "lens.json")  # 0.13.3: kept, so a restart doesn't check every file again
+    try:
+        with open(lf, encoding="utf-8") as f:
+            lens = json.load(f)
+        assert len(lens) == len(files)
+    except Exception:
+        lens = [audio_secs(ffmpeg, a) for a in files]
+        with open(lf, "w", encoding="utf-8") as f:
+            json.dump(lens, f)
     total = sum(lens) or 1
     log("ready recording: %d audio files, %d listened pieces kept from before" % (len(files), len([x for x in os.listdir(work) if x.startswith("heard-")])))
     for fi, a in enumerate(files):
@@ -1086,6 +1089,12 @@ def make_ready(job):
             os.replace(cache + ".tmp", cache)
             heard += got
         offset += secs
+    job["chapter"] = "Reading the book"
+    with open(job["src"], "rb") as f:
+        whole = books.read_book(job["name"], f.read())
+    whole.pop("unsplit", None)
+    parts = split_parts(whole)
+    job["title"] = whole["title"]
     # 2. every part's sentences and words, in one long row (so the audio can run across books)
     norm = lambda s: re.sub(r"[^a-z0-9]", "", s.lower())
     bwords, outs = [], []
@@ -2972,6 +2981,7 @@ def main():
     srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     threading.Thread(target=setup_thread, daemon=True).start()
     def queue_then_saver():  # reading big books can take a while: never hold up the window for it
+        load_ready()  # 0.12.4: ready recordings carry on after a restart; 0.13.3: first, so they start at once
         load_queue()
         try:
             repair_series()
@@ -2981,7 +2991,6 @@ def main():
             unpublish_unfinished()
         except Exception:
             log("unpublish failed:", traceback.format_exc())
-        load_ready()  # 0.12.4: ready recordings carry on after a restart (listening done so far is kept)
         threading.Thread(target=queue_saver, daemon=True).start()
     threading.Thread(target=queue_then_saver, daemon=True).start()
     threading.Thread(target=worker, daemon=True).start()
