@@ -74,6 +74,11 @@
   .item .acts{display:flex;gap:6px;flex-shrink:0}
   .idea{display:inline-block;background:var(--input);border:1px solid var(--line);border-radius:14px;padding:4px 10px;margin:0 6px 6px 0;font-size:13px;cursor:pointer;color:var(--text)}
   .idea:hover{border-color:var(--gold)}
+  .pick2{display:flex;gap:12px;margin:6px 0 4px}.pick2 .tile{flex:1;background:var(--card);border:2px solid var(--line);border-radius:12px;padding:18px;text-align:center;cursor:pointer}
+  .pick2 .tile b{display:block;color:var(--goldhi);font-size:17px;margin:4px 0}.pick2 .tile small{color:var(--muted)}.pick2 .tile.sel{border-color:var(--gold)}.pick2 .tile:hover{border-color:var(--gold)}
+  details.fold{background:var(--card);border:1px solid var(--line);border-radius:12px;margin-top:10px}details.fold>summary{list-style:none;cursor:pointer;padding:12px 14px;display:flex;justify-content:space-between;color:var(--goldhi);font-weight:600}
+  details.fold>summary::-webkit-details-marker{display:none}details.fold>summary i{color:var(--muted);font-style:normal;font-weight:400;font-size:13px}details.fold>summary i:after{content:" ▸"}details.fold[open]>summary i:after{content:" ▾"}
+  details.fold>.in{padding:0 14px 12px}details.fold .card{margin:0;border:none;padding:0;background:none}
 </style>
 </head>
 <body>
@@ -102,6 +107,9 @@
   <div class="seg"><button id="eng-breeze" onclick="setEngine('breeze')">Breeze</button><button id="eng-voxtral" onclick="setEngine('voxtral')">Voxtral</button></div>
 </div>
 
+<div style="color:var(--muted);margin-top:6px">What do you want to add?</div>
+<div class="pick2"><div class="tile" id="tRec" onclick="addMode('rec')">🎙<b>Record a book</b><small>The AI voice reads it</small></div><div class="tile" id="tReady" onclick="addMode('ready')">🎧<b>Add a ready recording</b><small>A narrator's audiobook</small></div></div>
+<div id="modeRec" style="display:none">
 <div class="card row" id="voiceCard" style="display:none">
   <span>Voice</span>
   <select id="voice" onchange="post('/voice',{voice:this.value})"></select>
@@ -111,7 +119,8 @@
 
 <div id="drop" class="off">Drop a book here<small>EPUB, PDF or Word · or click to pick a file</small></div>
 <div id="addMsg" style="display:none"></div>
-<div class="card" id="readyCard"><b style="color:var(--goldhi)">🎧 Add a ready recording</b>
+</div>
+<div class="card" id="readyCard" style="display:none"><b style="color:var(--goldhi)">🎧 Add a ready recording</b>
   <div class="muted" style="font-size:13px;margin:4px 0 10px">A real person's audiobook. The Recorder matches every sentence to the book, so the website can highlight as it plays. Add it again with another narrator name for a second narration of the same book. A whole series in one file (like Harry Potter 1-7)? Add the one file and ALL the audio files at once: each book gets its own part of the audio. Files are taken in name order.</div>
   <div style="display:flex;gap:12px;flex-wrap:wrap">
     <label class="drop2" id="rBookL">📖 Book file<br><small id="rBookN">EPUB, PDF or Word</small><input type="file" id="rBook" accept=".epub,.pdf,.docx" style="display:none" onchange="$('rBookN').textContent=this.files[0]?this.files[0].name+' ✓':''"></label>
@@ -122,13 +131,15 @@
 </div>
 <div id="toast" onclick="this.style.display='none'" style="display:none;position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#2a3753;color:#f1f3f8;border:1px solid #d4a64a;border-radius:10px;padding:12px 18px;z-index:50;max-width:80%;font-size:14px"></div>
 <input type="file" id="pick" accept=".epub,.pdf,.docx" multiple style="display:none">
-<div class="card" id="gpuCard" style="font-size:13px">
-  <div class="row" style="justify-content:space-between"><b style="color:var(--goldhi)">Graphics card</b>
+<div id="jobs"></div>
+<details class="fold"><summary>Graphics card <i id="gpuSum"></i></summary><div class="in"><div class="card" id="gpuCard" style="font-size:13px">
+  <div class="row" style="justify-content:space-between"><span></span>
   <span>Breeze: <span class="seg" style="display:inline-flex"><button id="en-1" onclick="setEngines(1)" title="One book at a time; the PC stays freer">One at a time</button><button id="en-2" onclick="setEngines(2)" title="Two copies of Breeze: two books record side by side">Two books at once</button></span></span></div>
   <div id="en2" style="margin-top:4px"></div>
   <div id="gpu" class="muted" style="margin-top:6px">…</div>
 </div>
-<div id="jobs"></div>
+</div></details>
+
 </section>
 <section id="p-books">
 <div id="usage" class="muted" style="font-size:13px;margin-top:4px"></div>
@@ -137,13 +148,14 @@
 </section>
 
 <section id="p-voices" style="display:none">
+<details class="fold" id="designFold"><summary>Make a new voice <i></i></summary><div class="in">
 <div class="card" id="designCard" style="display:none">
-  <div style="font-weight:600;color:var(--goldhi)">Make a new voice</div>
   <div class="muted" style="font-size:13px;margin:2px 0 8px">Describe the voice you want. Each try makes a different voice: keep the one you love.</div>
   <textarea id="desc" rows="2" placeholder="A warm, deep male narrator…"></textarea>
   <div class="row" style="margin-top:8px"><button id="makeBtn" onclick="makeVoice()">Make a voice</button><span class="muted" id="makeMsg" style="font-size:13px"></span></div>
   <div class="row" id="keepRow" style="display:none;margin-top:8px"><button class="plain" onclick="playNew()">▶ Play again</button><input id="vname" placeholder="Name, e.g. Clara"><button onclick="keepVoice()">Keep this voice</button></div>
 </div>
+</div></details>
 
 
 <h3 class="sec">Your voices</h3>
@@ -181,6 +193,7 @@ function listen(id, i){ const box=$(lsId(id)); if(i===undefined){ openLs[id]=!op
   const p=box.querySelector('.pl'); p.innerHTML=''; p.appendChild(lAudio); lAudio.play(); }
 async function setEngines(n){ await post('/engines',{n}); refresh(); }
 async function loadGpu(){ try{ const g = await (await fetch('/gpu')).json();
+  $('gpuSum').textContent = g.error ? '' : 'working '+g.use+'% · '+g.temp+'°C';
   $('gpu').innerHTML = g.error ? 'Could not read the graphics card.' : esc(g.name)+' · working <b>'+g.use+'%</b> · '+g.temp+'°C · fan '+g.fan+'% · memory '+(g.mem/1024).toFixed(1)+' of '+(g.memTotal/1024).toFixed(0)+' GB · '+Math.round(g.power)+' W'; }catch(e){} }
 setInterval(()=>{ if(tab==='recording') loadGpu(); }, 3000);
 async function jobAct(id, action, voice){ const b=event&&event.target&&event.target.tagName==='BUTTON'?event.target:null; if(b){ b.textContent={resume:'Resuming…',pause:'Pausing…',stop:'Stopping…',remove:'Removing…',uploadnow:'Uploading…'}[action]||'…'; b.disabled=true; } post('/jobact',{id, action, voice}).then(refresh); }
@@ -357,6 +370,7 @@ async function loadUsage(){ try{ const u = await (await fetch('/usage')).json();
 setTimeout(loadUsage, 1500); setInterval(()=>{ if(tab==='books') loadUsage(); }, 300000);
 let openSeries = {};
 let rPaths=[];
+async function addMode(m){ $('tRec').classList.toggle('sel',m==='rec'); $('tReady').classList.toggle('sel',m==='ready'); $('modeRec').style.display=m==='rec'?'':'none'; $('readyCard').style.display=m==='ready'?'':'none'; }
 async function pickAud(mode){ const r=await (await fetch('/pickaudio?'+mode)).json(); if(r.error) return say(r.error); if(!r.paths.length) return;
   rPaths=r.paths; $('rAudN').textContent=mode==='files'?rPaths.length+' file(s) ✓':'MP3, M4B, M4A… one or many'; $('rDirN').textContent=mode==='folder'?rPaths.length+' audio file(s) ✓':'with Book 1, Book 2… folders inside'; }
 async function addReady(){
@@ -454,6 +468,7 @@ function render(s){
   $('voiceCard').style.display = ready && s.voices.length ? 'flex' : 'none';
   $('eng-breeze').classList.toggle('on', s.engine==='breeze'); $('eng-voxtral').classList.toggle('on', s.engine==='voxtral');
   $('designCard').style.display = ready && s.engine==='breeze' ? '' : 'none';
+  $('designFold').style.display = ready && s.engine==='breeze' ? '' : 'none';
   if (s.engine!=='breeze' && tab==='voices') $('vlist').innerHTML = '<div class="muted">Voices you make live in Breeze. Switch the engine to Breeze on the Books tab.</div>';
   drop.classList.toggle('off', !ready || !s.voices.length);
   const sel = $('voice');
