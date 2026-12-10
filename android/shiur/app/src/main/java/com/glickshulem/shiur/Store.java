@@ -53,6 +53,9 @@ final class Store {
     static boolean remOn(Context c) { return p(c).getBoolean("remOn", false); }
     static int remH(Context c) { return p(c).getInt("remH", 20); }
     static int remM(Context c) { return p(c).getInt("remM", 0); }
+    static int remDays(Context c) { return p(c).getInt("remDays", 63); } // bit per weekday, Sunday = 1; default Sunday-Friday
+    static boolean remNew(Context c) { return p(c).getBoolean("remNew", false); }
+    static void setRemDays(Context c, int days, boolean onlyNew) { p(c).edit().putInt("remDays", days).putBoolean("remNew", onlyNew).apply(); }
     static void setReminder(Context c, boolean on, int h, int m) {
         p(c).edit().putBoolean("remOn", on).putInt("remH", h).putInt("remM", m).apply();
     }

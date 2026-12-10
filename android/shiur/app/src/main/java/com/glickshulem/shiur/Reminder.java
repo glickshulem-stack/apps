@@ -36,10 +36,13 @@ public class Reminder extends BroadcastReceiver {
         schedule(c);
         PendingResult r = goAsync();
         new Thread(() -> {
-            String line = "דריקט צו הערן";
-            try { line = todayLine(c, Bridge.get(Bridge.FEED)); } catch (Exception e) {
-                try { line = todayLine(c, ""); } catch (Exception ignored) {}
-            }
+            int today = Calendar.getInstance().get(Calendar.DAY_OF_WEEK) - 1; // Sunday = 0
+            if ((Store.remDays(c) & (1 << today)) == 0) { r.finish(); return; } // Su turned this day off
+            String line = "דריקט צו הערן", xml = null;
+            try { xml = Bridge.get(Bridge.FEED); } catch (Exception ignored) {}
+            // "Only when there's a new shiur": skip if the feed has no shiur for today (if the feed can't be read, remind anyway).
+            if (xml != null && Store.remNew(c) && !hasToday(xml)) { r.finish(); return; }
+            try { line = todayLine(c, xml == null ? "" : xml); } catch (Exception ignored) {}
             show(c, line);
             r.finish();
         }).start();
@@ -80,6 +83,21 @@ public class Reminder extends BroadcastReceiver {
         if (parsha != null) b.append("פרשת ").append(parsha).append(" · ");
         b.append(DAY[today]).append(" · ").append(hebrewDate(now));
         return b.toString();
+    }
+
+    // Is there a shiur for today among the newest ones, posted in the last day and a half?
+    static boolean hasToday(String xml) {
+        int today = Calendar.getInstance().get(Calendar.DAY_OF_WEEK) - 1;
+        Matcher m = Pattern.compile("<item>.*?<title>(?:<!\\[CDATA\\[)?(.*?)(?:\\]\\]>)?</title>.*?<pubDate>(.*?)</pubDate>", Pattern.DOTALL).matcher(xml);
+        java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss Z", java.util.Locale.US);
+        for (int n = 0; n < 4 && m.find(); n++) {
+            long age;
+            try { age = System.currentTimeMillis() - f.parse(m.group(2).trim()).getTime(); } catch (Exception e) { age = 0; }
+            if (age > 36L * 3600 * 1000) break;
+            int d = dayOf(m.group(1));
+            if (d == today || d == -1) return true;
+        }
+        return false;
     }
 
     // "Mikeitz, Day 5" -> 4 (Thursday); "Leil Shishi" -> 5; "Shabbos" -> 6; else -1
