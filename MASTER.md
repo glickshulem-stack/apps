@@ -36,6 +36,7 @@ Each app folder has a `NOTES.md` with more detail. Read it before starting work 
 | App Vault for Windows | `hub/` installed from Edge/Chrome | (uses the App Vault page) | in progress | PR #26 waits for Su's go |
 | Aurum Studio (video/audio editor) | `apps/studio/` + `android/studio/` | 0.2.0 | paused | Removed from App Vault; nothing to do unless Su asks |
 | YT Family Pay | `apps/ytfamilypay/` + `android/ytfamilypay/` | 0.2.2 | testing | Separate APK (not App Vault). Su tests 0.2.2 (fix: setup Start, Settings Save, Remove did nothing in the app); next 0.3 notifications |
+| Desk Buddy (Arduino build guide, not in App Vault) | `desk-buddy/` (live at glickshulem-stack.github.io/apps/desk-buddy/) | 0.4 | testing | Su tests Step 1 (smiley face on the LED matrix). Next: Step 2, fix the face's orientation + blinking eyes |
 
 ## How releases work
 New app versions AND App Vault page changes (edit `hub-next/` and `get-next/`, never `hub/` or `get/`) go to App Vault Studio only. Su tries them there and presses Publish, which is the only thing that puts them in the public App Vault. See `README.md`.
