@@ -56,4 +56,8 @@ final class Store {
     static void setReminder(Context c, boolean on, int h, int m) {
         p(c).edit().putBoolean("remOn", on).putInt("remH", h).putInt("remM", m).apply();
     }
+
+    // Parsha names (English spelling, simplified -> Hebrew letters), sent by the app for the reminder.
+    static String names(Context c) { return p(c).getString("names", "{}"); }
+    static void setNames(Context c, String json) { p(c).edit().putString("names", json).apply(); }
 }
