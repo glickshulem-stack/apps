@@ -2,7 +2,7 @@
 // Shiurim come from the public podcast feed (the same one YouTube Music uses).
 // In the APK, audio plays in the app's own player service (keeps going with the screen off);
 // the window.Shiur bridge is in android/shiur/.../Bridge.java.
-const VERSION = '0.8.1';
+const VERSION = '0.8.2';
 const FEED = 'https://anchor.fm/s/10b182c00/podcast/rss';
 const SPEEDS = [1, 1.25, 1.5, 2];
 const SPEED_LIST = [0.75, 1, 1.25, 1.5, 1.75, 2];   // tablet: speed button opens this list
@@ -44,6 +44,7 @@ function browserBridge() {
     reminder() { return JSON.stringify(store.get('shiur-rem', { on: false, h: 20, m: 0 })); },
     setReminder(on, h, mi) { store.set('shiur-rem', { on, h, m: mi }); },
     askNotify() {},
+    setNames() {},
     prep() {},
     setPos(id, ms) { const x = m(); x.pos[id] = ms; save(x); },
     ytTitle(id) { fetch('https://www.youtube.com/oembed?format=json&url=' + encodeURIComponent('https://www.youtube.com/watch?v=' + id)).then(r => r.json()).then(j => window.onYtTitle(id, j.title)).catch(() => window.onYtTitle(id, '')); },
@@ -87,6 +88,8 @@ function parseDur(s) {
   return p.reduce((t, n) => t * 60 + (n || 0), 0);
 }
 window.onFeed = xml => {
+  // The daily reminder (Android) reads the feed itself; it needs the parsha names in Hebrew letters.
+  try { S.setNames && S.setNames(JSON.stringify(PARSHA_HE)); } catch (x) {}
   const list = parseFeed(xml);
   if (!list.length) return window.onFeedError('empty');
   const before = eps.length && eps[0].id;
@@ -183,7 +186,10 @@ function day(t) {
   if (diff === 0) return 'היינט'; if (diff === 1) return 'נעכטן';
   return YI_DAYS[d.getDay()] + ' ' + heDate(d, false);
 }
-const isToday = e => new Date(e.date).toDateString() === new Date().toDateString();
+// The weekday from the title ("יום א׳" = Sunday = 0), since the feed posts Sunday's shiur on Saturday night.
+const dayIdx = e => { const i = 'אבגדהוז'.indexOf(dayLetter(e)); return i < 0 ? null : i; };
+const isToday = e => { const i = dayIdx(e), now = new Date();
+  return i === null ? new Date(e.date).toDateString() === now.toDateString() : i === now.getDay() && now - new Date(e.date) < 2 * DAY; };
 
 // Today's shiur if it's out and not finished, else the oldest one not finished yet.
 function topPick() { return pins()[0] || null; }
@@ -369,7 +375,7 @@ function dayLetter(e) {
 }
 function libRow(e) {
   const fin = isDone(e), pos = posOf(e), dur = durOf(e), cur = vid ? vid.e.id === e.id : st.id === e.id;
-  const h = hebrewTitle(e.title, e.full), wd = YI_DAYS[new Date(e.date).getDay()];
+  const h = hebrewTitle(e.title, e.full), di = dayIdx(e), wd = YI_DAYS[di === null ? new Date(e.date).getDay() : di];
   const title = h && h.rest ? `<span class="he" dir="rtl">${esc(h.rest)}</span> · ${wd}` : showTitle(e);
   let sub = [e.ep ? 'שיעור ' + e.ep : '', dur ? long(dur) : ''].filter(Boolean).join(' · ');
   if (!fin && dur && (pos > 30000 || cur)) sub += ` · <b class="left">נאך ${long(dur - pos)}</b>`;

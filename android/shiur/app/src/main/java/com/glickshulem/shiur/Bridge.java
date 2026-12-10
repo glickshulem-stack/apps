@@ -101,6 +101,8 @@ final class Bridge {
     }
     @JavascriptInterface public void setReminder(boolean on, int h, int m) { Store.setReminder(a, on, h, m); Reminder.schedule(a); }
 
+    @JavascriptInterface public void setNames(String json) { Store.setNames(a, json); }
+
     @JavascriptInterface public void askNotify() {
         if (Build.VERSION.SDK_INT >= 33 && a.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             a.runOnUiThread(() -> a.requestPermissions(new String[] { Manifest.permission.POST_NOTIFICATIONS }, 7));
