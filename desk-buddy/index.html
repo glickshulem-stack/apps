@@ -40,7 +40,7 @@ button:focus-visible,.item:focus-within{outline:3px solid var(--teal);outline-of
   <div class="wrap">
     <h1>Desk Buddy guide</h1>
     <span class="ptext" id="ptext">0 / 0</span>
-    <span class="ver">v0.3</span>
+    <span class="ver">v0.4</span>
     <div class="pbar"><i id="pfill"></i></div>
   </div>
 </header>
@@ -76,6 +76,19 @@ button:focus-visible,.item:focus-within{outline:3px solid var(--teal);outline-of
 .pins{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px 18px;font-size:14px;margin:0 0 10px;color:var(--soft)}
 .pins b{font-family:"Space Grotesk";margin-right:4px}
 .note{font-size:14px;color:var(--soft);margin:8px 0 0}
+.layout{display:grid;gap:22px;margin-top:8px}
+.side .panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:16px}
+.ptitle{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:8px}
+.ptitle h3{font-size:19px}.hint{font-size:13px;color:var(--soft)}
+.steps .card:first-of-type{margin-top:12px}
+@media(min-width:1000px){
+  .wrap{max-width:1320px}
+  .layout{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);align-items:start}
+  .side{position:sticky;top:92px;max-height:calc(100vh - 108px);overflow-y:auto;order:2;padding-right:4px}
+  .steps{order:1}
+  .codebox pre{max-height:none}
+}
+@media(min-width:1000px){.layout{grid-template-columns:minmax(0,1fr) minmax(0,1.15fr)}}
 .foot{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:8px 0 48px;color:var(--soft);font-size:14px}
 .reset{background:transparent;color:var(--soft);border:1px solid var(--line)}
 </style>
@@ -85,33 +98,11 @@ button:focus-visible,.item:focus-within{outline:3px solid var(--teal);outline-of
     <p>A little robot with an LED face, clock and motion sensor, made from parts in your drawers. Tick each box as you go. Your ticks are saved on this device.</p>
   </section>
 
-  <div class="stepbadge">STEP 1</div>
-  <h2 style="font-size:clamp(26px,4vw,34px);margin-top:4px">Smiley face on the LED matrix</h2>
-
-  <div class="card" data-group>
-    <div class="chead"><h3>Get your parts</h3><span class="count"></span></div>
-    <ul class="list">
-      <li><label class="item"><input type="checkbox" data-id="p1"><span class="t"><b>ELEGOO UNO R3</b><span class="s">Bottom drawer, next to the keypad</span></span></label></li>
-      <li><label class="item"><input type="checkbox" data-id="p2"><span class="t"><b>Blue USB cable</b><span class="s">"USB Cable" drawer</span></span></label></li>
-      <li><label class="item"><input type="checkbox" data-id="p3"><span class="t"><b>One 8×8 LED matrix</b><span class="s">The square of red dots with 5 pins, in the mixed modules drawer</span></span></label></li>
-      <li><label class="item"><input type="checkbox" data-id="p4"><span class="t"><b>5 female-to-male jumper wires</b><span class="s">One end has a hole, the other end has a pin</span></span></label></li>
-      <li><label class="item"><input type="checkbox" data-id="p5"><span class="t"><b>A breadboard</b><span class="s">White board full of holes, in the top drawers next to the shields</span></span></label></li>
-      <li><label class="item"><input type="checkbox" data-id="p6"><span class="t"><b>2 male-to-male jumper wires</b><span class="s">Pins on both ends</span></span></label></li>
-    </ul>
-  </div>
-
-  <div class="card" data-group>
-    <div class="chead"><h3>Set up your PC (one time only)</h3><span class="count"></span></div>
-    <ul class="list">
-      <li><label class="item"><input type="checkbox" data-id="s1"><span class="t"><b>Install the Arduino IDE</b><span class="s">Free from <a href="https://www.arduino.cc/en/software">arduino.cc/en/software</a></span></span></label></li>
-      <li><label class="item"><input type="checkbox" data-id="s2"><span class="t"><b>Install the LedControl library</b><span class="s">Tools → Manage Libraries → search "LedControl" → Install</span></span></label></li>
-      <li><label class="item"><input type="checkbox" data-id="s3"><span class="t"><b>Pick the board</b><span class="s">Tools → Board → Arduino Uno</span></span></label></li>
-    </ul>
-  </div>
-
-  <div class="card" data-group>
-    <div class="chead"><h3>Wire it up</h3><span class="count"></span></div>
-    <p class="note" style="margin:0 0 12px">The breadboard's two long rails along the edge share power: the <b style="color:#e2362b">red + rail</b> is 5V and the <b style="color:#5b8def">blue − rail</b> is ground. Everything that needs power plugs into them, so later parts (screen, sensors) can share the same power.</p>
+  <div class="layout">
+  <aside class="side">
+    <div class="panel">
+      <div class="ptitle"><h3>Wiring diagram</h3><span class="hint">Step 1</span></div>
+      <p class="note" style="margin:0 0 12px">The breadboard's two long rails along the edge share power: the <b style="color:#e2362b">red + rail</b> is 5V and the <b style="color:#5b8def">blue − rail</b> is ground. Everything that needs power plugs into them, so later parts (screen, sensors) can share the same power.</p>
     <div class="fig">
       <svg viewBox="0 0 780 470" role="img" aria-label="Wiring: UNO 5V and GND go to the breadboard plus and minus rails. Matrix VCC and GND go to the same rails. Matrix DIN goes to UNO pin 10, CS to pin 11, CLK to pin 12.">
         <!-- UNO -->
@@ -166,22 +157,11 @@ button:focus-visible,.item:focus-within{outline:3px solid var(--teal);outline-of
       <div><b style="color:#d4b400">CS</b> "listen now" signal. Tells the matrix the data is for it.</div>
       <div><b style="color:#ff9f1c">CLK</b> clock. A beat that times each bit of data.</div>
     </div>
-    <ul class="list">
-      <li><label class="item"><input type="checkbox" data-id="w0"><span class="t"><b>USB cable unplugged</b><span class="s">Always wire with the power off</span></span></label></li>
-      <li><label class="item"><input type="checkbox" data-id="b1"><span class="t"><b><span class="sw" style="background:#e2362b"></span>UNO 5V → breadboard red + rail</b><span class="s">Male-to-male wire</span></span></label></li>
-      <li><label class="item"><input type="checkbox" data-id="b2"><span class="t"><b><span class="sw" style="background:#5b8def"></span>UNO GND → breadboard blue − rail</b><span class="s">Male-to-male wire</span></span></label></li>
-      <li><label class="item"><input type="checkbox" data-id="w1"><span class="t"><b><span class="sw" style="background:#e2362b"></span>Matrix VCC → red + rail</b><span class="s">Female-to-male wire</span></span></label></li>
-      <li><label class="item"><input type="checkbox" data-id="w2"><span class="t"><b><span class="sw" style="background:#5b8def"></span>Matrix GND → blue − rail</b><span class="s">Female-to-male wire</span></span></label></li>
-      <li><label class="item"><input type="checkbox" data-id="w3n"><span class="t"><b><span class="sw" style="background:#2ec27e"></span>Matrix DIN → UNO pin 10</b><span class="s">Female-to-male wire</span></span></label></li>
-      <li><label class="item"><input type="checkbox" data-id="w5n"><span class="t"><b><span class="sw" style="background:#f5d000"></span>Matrix CS → UNO pin 11</b><span class="s">Female-to-male wire</span></span></label></li>
-      <li><label class="item"><input type="checkbox" data-id="w4n"><span class="t"><b><span class="sw" style="background:#ff9f1c"></span>Matrix CLK → UNO pin 12</b><span class="s">Female-to-male wire</span></span></label></li>
-    </ul>
-    <p class="note">Wire colors don't matter. Use the matrix end marked DIN (the input side), not DOUT.</p>
-  </div>
-
-  <div class="card" data-group>
-    <div class="chead"><h3>Upload the code</h3><span class="count"></span></div>
-    <div class="codebox">
+    
+    </div>
+    <div class="panel">
+      <div class="ptitle"><h3>Code</h3><span class="hint">Copy and paste into Arduino</span></div>
+      <div class="codebox">
       <button class="copy" data-copy="code1">Copy</button>
 <pre id="code1">#include &lt;LedControl.h&gt;
 
@@ -211,6 +191,52 @@ void setup() {
 void loop() {
 }</pre>
     </div>
+    </div>
+  </aside>
+  <div class="steps">
+<div class="stepbadge">STEP 1</div>
+  <h2 style="font-size:clamp(26px,4vw,34px);margin-top:4px">Smiley face on the LED matrix</h2>
+
+  <div class="card" data-group>
+    <div class="chead"><h3>Get your parts</h3><span class="count"></span></div>
+    <ul class="list">
+      <li><label class="item"><input type="checkbox" data-id="p1"><span class="t"><b>ELEGOO UNO R3</b><span class="s">Bottom drawer, next to the keypad</span></span></label></li>
+      <li><label class="item"><input type="checkbox" data-id="p2"><span class="t"><b>Blue USB cable</b><span class="s">"USB Cable" drawer</span></span></label></li>
+      <li><label class="item"><input type="checkbox" data-id="p3"><span class="t"><b>One 8×8 LED matrix</b><span class="s">The square of red dots with 5 pins, in the mixed modules drawer</span></span></label></li>
+      <li><label class="item"><input type="checkbox" data-id="p4"><span class="t"><b>5 female-to-male jumper wires</b><span class="s">One end has a hole, the other end has a pin</span></span></label></li>
+      <li><label class="item"><input type="checkbox" data-id="p5"><span class="t"><b>A breadboard</b><span class="s">White board full of holes, in the top drawers next to the shields</span></span></label></li>
+      <li><label class="item"><input type="checkbox" data-id="p6"><span class="t"><b>2 male-to-male jumper wires</b><span class="s">Pins on both ends</span></span></label></li>
+    </ul>
+  </div>
+
+  <div class="card" data-group>
+    <div class="chead"><h3>Set up your PC (one time only)</h3><span class="count"></span></div>
+    <ul class="list">
+      <li><label class="item"><input type="checkbox" data-id="s1"><span class="t"><b>Install the Arduino IDE</b><span class="s">Free from <a href="https://www.arduino.cc/en/software">arduino.cc/en/software</a></span></span></label></li>
+      <li><label class="item"><input type="checkbox" data-id="s2"><span class="t"><b>Install the LedControl library</b><span class="s">Tools → Manage Libraries → search "LedControl" → Install</span></span></label></li>
+      <li><label class="item"><input type="checkbox" data-id="s3"><span class="t"><b>Pick the board</b><span class="s">Tools → Board → Arduino Uno</span></span></label></li>
+    </ul>
+  </div>
+
+  <div class="card" data-group>
+    <div class="chead"><h3>Wire it up</h3><span class="count"></span></div>
+    <ul class="list">
+      <li><label class="item"><input type="checkbox" data-id="w0"><span class="t"><b>USB cable unplugged</b><span class="s">Always wire with the power off</span></span></label></li>
+      <li><label class="item"><input type="checkbox" data-id="b1"><span class="t"><b><span class="sw" style="background:#e2362b"></span>UNO 5V → breadboard red + rail</b><span class="s">Male-to-male wire</span></span></label></li>
+      <li><label class="item"><input type="checkbox" data-id="b2"><span class="t"><b><span class="sw" style="background:#5b8def"></span>UNO GND → breadboard blue − rail</b><span class="s">Male-to-male wire</span></span></label></li>
+      <li><label class="item"><input type="checkbox" data-id="w1"><span class="t"><b><span class="sw" style="background:#e2362b"></span>Matrix VCC → red + rail</b><span class="s">Female-to-male wire</span></span></label></li>
+      <li><label class="item"><input type="checkbox" data-id="w2"><span class="t"><b><span class="sw" style="background:#5b8def"></span>Matrix GND → blue − rail</b><span class="s">Female-to-male wire</span></span></label></li>
+      <li><label class="item"><input type="checkbox" data-id="w3n"><span class="t"><b><span class="sw" style="background:#2ec27e"></span>Matrix DIN → UNO pin 10</b><span class="s">Female-to-male wire</span></span></label></li>
+      <li><label class="item"><input type="checkbox" data-id="w5n"><span class="t"><b><span class="sw" style="background:#f5d000"></span>Matrix CS → UNO pin 11</b><span class="s">Female-to-male wire</span></span></label></li>
+      <li><label class="item"><input type="checkbox" data-id="w4n"><span class="t"><b><span class="sw" style="background:#ff9f1c"></span>Matrix CLK → UNO pin 12</b><span class="s">Female-to-male wire</span></span></label></li>
+    </ul>
+    <p class="note">Wire colors don't matter. Use the matrix end marked DIN (the input side), not DOUT.</p>
+  </div>
+
+  <div class="card" data-group>
+    <div class="chead"><h3>Upload the code</h3><span class="count"></span></div>
+    <p class="note" style="margin:0 0 6px">The code is in the panel on the side (below the diagram on a phone). Use its Copy button.</p>
+    
     <ul class="list">
       <li><label class="item"><input type="checkbox" data-id="u1"><span class="t"><b>Plug the USB back in</b><span class="s">A green light on the board turns on</span></span></label></li>
       <li><label class="item"><input type="checkbox" data-id="u2"><span class="t"><b>Pick the port</b><span class="s">Tools → Port → the COM one</span></span></label></li>
@@ -227,7 +253,9 @@ void loop() {
     <p class="note">Nothing lit? Check DIN is on pin 10, and that both rails are connected to the UNO. Then upload again.</p>
   </div>
 
-  <div class="foot">
+    </div>
+</div>
+<div class="foot">
     <span>Step 2 appears here once Step 1 works.</span>
     <button class="reset" id="reset">Clear all ticks</button>
   </div>
