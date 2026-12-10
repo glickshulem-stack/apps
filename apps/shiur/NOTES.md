@@ -33,6 +33,7 @@
 - 0.8.0: tablet "Library" (>=860px): no header; weeks panel (ring 2/6, gold name, Hebrew date range, ⚙ + version at the bottom); middle = title card (today's day big) + chosen week's days newest first (letter box, gold progress line, playing row glows); left = player card (logo or video, ▾ speed button with list 0.75-2x, 🎬/🎧) + big gold logo. Tablet opens video or audio like last time ('shiur-mode'). Phone unchanged.
 - 0.8.1: today card top-left above player; middle title = chosen week only; settings: ⚙ title only, modern Yiddish wording, 'וואו איך האלט' removed, phone-player choice hidden on tablet.
 - 0.8.2: day names come from the title (feed posts Sunday's shiur Saturday night, so it said שבת קודש); 'היינט' uses it too. Reminder says which shiur: 'פרשת מקץ · יום ה׳ · ל׳ כסלו' (Su picked style 2); app sends parsha names to Android (S.setNames), Reminder.java reads the feed.
+- 0.8.3: reminder days (Su picked style 3): day buttons א-ש (default Sun-Fri) + switch 'נאר ווען ס׳איז דא א נייער שיעור' (skips if feed has no shiur for today in last 36h; reminds anyway if feed unreachable). Row title now just 'דערמאנונג'.
 
 Before:  0.3.0 = parsha names in Hebrew letters (day in English), Today's shiur + 'Up next' (oldest not finished) pinned on top, phone player choice in Settings (Small bar [default, ✕ closes] / Tap to open / On top), background fills the screen.
 

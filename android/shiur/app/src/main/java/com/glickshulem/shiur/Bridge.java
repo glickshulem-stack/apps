@@ -97,10 +97,12 @@ final class Bridge {
     @JavascriptInterface public void setDoneMany(String ids) { Store.setDoneMany(a, ids); }
 
     @JavascriptInterface public String reminder() {
-        return "{\"on\":" + Store.remOn(a) + ",\"h\":" + Store.remH(a) + ",\"m\":" + Store.remM(a) + "}";
+        return "{\"on\":" + Store.remOn(a) + ",\"h\":" + Store.remH(a) + ",\"m\":" + Store.remM(a)
+            + ",\"days\":" + Store.remDays(a) + ",\"onlyNew\":" + Store.remNew(a) + "}";
     }
     @JavascriptInterface public void setReminder(boolean on, int h, int m) { Store.setReminder(a, on, h, m); Reminder.schedule(a); }
 
+    @JavascriptInterface public void setRemDays(int days, boolean onlyNew) { Store.setRemDays(a, days, onlyNew); }
     @JavascriptInterface public void setNames(String json) { Store.setNames(a, json); }
 
     @JavascriptInterface public void askNotify() {
