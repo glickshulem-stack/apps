@@ -375,23 +375,44 @@ def read_pdf(data):
         for k, a in enumerate(tops):
             end = tops[k + 1] if k + 1 < len(tops) else len(items)
             chs = [x for x in items[a + 1:end] if x[0] == 1]
+            kk = k
+            if not chs and k + 1 < len(tops) and kids[k + 1] and _chap_num(items[a][2]) is not None:
+                kk = k + 1  # 0.15.3: "Chapter 1" listed beside the parts (not inside one): it belongs to the next part
             first = chs[0][1] if chs else None
-            if first is None or first > items[a][1]:
-                flat.append((items[a][1], items[a][2], k))
+            if (first is None or first > items[a][1]) and kk == k:
+                flat.append((items[a][1], items[a][2], kk))
+            elif kk != k:
+                flat.append((items[a][1], items[a][2], kk))
             flat += [(n, t, k) for _, n, t in chs]
-        bypage = {}
+        flat.sort(key=lambda x: x[0])
+        # 0.15.3: two entries on one page (e.g. a short Chapter 1 right under the Part title, or a chapter starting
+        # half way down a page): cut the page at the entry's own heading instead of dropping the entry
+        offs, base = [], 0
+        for pg in pages:
+            offs.append(base)
+            base += len(pg) + 2
+        alltext = "\n\n".join(pages)
+        starts, prev = [], -1
         for n, t, k in flat:
-            bypage.setdefault(n, (t, k))
-        flat = sorted((n, t, k) for n, (t, k) in bypage.items())
+            o = offs[n] if n < len(offs) else len(alltext)
+            words = re.findall(r"\w+", t)[:6]
+            if words and prev >= o:  # only when the entry before starts on this same page
+                m = re.compile(r"\W+".join(map(re.escape, words)), re.I).search(alltext, max(o, prev + 1), (offs[n + 1] if n + 1 < len(offs) else len(alltext)))
+                if m:
+                    o = m.start()
+            if o <= prev:
+                continue  # its heading could not be found after the one before: keep it joined to that one
+            starts.append((o, t, k))
+            prev = o
         parts = []
-        for i, (n, t, k) in enumerate(flat):
-            end = flat[i + 1][0] if i + 1 < len(flat) else len(pages)
-            ps = paras_of("\n\n".join(pages[n:end]))
+        for i, (o, t, k) in enumerate(starts):
+            end = starts[i + 1][0] if i + 1 < len(starts) else len(alltext)
+            ps = paras_of(alltext[o:end])
             if not ps:
                 continue
             while len(parts) <= k:
                 parts.append({"title": items[tops[len(parts)]][2][:120] or "Book %d" % (len(parts) + 1), "chapters": []})
-            parts[k]["chapters"].append({"title": t[:120] or "Chapter", "paras": ps, "layout": paras_of("\n\n".join(pages[n:end]), True)})
+            parts[k]["chapters"].append({"title": t[:120] or "Chapter", "paras": ps, "layout": paras_of(alltext[o:end], True)})
         parts = [p for p in parts if p["chapters"]]
         if len(parts) < 2:
             parts = None
