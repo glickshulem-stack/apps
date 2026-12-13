@@ -98,3 +98,6 @@ An invite-only website where approved readers read Su's books with the audio the
 
 ## 0.13.2
 - Audio end: playAudioOnly(next) first, then the page turn (view-only load). Before, the voice waited for the next chapter's pages and pictures, which could stop playback in the background.
+
+## 0.13.3
+- Book's own chapter numbers: chapterHTML reads 'Chapter N' in the first 4 lines, stores offset per book (localStorage chOff); chapter list, top bar and Continue card use it (top bar drops 'of N' then). Our h3 title is skipped when the book's opening lines already have it.
