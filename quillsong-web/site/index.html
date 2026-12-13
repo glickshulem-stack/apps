@@ -387,7 +387,7 @@ input,textarea{font:inherit}
 
 <script src="/page-flip.browser.js"></script>
 <script type="module">
-const VERSION = '0.14.2';
+const VERSION = '0.14.3';
 const FB_CONFIG = { apiKey:'AIzaSyC9HRHjPw7WebTY-6OaRipAcC5rtNMH8dA', authDomain:'app-vault-962b9.firebaseapp.com', projectId:'app-vault-962b9' };
 const FB_SDK = 'https://www.gstatic.com/firebasejs/10.14.1/';
 const DEV = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && new URLSearchParams(location.search).has('dev');
@@ -1038,6 +1038,7 @@ function highlight(i, force) {
 // The chapter is cut into page-sized pieces (sentence by sentence, long sentences split by words).
 // Upright phone = one page; sideways = an open book with two pages.
 const pager = { page: 0, pages: 1, land: false, pf: null, html: '', browsing: false, userFlip: false };
+if (DEV) window.__q = { pager, cur };
 function pageSize() {
   const pg = $('page'), cs = getComputedStyle(pg), W = pg.clientWidth, H = pg.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
   const land = W > H * 1.15 && W > 560, small = H < 520;
@@ -1119,6 +1120,7 @@ function renderPages(html, at = 0) {
   pager.pages = pages.length;
   if (land && pages.length % 2) { const pg = document.createElement('div'); pg.className = 'pg'; pg.appendChild(Object.assign(document.createElement('div'), { className: 'txt' })); pages.push(pg); }
   pager.real = pages.length;
+  at = Math.min(at, pager.real - 1);   // never open on the next chapter's preview page
   if (pager.extra && !pager.bridge) pages.push(...pager.extra.map(x => x.cloneNode(true)));
   // sliding into another chapter: the old page(s) you were on stay in the book for one real page turn
   const br = pager.bridge; pager.bridge = null;
@@ -1152,9 +1154,19 @@ function renderPages(html, at = 0) {
       const i = cur.idx; renderPages(html, end); if (i >= 0) { cur.idx = -1; highlight(i, false); } updBack(); };
     pf.on('changeState', e => { if (e.data === 'read' && pager.bridging) setTimeout(finish, 20); });
     setTimeout(finish, 2500);
-    requestAnimationFrame(() => br.dir > 0 ? pf.flipNext('bottom') : pf.flipPrev('bottom'));
+    // the curl can be ignored while the new book is still settling (seen upright on phones): try again until it moves
+    const kick = k => { if (done || pager.pf !== pf) return; if (pf.getState() === 'read') { br.dir > 0 ? pf.flipNext('bottom') : flipBack(pf); if (k < 8) setTimeout(() => kick(k + 1), 120); } };
+    requestAnimationFrame(() => kick(0));
   }
 }
+// StPageFlip's flipPrev does nothing on a single upright page, so we play a finger swipe from the left edge instead
+const flipBack = pf => { if (!pf.getRender || pf.getRender().getOrientation() !== 'portrait') return pf.flipPrev('bottom');
+  const b = $('book').querySelector('.stf__block'); if (!b) return; const r = b.getBoundingClientRect(), y = r.height - 30;
+  pf.startUserTouch({ x: 3, y }); pf.userMove({ x: 11, y }, true);
+  const t0 = performance.now(), step = now => { const k = Math.min(1, (now - t0) / 360), e = k * k * (3 - 2 * k);
+    pf.userMove({ x: 11 + (r.width * 2 - 11) * e, y: y - 40 * Math.sin(Math.PI * e) }, true);
+    if (k < 1) requestAnimationFrame(step); else pf.userStop({ x: 0, y }); };
+  requestAnimationFrame(step); };
 // on the last page: fetch the next chapter's text early so turning into it starts at once
 let pre = {};
 // the first page(s) of the next chapter are added after the last page, so swiping the last page curls
@@ -1254,7 +1266,7 @@ async function turn(dir) {
     return;
   }
   pager.browsing = true;
-  if (pager.pf) dir > 0 ? pager.pf.flipNext('bottom') : pager.pf.flipPrev('bottom');
+  if (pager.pf) dir > 0 ? pager.pf.flipNext('bottom') : flipBack(pager.pf);
 }
 (() => {
   const pg = $('page');
@@ -1321,7 +1333,7 @@ async function turn(dir) {
       else pager.pf.userMove({ x: d.sx, y }, true);
       pager.pf.userStop({ x: 0, y }); return;
     }
-    if (d && Math.abs(dx) > 30) { pager.browsing = true; pager.userFlip = true; d.dir > 0 ? pager.pf.flipNext('bottom') : pager.pf.flipPrev('bottom'); return; }
+    if (d && Math.abs(dx) > 30) { pager.browsing = true; pager.userFlip = true; d.dir > 0 ? pager.pf.flipNext('bottom') : flipBack(pager.pf); return; }
     if (Math.abs(dx) < 10 && Math.abs(dy) < 10 && Date.now() - t0 < 500) {
       // tap anywhere = show/hide the bars; double-tap a sentence = read from there
       const s = e.target.closest('.s'), now = Date.now();
