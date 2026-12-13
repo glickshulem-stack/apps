@@ -75,6 +75,7 @@ input,textarea{font:inherit}
 .pb{height:4px;background:var(--line);border-radius:2px;overflow:hidden}
 .pb i{display:block;height:100%;background:var(--gold2);border-radius:2px}
 .playc{width:48px;height:48px;border-radius:50%;background:linear-gradient(var(--btn1),var(--btn2));color:var(--btntext);display:flex;align-items:center;justify-content:center;flex:none}
+.dlbook{display:flex;align-items:center;gap:12px;margin:0 0 14px;padding:12px 14px;border:1px solid var(--gold,#d4a64a);border-radius:12px;color:var(--text);text-decoration:none;font-size:20px}.dlbook span{display:flex;flex-direction:column;font-size:15px}.dlbook small{color:var(--muted);font-size:12px}
 .chno{display:block;font-style:normal;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:2px}
 .playc svg{width:20px;height:20px}
 .cont.playing .in p::before{content:'🔊 Playing · ';color:var(--gold3);font-weight:600}
@@ -369,7 +370,7 @@ input,textarea{font:inherit}
 </section>
 
 <div class="dim" id="dim"></div>
-<div class="sheet" id="sheetToc"><h4>Chapters</h4><div id="tocList"></div></div>
+<div class="sheet" id="sheetToc"><div id="tocDl"></div><h4>Chapters</h4><div id="tocList"></div></div>
 <div class="sheet" id="sheetAa">
   <h4>Text size</h4>
   <div class="seg" id="segSize"><button data-v="16" style="font-size:12px">A</button><button data-v="19" style="font-size:15px">A</button><button data-v="22" style="font-size:18px">A</button><button data-v="26" style="font-size:22px">A</button></div>
@@ -386,7 +387,7 @@ input,textarea{font:inherit}
 
 <script src="/page-flip.browser.js"></script>
 <script type="module">
-const VERSION = '0.13.3';
+const VERSION = '0.14.0';
 const FB_CONFIG = { apiKey:'AIzaSyC9HRHjPw7WebTY-6OaRipAcC5rtNMH8dA', authDomain:'app-vault-962b9.firebaseapp.com', projectId:'app-vault-962b9' };
 const FB_SDK = 'https://www.gstatic.com/firebasejs/10.14.1/';
 const DEV = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && new URLSearchParams(location.search).has('dev');
@@ -1453,6 +1454,8 @@ $('voicePick').addEventListener('click', async e => {
 $('rSpd').onclick = () => sheet('sheetSpd');
 $('rToc').onclick = () => {
   $('tocList').innerHTML = cv().chapters.map((c, i) => `<button class="chap${i === cur.ch ? ' on' : ''}${c.pending ? ' wait' : ''}" data-ch="${i}"><span>${c.title && !/^chapter\s/i.test(c.title) ? `<em class="chno">Chapter ${chNo(i)}</em>` : ''}${esc(c.title || 'Chapter ' + (i + 1))}</span><small>${c.pending ? '🎙 ready ' + soon(c.ready) : fmt(c.duration)}</small></button>`).join('');
+  const src = cur.book && cur.book.source;
+  $('tocDl').innerHTML = src ? `<a class="dlbook" href="/f/${encodeURIComponent(src.id)}/${src.name}?k=${encodeURIComponent(key || '')}&dl=${encodeURIComponent(src.whole && cur.book.series ? cur.book.series.title : cur.book.title)}" download>📖 <span><b>Download the book</b><small>${src.name.endsWith('.pdf') ? 'PDF' : 'EPUB'} file, words only${src.whole ? ' · the whole series' : ''}</small></span></a>` : '';
   sheet('sheetToc');
   const on = $('tocList').querySelector('.on'); if (on) on.scrollIntoView({ block: 'center' });
 };
