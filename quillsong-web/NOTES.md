@@ -89,3 +89,6 @@ An invite-only website where approved readers read Su's books with the audio the
 
 ## 0.13.0
 - Leaving the book no longer pauses. Continue card play = openBook(id, true, bg) -> playAudioOnly(ch, t) without pages; card shows Playing + pause icon (updatePlay). Opening the book while it plays shows the chapter being read (view-only) without restarting the audio.
+
+## 0.13.1
+- Chapter list shows a small 'Chapter N' above each named chapter.
