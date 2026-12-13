@@ -384,7 +384,7 @@ input,textarea{font:inherit}
 
 <script src="/page-flip.browser.js"></script>
 <script type="module">
-const VERSION = '0.12.1';
+const VERSION = '0.12.2';
 const FB_CONFIG = { apiKey:'AIzaSyC9HRHjPw7WebTY-6OaRipAcC5rtNMH8dA', authDomain:'app-vault-962b9.firebaseapp.com', projectId:'app-vault-962b9' };
 const FB_SDK = 'https://www.gstatic.com/firebasejs/10.14.1/';
 const DEV = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && new URLSearchParams(location.search).has('dev');
@@ -895,12 +895,15 @@ function picsReady(html) {
   return Promise.race([Promise.all(srcs.map(u => new Promise(r => { const i = new Image(); i.onload = i.onerror = r; i.src = u; }))), new Promise(r => setTimeout(r, 6000))]);
 }
 // atEnd: open on the last page (going back a chapter); fromIdx: start the audio at this sentence
-async function loadChapter(ch, t, play, atEnd, fromIdx) {
+// viewOnly: just show this chapter's pages; the voice keeps reading where it is (cur.ach = the chapter being read)
+async function loadChapter(ch, t, play, atEnd, fromIdx, viewOnly) {
   const b = cur.book, v = cv(), c = v.chapters[ch];
-  cur.ch = ch; cur.idx = -1; pager.browsing = false; pager.extra = null; resumeAt = null; $('backRead').classList.add('hidden');
+  if (viewOnly && cur.ach == null) viewOnly = false;
+  cur.ch = ch; cur.idx = -1; pager.browsing = !!viewOnly; pager.extra = null; if (!viewOnly) resumeAt = null; $('backRead').classList.add('hidden');
   $('rChap').textContent = `Chapter ${ch + 1} of ${v.chapters.length}`;
   clearTimeout(cur.waitT); cur.waiting = false;
-  if (c.pending) return showPending(ch, play, atEnd);
+  if (c.pending && !viewOnly) return showPending(ch, play, atEnd);
+  if (c.pending) { renderPages(`<div class="loading">This chapter is still being recorded.</div>`); updBack(); return; }
   cur.sents = []; if (!pager.bridge && !pager.quiet) renderPages('<div class="loading">Loading…</div>'); pager.quiet = false;
   try { const u = fileUrl(b.id, v.path + c.text); cur.data = await getJSONc(u); }
   catch { renderPages('<div class="loading">Could not open this chapter. Check the internet.</div>'); return; }
@@ -909,11 +912,12 @@ async function loadChapter(ch, t, play, atEnd, fromIdx) {
   await picsReady(chHtml);
   if (cur.ch !== ch) return;
   renderPages(chHtml, atEnd ? 1e9 : 0);
-  if (atEnd && fromIdx == null) {   // landed on the last page: read from its first sentence, not the chapter start
-    const n = pager.pages, from = pager.land ? (n - 1) & ~1 : n - 1;
-    const first = [...$('book').querySelectorAll('.pg .s')].find(e => +e.closest('.pg').dataset.n >= from && +e.closest('.pg').dataset.n < n);
-    if (first) fromIdx = +first.dataset.i;
+  if (viewOnly) {   // browsing: leave the voice alone; highlight only if this is the chapter being read
+    if (ch === cur.ach) { cur.asents = cur.sents; const i = sentAt(audio.currentTime || 0); if (i >= 0) { cur.idx = -1; highlight(i, false); } }
+    if (atEnd) userScrollAt = Date.now();
+    updBack(); return;
   }
+  cur.ach = ch; cur.asents = cur.sents;
   if (fromIdx != null && cur.sents[fromIdx]) t = cur.sents[fromIdx].s;
   if (atEnd) { userScrollAt = Date.now(); pager.browsing = true; }
   audio.src = fileUrl(b.id, v.path + c.audio);
@@ -923,6 +927,14 @@ async function loadChapter(ch, t, play, atEnd, fromIdx) {
   setMedia();
   if (play) audio.play().catch(() => {});
   updatePlay();
+}
+// the voice moves on to chapter ach while you look at another chapter
+async function playAudioOnly(ach) {
+  const b = cur.book, v = cv(), c = v.chapters[ach]; if (!c || c.pending) return;
+  try { const d = await getJSONc(fileUrl(b.id, v.path + c.text)); const ss = []; for (const p of d.paras || []) for (const x of p) if (!x.img) ss.push(x); cur.asents = ss; } catch { cur.asents = []; }
+  cur.ach = ach; audio.src = fileUrl(b.id, v.path + c.audio); audio.playbackRate = bookPref('speed');
+  setMedia(); audio.play().catch(() => {}); updBack();
+  if (cur.ch === ach) loadChapter(ach, 0, false, false, null, true);
 }
 // a chapter the Recorder hasn't finished yet: show its text if we have it, say when the audio is ready,
 // check every 45 s, and start by itself if the listener got here by listening
@@ -969,11 +981,12 @@ async function checkPending() {
   if (cur.waiting) cur.waitT = setTimeout(checkPending, 45000);
 }
 function sentAt(t) {
-  const s = cur.sents; let lo = 0, hi = s.length - 1, ans = -1;
+  const s = cur.asents || []; let lo = 0, hi = s.length - 1, ans = -1;
   while (lo <= hi) { const m = (lo + hi) >> 1; if (s[m].s <= t + 0.05) { ans = m; lo = m + 1; } else hi = m - 1; }
   return ans;
 }
 function highlight(i, force) {
+  if (cur.ch !== cur.ach) return;
   if (i === cur.idx && !force) return;
   (cur.els[cur.idx] || []).forEach(e => e.classList.remove('cur'));
   cur.idx = i;
@@ -1130,7 +1143,7 @@ async function addAhead(ch, p) {
 }
 function enterAhead() {
   const t = () => { if (pager.pf && pager.pf.getState() !== 'read') return setTimeout(t, 30);
-    pager.extra = null; pager.quiet = true; loadChapter(cur.ch + 1, 0, !audio.paused); };
+    pager.extra = null; pager.quiet = true; loadChapter(cur.ch + 1, 0, false, false, null, true); };
   setTimeout(t, 30);
 }
 const jcache = {};
@@ -1165,11 +1178,14 @@ function showUI(on) {
 for (const el of document.querySelectorAll('#reader .top, #reader .pl')) el.addEventListener('pointerdown', () => showUI(true));
 // "Back to reading": shown while you look at other pages than the one being read
 function updBack() {
+  if (cur.ach != null && cur.ch !== cur.ach) { $('backRead').classList.remove('hidden'); return; }
   const away = pager.browsing && cur.idx >= 0 && spread(pageOfIdx(cur.idx)) !== spread(pager.page);
   if (pager.browsing && cur.idx >= 0 && !away) pager.browsing = false;   // you turned back to it yourself
   $('backRead').classList.toggle('hidden', !away);
 }
-$('backRead').onclick = () => { pager.browsing = false; goPage(pageOfIdx(cur.idx), true); updBack(); };
+$('backRead').onclick = async () => {
+  if (cur.ach != null && cur.ch !== cur.ach) { await loadChapter(cur.ach, 0, false, false, null, true); const i = sentAt(audio.currentTime); pager.browsing = false; if (i >= 0) { cur.idx = -1; highlight(i, true); } updBack(); return; }
+  pager.browsing = false; goPage(pageOfIdx(cur.idx), true); updBack(); };
 const pageOfIdx = i => { const el = (cur.els[i] || [])[0]; const pg = el && el.closest('.pg'); return pg ? +pg.dataset.n : pager.page; };
 const spread = n => pager.land ? n >> 1 : n;
 function goPage(n, anim = true) {
@@ -1193,11 +1209,11 @@ async function turn(dir) {
   userScrollAt = Date.now();
   const last = spread(pager.pages - 1);
   if (dir > 0 && spread(pager.page) >= last) {
-    if (cur.ch < cv().chapters.length - 1) { pager.bridge = bridgeFrom(1); await loadChapter(cur.ch + 1, 0, !audio.paused); }
+    if (cur.ch < cv().chapters.length - 1) { pager.bridge = bridgeFrom(1); await loadChapter(cur.ch + 1, 0, false, false, null, true); }
     return;
   }
   if (dir < 0 && pager.page <= (pager.land ? 1 : 0)) {
-    if (cur.ch > 0) { const playing = !audio.paused; pager.bridge = bridgeFrom(-1); await loadChapter(cur.ch - 1, 0, false, true); userScrollAt = Date.now(); if (playing) audio.play().catch(() => {}); }
+    if (cur.ch > 0) { pager.bridge = bridgeFrom(-1); await loadChapter(cur.ch - 1, 0, false, true, null, true); userScrollAt = Date.now(); }
     return;
   }
   pager.browsing = true;
@@ -1224,6 +1240,7 @@ async function turn(dir) {
   pg.addEventListener('contextmenu', e => e.preventDefault());
   let holdT = 0, held = false;
   const readFrom = el => { const i = +el.dataset.i, sn = cur.sents[i];
+    if (cur.ch !== cur.ach) { loadChapter(cur.ch, 0, true, false, i); return; }
     if (cur.waiting || !sn || sn.s == null) return;
     el.classList.add('held'); setTimeout(() => el.classList.remove('held'), 600);
     if (navigator.vibrate) navigator.vibrate(15);
@@ -1274,6 +1291,7 @@ async function turn(dir) {
       if (s && now - lastTap.t < 350 && lastTap.i === s.dataset.i) {
         clearTimeout(lastTap.timer); lastTap.t = 0;
         if (cur.waiting || !cur.sents[+s.dataset.i] || cur.sents[+s.dataset.i].s == null) return;
+        if (cur.ch !== cur.ach) { loadChapter(cur.ch, 0, true, false, +s.dataset.i); return; }
         seek(cur.sents[+s.dataset.i].s); if (audio.paused) audio.play().catch(() => {});
         return;
       }
@@ -1298,7 +1316,7 @@ async function turn(dir) {
 })();
 let dragging = false;
 function tick(force) {
-  const d = audio.duration || (cur.book && cv().chapters[cur.ch]?.duration) || 0, t = audio.currentTime || 0;
+  const d = audio.duration || (cur.book && cv().chapters[cur.ach ?? cur.ch]?.duration) || 0, t = audio.currentTime || 0;
   if (!dragging) {
     const f = d ? t / d * 100 : 0;
     $('fill').style.width = f + '%'; $('knob').style.left = f + '%';
@@ -1309,7 +1327,7 @@ function tick(force) {
 }
 function savePos() {
   if (!cur.book) return;
-  const p = progress(); p[cur.book.id] = { ch: cur.ch, t: Math.round((audio.currentTime || 0) * 10) / 10, at: Date.now(), v: cv().name }; store.set('progress', p);
+  const p = progress(); p[cur.book.id] = { ch: cur.ach ?? cur.ch, t: Math.round((audio.currentTime || 0) * 10) / 10, at: Date.now(), v: cv().name }; store.set('progress', p);
 }
 function loop() { if (!audio.paused) tick(); requestAnimationFrame(loop); }
 requestAnimationFrame(loop);
@@ -1317,7 +1335,11 @@ function updatePlay() { $('bPlay').innerHTML = audio.paused ? ICON_PLAY : ICON_P
 audio.addEventListener('play', updatePlay); audio.addEventListener('pause', () => { updatePlay(); savePos(); });
 audio.addEventListener('timeupdate', () => { if (audio.paused) tick(); });
 audio.addEventListener('ended', () => {
-  if (cur.ch < cv().chapters.length - 1) { if (!pager.browsing) pager.bridge = bridgeFrom(1); loadChapter(cur.ch + 1, 0, true); }
+  const a = cur.ach ?? cur.ch;
+  if (a < cv().chapters.length - 1) {
+    if (cur.ch === a) { if (!pager.browsing) pager.bridge = bridgeFrom(1); loadChapter(a + 1, 0, true); }
+    else playAudioOnly(a + 1);
+  }
   else { savePos(); toast('The end of the book.'); }
 });
 audio.addEventListener('error', async () => {
@@ -1328,7 +1350,7 @@ audio.addEventListener('error', async () => {
 audio.addEventListener('playing', () => { delete audio.dataset.retried; });
 // pause, then play = start again from the beginning of the sentence you paused in
 let resumeAt = null;
-function userPause() { const sn = cur.sents[sentAt(audio.currentTime)]; resumeAt = sn && sn.s != null ? sn.s : null; audio.pause(); }
+function userPause() { const sn = (cur.asents || [])[sentAt(audio.currentTime)]; resumeAt = sn && sn.s != null ? sn.s : null; audio.pause(); }
 function userPlay() {
   if (resumeAt != null && audio.currentTime > resumeAt && audio.currentTime - resumeAt < 120) { audio.currentTime = resumeAt; tick(true); }
   resumeAt = null; return audio.play();
@@ -1340,12 +1362,12 @@ $('bFwd15').onclick = () => seek(audio.currentTime + 15);
 $('bPrev').onclick = () => {
   const i = sentAt(audio.currentTime);
   if (i < 0) return seek(0);
-  const s = cur.sents[i];
-  seek(audio.currentTime - s.s > 1.5 || i === 0 ? s.s : cur.sents[i - 1].s);
+  const s = cur.asents[i];
+  seek(audio.currentTime - s.s > 1.5 || i === 0 ? s.s : cur.asents[i - 1].s);
 };
 $('bNext').onclick = () => {
   const i = sentAt(audio.currentTime);
-  if (i + 1 < cur.sents.length) seek(cur.sents[i + 1].s);
+  if (i + 1 < cur.asents.length) seek(cur.asents[i + 1].s);
   else if (cur.ch < cv().chapters.length - 1) loadChapter(cur.ch + 1, 0, !audio.paused);
 };
 $('page').addEventListener('wheel', e => { if (Math.abs(e.deltaX) + Math.abs(e.deltaY) < 30 || Date.now() - (turn.wheelAt || 0) < 500) return; turn.wheelAt = Date.now(); turn((e.deltaX || e.deltaY) > 0 ? 1 : -1); }, { passive: true });

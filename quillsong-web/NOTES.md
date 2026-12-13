@@ -80,3 +80,6 @@ An invite-only website where approved readers read Su's books with the audio the
 - Back a chapter (atEnd) starts audio at the first sentence of the landed page.
 - Pause/Play (button + lock screen): userPause stores the sentence start (resumeAt), userPlay seeks back to it.
 - Chapter JSON cached (getJSONc); previous chapter prefetched on the first page so the curl back starts at once.
+
+## 0.12.2 (Su: page turns must never change the reading)
+- cur.ach = chapter being read, cur.asents its sentences; cur.ch = chapter shown. Swiping across chapters = loadChapter(..., viewOnly) (audio untouched). Back to reading shows when cur.ch != cur.ach. Audio end while browsing: playAudioOnly(next). Hold/double-tap in another chapter starts reading there. Chapter list still moves the reading.
