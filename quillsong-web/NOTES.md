@@ -1,5 +1,8 @@
 # Quillsong reading website — notes
 
+## Su's rule (2026-12-13)
+- Never ask "put it live?". When an update is ready, merge + deploy, then tell Su it's live with a short test list.
+
 ## What it is
 An invite-only website where approved readers read Su's books with the audio the Quillsong Recorder made on Su's PC. The sentence being spoken lights up (only the sentence, never single words). Readers can skip back/forward, tap a sentence to jump there, stream or save a book for offline, and add the site to the iPhone home screen.
 
