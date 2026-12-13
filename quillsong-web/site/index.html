@@ -386,7 +386,7 @@ input,textarea{font:inherit}
 
 <script src="/page-flip.browser.js"></script>
 <script type="module">
-const VERSION = '0.13.1';
+const VERSION = '0.13.2';
 const FB_CONFIG = { apiKey:'AIzaSyC9HRHjPw7WebTY-6OaRipAcC5rtNMH8dA', authDomain:'app-vault-962b9.firebaseapp.com', projectId:'app-vault-962b9' };
 const FB_SDK = 'https://www.gstatic.com/firebasejs/10.14.1/';
 const DEV = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && new URLSearchParams(location.search).has('dev');
@@ -1353,8 +1353,10 @@ audio.addEventListener('timeupdate', () => { if (audio.paused) tick(); });
 audio.addEventListener('ended', () => {
   const a = cur.ach ?? cur.ch;
   if (a < cv().chapters.length - 1) {
-    if (cur.ch === a) { if (!pager.browsing) pager.bridge = bridgeFrom(1); loadChapter(a + 1, 0, true); }
-    else playAudioOnly(a + 1);
+    // start the next chapter's voice at once (a picture at the end, or the phone in a pocket, must not hold it up), then turn the page
+    const follow = cur.ch === a && !pager.browsing && $('reader').classList.contains('on');
+    playAudioOnly(a + 1).then(() => { if (!follow || cur.ch !== a) return; pager.bridge = bridgeFrom(1);
+      loadChapter(a + 1, 0, false, false, null, true).then(() => { const i = sentAt(audio.currentTime); pager.browsing = false; if (i >= 0) { cur.idx = -1; highlight(i, false); } updBack(); }); });
   }
   else { savePos(); toast('The end of the book.'); }
 });
