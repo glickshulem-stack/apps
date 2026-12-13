@@ -387,7 +387,7 @@ input,textarea{font:inherit}
 
 <script src="/page-flip.browser.js"></script>
 <script type="module">
-const VERSION = '0.14.4';
+const VERSION = '0.14.5';
 const FB_CONFIG = { apiKey:'AIzaSyC9HRHjPw7WebTY-6OaRipAcC5rtNMH8dA', authDomain:'app-vault-962b9.firebaseapp.com', projectId:'app-vault-962b9' };
 const FB_SDK = 'https://www.gstatic.com/firebasejs/10.14.1/';
 const DEV = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && new URLSearchParams(location.search).has('dev');
@@ -1145,7 +1145,8 @@ function renderPages(html, at = 0) {
     maxShadowOpacity: 0.45, flippingTime: 420, mobileScrollSupport: false, swipeDistance: 25, showPageCorners: true,
     disableFlipByClick: true, startPage: pager.page, autoSize: false, useMouseEvents: false });
   pf.loadFromHTML(book.querySelectorAll('.pg'));
-  pf.on('flip', e => { pager.page = e.data; if (pager.extra && e.data >= pager.real) { enterAhead(); return; } prefetchNext(); prefetchPrev(); if (pager.userFlip) { pager.browsing = true; pager.userFlip = false; } updBack(); });
+  pf.on('flip', e => { pager.page = e.data; if (pager.extra && e.data >= pager.real) { enterAhead(); return; } prefetchNext(); prefetchPrev(); // any turn the reading didn't make itself is you browsing (either direction)
+    if (pager.userFlip || Date.now() - (pager.auto || 0) > 1500) { pager.browsing = true; pager.userFlip = false; } updBack(); });
   pf.on('changeState', e => { if (e.data === 'user_fold' || e.data === 'fold_corner') { pager.userFlip = true; userScrollAt = Date.now(); } });
   pager.pf = pf;
   if (renderPages.sized) renderPages.sized();
@@ -1246,7 +1247,7 @@ function goPage(n, anim = true) {
   if (pager.bridging || spread(n) === spread(pager.page)) return;
   if (pf.getState && pf.getState() !== 'read') return;   // never fight a finger
   const near = Math.abs(spread(n) - spread(pager.page)) === 1;
-  pager.page = n;
+  pager.page = n; pager.auto = Date.now();
   if (anim && near) pf.flip(n, 'bottom'); else pf.turnToPage(n);
 }
 function keepPlace() {
