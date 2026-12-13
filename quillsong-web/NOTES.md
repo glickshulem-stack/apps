@@ -75,3 +75,8 @@ An invite-only website where approved readers read Su's books with the audio the
 
 ## 0.12.0
 - Press and hold a sentence (500 ms, no movement) = seek + play from it, gold flash (.s.held). Text selection/callout off on pages. Double-tap still works.
+
+## 0.12.1
+- Back a chapter (atEnd) starts audio at the first sentence of the landed page.
+- Pause/Play (button + lock screen): userPause stores the sentence start (resumeAt), userPlay seeks back to it.
+- Chapter JSON cached (getJSONc); previous chapter prefetched on the first page so the curl back starts at once.
