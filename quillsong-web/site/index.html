@@ -393,7 +393,7 @@ input,textarea{font:inherit}
 
 <script src="/page-flip.browser.js"></script>
 <script type="module">
-const VERSION = '0.15.0';
+const VERSION = '0.15.1';
 const FB_CONFIG = { apiKey:'AIzaSyC9HRHjPw7WebTY-6OaRipAcC5rtNMH8dA', authDomain:'app-vault-962b9.firebaseapp.com', projectId:'app-vault-962b9' };
 const FB_SDK = 'https://www.gstatic.com/firebasejs/10.14.1/';
 const DEV = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && new URLSearchParams(location.search).has('dev');
@@ -1397,6 +1397,10 @@ audio.addEventListener('ended', () => {
   const a = cur.ach ?? cur.ch;
   if (sleep.mode === 'ch' && a < cv().chapters.length - 1) { sleepDone(); playAudioOnly(a + 1, 0, true).then(savePos); toast('Sleep timer: end of chapter'); return; }
   if (a >= cv().chapters.length - 1 && sleep.mode === 'book') sleepDone();
+  if (a < cv().chapters.length - 1 && cv().chapters[a + 1].pending) {
+    // the next chapter is still being recorded: show it with "ready in about X min" and start it by itself when ready
+    pager.browsing = false; loadChapter(a + 1, 0, true); return;
+  }
   if (a < cv().chapters.length - 1) {
     // start the next chapter's voice at once (a picture at the end, or the phone in a pocket, must not hold it up), then turn the page
     const follow = cur.ch === a && !pager.browsing && $('reader').classList.contains('on');
