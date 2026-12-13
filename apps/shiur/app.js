@@ -2,7 +2,7 @@
 // Shiurim come from the public podcast feed (the same one YouTube Music uses).
 // In the APK, audio plays in the app's own player service (keeps going with the screen off);
 // the window.Shiur bridge is in android/shiur/.../Bridge.java.
-const VERSION = '0.8.1';
+const VERSION = '0.8.3';
 const FEED = 'https://anchor.fm/s/10b182c00/podcast/rss';
 const SPEEDS = [1, 1.25, 1.5, 2];
 const SPEED_LIST = [0.75, 1, 1.25, 1.5, 1.75, 2];   // tablet: speed button opens this list
@@ -41,9 +41,11 @@ function browserBridge() {
     marks() { return JSON.stringify(m()); },
     setDone(id, on) { const x = m(); if (on) { x.done[id] = 1; delete x.pos[id]; } else delete x.done[id]; save(x); },
     setDoneMany(ids) { const x = m(); JSON.parse(ids).forEach(i => { x.done[i] = 1; delete x.pos[i]; }); save(x); },
-    reminder() { return JSON.stringify(store.get('shiur-rem', { on: false, h: 20, m: 0 })); },
-    setReminder(on, h, mi) { store.set('shiur-rem', { on, h, m: mi }); },
+    reminder() { return JSON.stringify(Object.assign({ on: false, h: 20, m: 0, days: 63, onlyNew: false }, store.get('shiur-rem', {}))); },
+    setRemDays(days, onlyNew) { store.set('shiur-rem', Object.assign(store.get('shiur-rem', {}), { days, onlyNew })); },
+    setReminder(on, h, mi) { store.set('shiur-rem', Object.assign(store.get('shiur-rem', {}), { on, h, m: mi })); },
     askNotify() {},
+    setNames() {},
     prep() {},
     setPos(id, ms) { const x = m(); x.pos[id] = ms; save(x); },
     ytTitle(id) { fetch('https://www.youtube.com/oembed?format=json&url=' + encodeURIComponent('https://www.youtube.com/watch?v=' + id)).then(r => r.json()).then(j => window.onYtTitle(id, j.title)).catch(() => window.onYtTitle(id, '')); },
@@ -87,6 +89,8 @@ function parseDur(s) {
   return p.reduce((t, n) => t * 60 + (n || 0), 0);
 }
 window.onFeed = xml => {
+  // The daily reminder (Android) reads the feed itself; it needs the parsha names in Hebrew letters.
+  try { S.setNames && S.setNames(JSON.stringify(PARSHA_HE)); } catch (x) {}
   const list = parseFeed(xml);
   if (!list.length) return window.onFeedError('empty');
   const before = eps.length && eps[0].id;
@@ -183,7 +187,10 @@ function day(t) {
   if (diff === 0) return 'היינט'; if (diff === 1) return 'נעכטן';
   return YI_DAYS[d.getDay()] + ' ' + heDate(d, false);
 }
-const isToday = e => new Date(e.date).toDateString() === new Date().toDateString();
+// The weekday from the title ("יום א׳" = Sunday = 0), since the feed posts Sunday's shiur on Saturday night.
+const dayIdx = e => { const i = 'אבגדהוז'.indexOf(dayLetter(e)); return i < 0 ? null : i; };
+const isToday = e => { const i = dayIdx(e), now = new Date();
+  return i === null ? new Date(e.date).toDateString() === now.toDateString() : i === now.getDay() && now - new Date(e.date) < 2 * DAY; };
 
 // Today's shiur if it's out and not finished, else the oldest one not finished yet.
 function topPick() { return pins()[0] || null; }
@@ -369,7 +376,7 @@ function dayLetter(e) {
 }
 function libRow(e) {
   const fin = isDone(e), pos = posOf(e), dur = durOf(e), cur = vid ? vid.e.id === e.id : st.id === e.id;
-  const h = hebrewTitle(e.title, e.full), wd = YI_DAYS[new Date(e.date).getDay()];
+  const h = hebrewTitle(e.title, e.full), di = dayIdx(e), wd = YI_DAYS[di === null ? new Date(e.date).getDay() : di];
   const title = h && h.rest ? `<span class="he" dir="rtl">${esc(h.rest)}</span> · ${wd}` : showTitle(e);
   let sub = [e.ep ? 'שיעור ' + e.ep : '', dur ? long(dur) : ''].filter(Boolean).join(' · ');
   if (!fin && dur && (pos > 30000 || cur)) sub += ` · <b class="left">נאך ${long(dur - pos)}</b>`;
@@ -516,6 +523,10 @@ function loadReminder() {
   $('rem-on').classList.toggle('on', !!r.on);
   $('rem-time').value = String(r.h).padStart(2, '0') + ':' + String(r.m).padStart(2, '0');
   $('rem-time-row').style.opacity = r.on ? 1 : .5;
+  const days = r.days === undefined ? 63 : r.days;
+  document.querySelectorAll('#rem-days button').forEach(b => b.classList.toggle('on', !!(days & (1 << b.dataset.d))));
+  $('rem-new').classList.toggle('on', !!r.onlyNew);
+  $('rem-days-row').style.opacity = r.on ? 1 : .5;
   $('last-check').textContent = lastCheck ? 'לעצט געקוקט ' + day(lastCheck) + ' ' + hhmm(new Date(lastCheck)) : 'ווערט געקוקט אליין יעדן טאג';
   $('about').textContent = 'חק לרבי יואל · v' + VERSION;
 }
@@ -527,9 +538,16 @@ $('rem-on').onclick = () => {
   const on = !$('rem-on').classList.contains('on');
   if (on) S.askNotify();
   saveReminder(on);
-  if (on) toast('א דערמאנונג יעדן טאג ' + hhmm(new Date(2000, 0, 1, ...$('rem-time').value.split(':').map(Number))));
+  if (on) toast('א דערמאנונג ' + hhmm(new Date(2000, 0, 1, ...$('rem-time').value.split(':').map(Number))));
 };
 $('rem-time').onchange = () => { if ($('rem-on').classList.contains('on')) { saveReminder(true); toast('די צייט איז אפגעהיט'); } };
+// Reminder days: a bit per weekday (Sunday = 1), and "only when there's a new shiur".
+function saveDays() {
+  let d = 0; document.querySelectorAll('#rem-days button.on').forEach(b => { d |= 1 << b.dataset.d; });
+  if (S.setRemDays) S.setRemDays(d, $('rem-new').classList.contains('on'));
+}
+$('rem-days').onclick = ev => { const b = ev.target.closest('button'); if (!b) return; b.classList.toggle('on'); saveDays(); };
+$('rem-new').onclick = () => { $('rem-new').classList.toggle('on'); saveDays(); };
 $('refresh').onclick = () => { toast('מ׳קוקט פאר נייע שיעורים…'); checkFeed(true); };
 
 // Android Back button: close an open box first (returns true if it did).

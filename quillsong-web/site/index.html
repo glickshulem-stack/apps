@@ -75,7 +75,9 @@ input,textarea{font:inherit}
 .pb{height:4px;background:var(--line);border-radius:2px;overflow:hidden}
 .pb i{display:block;height:100%;background:var(--gold2);border-radius:2px}
 .playc{width:48px;height:48px;border-radius:50%;background:linear-gradient(var(--btn1),var(--btn2));color:var(--btntext);display:flex;align-items:center;justify-content:center;flex:none}
+.chno{display:block;font-style:normal;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:2px}
 .playc svg{width:20px;height:20px}
+.cont.playing .in p::before{content:'🔊 Playing · ';color:var(--gold3);font-weight:600}
 .row{display:flex;gap:14px;align-items:center;padding:10px 20px;border-bottom:1px solid var(--line);width:100%;text-align:left}
 .row .in{flex:1;min-width:0}
 .row .tag{font-weight:600;font-size:11px;color:var(--gold2);flex:none}
@@ -384,7 +386,7 @@ input,textarea{font:inherit}
 
 <script src="/page-flip.browser.js"></script>
 <script type="module">
-const VERSION = '0.12.0';
+const VERSION = '0.13.3';
 const FB_CONFIG = { apiKey:'AIzaSyC9HRHjPw7WebTY-6OaRipAcC5rtNMH8dA', authDomain:'app-vault-962b9.firebaseapp.com', projectId:'app-vault-962b9' };
 const FB_SDK = 'https://www.gstatic.com/firebasejs/10.14.1/';
 const DEV = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && new URLSearchParams(location.search).has('dev');
@@ -586,7 +588,7 @@ function renderLib() {
   if (lb) {
     const p = progress()[lb.id] || { ch: 0, t: 0 };
     const before = lb.chapters.slice(0, p.ch).reduce((a, c) => a + (c.duration || 0), 0);
-    html += `<div class="sec">Continue</div><button class="cont" data-open="${esc(lb.id)}">${coverHTML(lb, 56, 84, 9)}<div class="in"><h3>${esc(lb.title)}</h3><p>Chapter ${p.ch + 1} of ${lb.chapters.length} · ${fmtLong(lb.duration - before - (p.t || 0))} left</p><div class="pb"><i style="width:${pct(lb)}%"></i></div></div><div class="playc">${ICON_PLAY}</div></button>`;
+    html += `<div class="sec">Continue</div><button class="cont" data-open="${esc(lb.id)}">${coverHTML(lb, 56, 84, 9)}<div class="in"><h3>${esc(lb.title)}</h3><p>Chapter ${p.ch + 1 + (store.get('chOff', {})[lb.id] || 0)}${store.get('chOff', {})[lb.id] ? '' : ` of ${lb.chapters.length}`} · ${fmtLong(lb.duration - before - (p.t || 0))} left</p><div class="pb"><i style="width:${pct(lb)}%"></i></div></div><div class="playc">${ICON_PLAY}</div></button>`;
   }
   const saved = store.get('saved', {});
   // books from one file with several books show as one series on the shelf
@@ -611,10 +613,17 @@ function renderLib() {
         ? `<div data-series="${esc(b.series.id)}" style="width:30%" title="${esc(b.series.title)}"><div class="stack">${fill(serCover(b, 0, 0))}</div><span class="sercount">${b.parts.length} books</span></div>`
         : `<div data-open="${esc(b.id)}" style="width:30%" title="${esc(b.title)}">${fill(coverHTML(b, 0, 0))}</div>`).join('') + `</div><div class="plank"></div>`;
   }
-  el.innerHTML = html;
+  el.innerHTML = html; updatePlay();
 }
 $('libBody').addEventListener('click', e => {
   const g = e.target.closest('[data-series]'); if (g) return openSeries(g.dataset.series);
+  const pc = e.target.closest('.playc');
+  if (pc) {   // Continue card: play/pause right here, the book stays closed
+    const id = pc.closest('[data-open]').dataset.open;
+    if (cur.book && cur.book.id === id && audio.src) { audio.paused ? userPlay().catch(() => {}) : userPause(); }
+    else openBook(id, true, true);
+    return;
+  }
   const b = e.target.closest('[data-open]'); if (b) openBook(b.dataset.open);
 });
 $('reload').onclick = async () => {   // fresh page + fresh book list (saved books stay)
@@ -862,25 +871,40 @@ function setSaveIcon() {
   const saved = store.get('saved', {})[cur.book.id];
   $('rSave').innerHTML = saved ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M5 12l5 5L20 7"/></svg>' : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 20h14"/></svg>';
 }
-async function openBook(id) {
+async function openBook(id, play, bg) {
   const b = books.find(x => x.id === id); if (!b) return;
+  if (!bg && cur.book && cur.book.id === id && audio.src && cur.ach != null) {   // already reading in the background: just show it
+    show('reader'); showUI(true); cur.ch = -1;
+    await loadChapter(cur.ach, 0, false, false, null, true);
+    const i = sentAt(audio.currentTime); pager.browsing = false; if (i >= 0) { cur.idx = -1; highlight(i, true); } updBack(); return;
+  }
   cur.book = b; store.set('last', id); openBookId = id; applyPrefs();
   const pv = (progress()[id] || {}).v;
   cur.voices = voicesOf(b); cur.vi = Math.max(0, cur.voices.findIndex(v => v.name === pv));
   setVoiceChip();
   $('rTitle').textContent = b.title;
   setSaveIcon();
-  show('reader'); showUI(true);
+  if (!bg) { show('reader'); showUI(true); }
   const p = progress()[id] || { ch: 0, t: 0 };
-  await loadChapter(Math.min(p.ch, cv().chapters.length - 1), p.t || 0, false);
+  if (bg) { const ch = Math.min(p.ch, cv().chapters.length - 1); cur.ch = ch; resumeAt = null; return playAudioOnly(ch, p.t || 0); }
+  await loadChapter(Math.min(p.ch, cv().chapters.length - 1), p.t || 0, !!play);
 }
 // pages are measured with the real book font, so wait for it (at most 2 s)
+// the book's own chapter numbers can start later than ours (a book in a series: Part 1 starts at chapter 2...)
+const chOff = () => (cur.book && store.get('chOff', {})[cur.book.id]) || 0;
+const chNo = i => i + 1 + chOff();
+const setChap = ch => { $('rChap').textContent = chOff() ? `Chapter ${chNo(ch)}` : `Chapter ${ch + 1} of ${cv().chapters.length}`; };
 let fontsOk = null;
 const fontsReady = () => fontsOk ||= Promise.race([Promise.all(['400 19px Literata', '600 19px Literata'].map(f => document.fonts.load(f))).catch(() => {}), new Promise(r => setTimeout(r, 2000))]);
 function chapterHTML(b, ch, c, data, note) {
   cur.sents = [];
   let html = ch === 0 && b.cover ? `<div class="coverpg"><img src="${fileUrl(b.id, b.cover)}" alt=""><b>${esc(b.title)}</b><small>${esc(b.author || '')}</small></div>` : '';
-  html += c.title ? `<h3>${esc(c.title)}</h3>` : '';
+  // the book's own opening lines ("Part 1, Chapter 9" + title): learn its numbering, and skip our heading if it repeats the title
+  const head = (data.paras || []).slice(0, 4).map(p => p.map(x => x.t || '').join(' ').trim());
+  const m = head.map(t => /\bchapter\s+(\d+)\b/i.exec(t)).find(Boolean);
+  if (m && b.id) { const off = +m[1] - (ch + 1); const o = store.get('chOff', {}); if (o[b.id] !== off) { o[b.id] = off; store.set('chOff', o); } }
+  const norm = t => (t || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  html += c.title && !head.some(t => norm(t) === norm(c.title)) ? `<h3>${esc(c.title)}</h3>` : '';
   html += note || '';
   for (const para of data.paras || []) {
     if (para[0] && para[0].img) { html += `<figure class="pic"><img src="${fileUrl(b.id, cv().path + para[0].img)}" alt=""></figure>`; continue; }
@@ -895,20 +919,30 @@ function picsReady(html) {
   return Promise.race([Promise.all(srcs.map(u => new Promise(r => { const i = new Image(); i.onload = i.onerror = r; i.src = u; }))), new Promise(r => setTimeout(r, 6000))]);
 }
 // atEnd: open on the last page (going back a chapter); fromIdx: start the audio at this sentence
-async function loadChapter(ch, t, play, atEnd, fromIdx) {
+// viewOnly: just show this chapter's pages; the voice keeps reading where it is (cur.ach = the chapter being read)
+async function loadChapter(ch, t, play, atEnd, fromIdx, viewOnly) {
   const b = cur.book, v = cv(), c = v.chapters[ch];
-  cur.ch = ch; cur.idx = -1; pager.browsing = false; pager.extra = null; $('backRead').classList.add('hidden');
-  $('rChap').textContent = `Chapter ${ch + 1} of ${v.chapters.length}`;
+  if (viewOnly && cur.ach == null) viewOnly = false;
+  cur.ch = ch; cur.idx = -1; pager.browsing = !!viewOnly; pager.extra = null; if (!viewOnly) resumeAt = null; $('backRead').classList.add('hidden');
+  setChap(ch);
   clearTimeout(cur.waitT); cur.waiting = false;
-  if (c.pending) return showPending(ch, play, atEnd);
+  if (c.pending && !viewOnly) return showPending(ch, play, atEnd);
+  if (c.pending) { renderPages(`<div class="loading">This chapter is still being recorded.</div>`); updBack(); return; }
   cur.sents = []; if (!pager.bridge && !pager.quiet) renderPages('<div class="loading">Loading…</div>'); pager.quiet = false;
-  try { const u = fileUrl(b.id, v.path + c.text); cur.data = await (pre.u === u ? pre.p : getJSON(u)); }
+  try { const u = fileUrl(b.id, v.path + c.text); cur.data = await getJSONc(u); }
   catch { renderPages('<div class="loading">Could not open this chapter. Check the internet.</div>'); return; }
   await fontsReady();
   const chHtml = chapterHTML(b, ch, c, cur.data, '');
+  if (cur.ch === ch) setChap(ch);
   await picsReady(chHtml);
   if (cur.ch !== ch) return;
   renderPages(chHtml, atEnd ? 1e9 : 0);
+  if (viewOnly) {   // browsing: leave the voice alone; highlight only if this is the chapter being read
+    if (ch === cur.ach) { cur.asents = cur.sents; const i = sentAt(audio.currentTime || 0); if (i >= 0) { cur.idx = -1; highlight(i, false); } }
+    if (atEnd) userScrollAt = Date.now();
+    updBack(); return;
+  }
+  cur.ach = ch; cur.asents = cur.sents;
   if (fromIdx != null && cur.sents[fromIdx]) t = cur.sents[fromIdx].s;
   if (atEnd) { userScrollAt = Date.now(); pager.browsing = true; }
   audio.src = fileUrl(b.id, v.path + c.audio);
@@ -918,6 +952,15 @@ async function loadChapter(ch, t, play, atEnd, fromIdx) {
   setMedia();
   if (play) audio.play().catch(() => {});
   updatePlay();
+}
+// the voice moves on to chapter ach while you look at another chapter
+async function playAudioOnly(ach, t = 0) {
+  const b = cur.book, v = cv(), c = v.chapters[ach]; if (!c || c.pending) return;
+  try { const d = await getJSONc(fileUrl(b.id, v.path + c.text)); const ss = []; for (const p of d.paras || []) for (const x of p) if (!x.img) ss.push(x); cur.asents = ss; } catch { cur.asents = []; }
+  cur.ach = ach; audio.src = fileUrl(b.id, v.path + c.audio); audio.playbackRate = bookPref('speed');
+  if (t) { const go = () => { audio.currentTime = t; }; if (audio.readyState >= 1) go(); else audio.addEventListener('loadedmetadata', go, { once: true }); }
+  setMedia(); wantPlay = true; audio.play().catch(() => {}); updBack(); updatePlay();
+  if (cur.ch === ach && $('reader').classList.contains('on')) loadChapter(ach, 0, false, false, null, true);
 }
 // a chapter the Recorder hasn't finished yet: show its text if we have it, say when the audio is ready,
 // check every 45 s, and start by itself if the listener got here by listening
@@ -964,11 +1007,12 @@ async function checkPending() {
   if (cur.waiting) cur.waitT = setTimeout(checkPending, 45000);
 }
 function sentAt(t) {
-  const s = cur.sents; let lo = 0, hi = s.length - 1, ans = -1;
+  const s = cur.asents || []; let lo = 0, hi = s.length - 1, ans = -1;
   while (lo <= hi) { const m = (lo + hi) >> 1; if (s[m].s <= t + 0.05) { ans = m; lo = m + 1; } else hi = m - 1; }
   return ans;
 }
 function highlight(i, force) {
+  if (cur.ch !== cur.ach) return;
   if (i === cur.idx && !force) return;
   (cur.els[cur.idx] || []).forEach(e => e.classList.remove('cur'));
   cur.idx = i;
@@ -1085,11 +1129,11 @@ function renderPages(html, at = 0) {
     maxShadowOpacity: 0.45, flippingTime: 420, mobileScrollSupport: false, swipeDistance: 25, showPageCorners: true,
     disableFlipByClick: true, startPage: pager.page, autoSize: false, useMouseEvents: false });
   pf.loadFromHTML(book.querySelectorAll('.pg'));
-  pf.on('flip', e => { pager.page = e.data; if (pager.extra && e.data >= pager.real) { enterAhead(); return; } prefetchNext(); if (pager.userFlip) { pager.browsing = true; pager.userFlip = false; } updBack(); });
+  pf.on('flip', e => { pager.page = e.data; if (pager.extra && e.data >= pager.real) { enterAhead(); return; } prefetchNext(); prefetchPrev(); if (pager.userFlip) { pager.browsing = true; pager.userFlip = false; } updBack(); });
   pf.on('changeState', e => { if (e.data === 'user_fold' || e.data === 'fold_corner') { pager.userFlip = true; userScrollAt = Date.now(); } });
   pager.pf = pf;
   if (renderPages.sized) renderPages.sized();
-  if (!br) setTimeout(prefetchNext, 50);
+  if (!br) setTimeout(() => { prefetchNext(); prefetchPrev(); }, 50);
   if (br && pages.length > real) {   // turn the old page away, then rebuild the book without it (looks the same)
     pager.bridging = true;
     const end = br.dir > 0 ? 0 : 1e9;
@@ -1125,13 +1169,19 @@ async function addAhead(ch, p) {
 }
 function enterAhead() {
   const t = () => { if (pager.pf && pager.pf.getState() !== 'read') return setTimeout(t, 30);
-    pager.extra = null; pager.quiet = true; loadChapter(cur.ch + 1, 0, !audio.paused); };
+    pager.extra = null; pager.quiet = true; loadChapter(cur.ch + 1, 0, false, false, null, true); };
   setTimeout(t, 30);
+}
+const jcache = {};
+const getJSONc = u => { if (!jcache[u]) { jcache[u] = getJSON(u); jcache[u].catch(() => { delete jcache[u]; }); } return jcache[u]; };
+function prefetchPrev() {
+  if (!cur.book || pager.page > (pager.land ? 1 : 0)) return;
+  const v = cv(), c = v.chapters[cur.ch - 1]; if (c && !c.pending && c.text) getJSONc(fileUrl(cur.book.id, v.path + c.text));
 }
 function prefetchNext() {
   if (!cur.book || spread(pager.page) < spread(pager.pages - 1)) return;
   const v = cv(), c = v.chapters[cur.ch + 1]; if (!c || c.pending || !c.text) return;
-  const u = fileUrl(cur.book.id, v.path + c.text); if (pre.u !== u) { pre = { u, p: getJSON(u) }; pre.p.catch(() => { pre = {}; }); }
+  const u = fileUrl(cur.book.id, v.path + c.text); if (pre.u !== u) pre = { u, p: getJSONc(u) };
   if (!pager.extra) addAhead(cur.ch, pre.p);
 }
 // copies of the page(s) on screen, without their sentences (so highlighting ignores them)
@@ -1154,11 +1204,14 @@ function showUI(on) {
 for (const el of document.querySelectorAll('#reader .top, #reader .pl')) el.addEventListener('pointerdown', () => showUI(true));
 // "Back to reading": shown while you look at other pages than the one being read
 function updBack() {
+  if (cur.ach != null && cur.ch !== cur.ach) { $('backRead').classList.remove('hidden'); return; }
   const away = pager.browsing && cur.idx >= 0 && spread(pageOfIdx(cur.idx)) !== spread(pager.page);
   if (pager.browsing && cur.idx >= 0 && !away) pager.browsing = false;   // you turned back to it yourself
   $('backRead').classList.toggle('hidden', !away);
 }
-$('backRead').onclick = () => { pager.browsing = false; goPage(pageOfIdx(cur.idx), true); updBack(); };
+$('backRead').onclick = async () => {
+  if (cur.ach != null && cur.ch !== cur.ach) { await loadChapter(cur.ach, 0, false, false, null, true); const i = sentAt(audio.currentTime); pager.browsing = false; if (i >= 0) { cur.idx = -1; highlight(i, true); } updBack(); return; }
+  pager.browsing = false; goPage(pageOfIdx(cur.idx), true); updBack(); };
 const pageOfIdx = i => { const el = (cur.els[i] || [])[0]; const pg = el && el.closest('.pg'); return pg ? +pg.dataset.n : pager.page; };
 const spread = n => pager.land ? n >> 1 : n;
 function goPage(n, anim = true) {
@@ -1182,11 +1235,11 @@ async function turn(dir) {
   userScrollAt = Date.now();
   const last = spread(pager.pages - 1);
   if (dir > 0 && spread(pager.page) >= last) {
-    if (cur.ch < cv().chapters.length - 1) { pager.bridge = bridgeFrom(1); await loadChapter(cur.ch + 1, 0, !audio.paused); }
+    if (cur.ch < cv().chapters.length - 1) { pager.bridge = bridgeFrom(1); await loadChapter(cur.ch + 1, 0, false, false, null, true); }
     return;
   }
   if (dir < 0 && pager.page <= (pager.land ? 1 : 0)) {
-    if (cur.ch > 0) { const playing = !audio.paused; pager.bridge = bridgeFrom(-1); await loadChapter(cur.ch - 1, 0, false, true); userScrollAt = Date.now(); if (playing) audio.play().catch(() => {}); }
+    if (cur.ch > 0) { pager.bridge = bridgeFrom(-1); await loadChapter(cur.ch - 1, 0, false, true, null, true); userScrollAt = Date.now(); }
     return;
   }
   pager.browsing = true;
@@ -1213,6 +1266,7 @@ async function turn(dir) {
   pg.addEventListener('contextmenu', e => e.preventDefault());
   let holdT = 0, held = false;
   const readFrom = el => { const i = +el.dataset.i, sn = cur.sents[i];
+    if (cur.ch !== cur.ach) { loadChapter(cur.ch, 0, true, false, i); return; }
     if (cur.waiting || !sn || sn.s == null) return;
     el.classList.add('held'); setTimeout(() => el.classList.remove('held'), 600);
     if (navigator.vibrate) navigator.vibrate(15);
@@ -1263,6 +1317,7 @@ async function turn(dir) {
       if (s && now - lastTap.t < 350 && lastTap.i === s.dataset.i) {
         clearTimeout(lastTap.timer); lastTap.t = 0;
         if (cur.waiting || !cur.sents[+s.dataset.i] || cur.sents[+s.dataset.i].s == null) return;
+        if (cur.ch !== cur.ach) { loadChapter(cur.ch, 0, true, false, +s.dataset.i); return; }
         seek(cur.sents[+s.dataset.i].s); if (audio.paused) audio.play().catch(() => {});
         return;
       }
@@ -1287,7 +1342,7 @@ async function turn(dir) {
 })();
 let dragging = false;
 function tick(force) {
-  const d = audio.duration || (cur.book && cv().chapters[cur.ch]?.duration) || 0, t = audio.currentTime || 0;
+  const d = audio.duration || (cur.book && cv().chapters[cur.ach ?? cur.ch]?.duration) || 0, t = audio.currentTime || 0;
   if (!dragging) {
     const f = d ? t / d * 100 : 0;
     $('fill').style.width = f + '%'; $('knob').style.left = f + '%';
@@ -1298,36 +1353,59 @@ function tick(force) {
 }
 function savePos() {
   if (!cur.book) return;
-  const p = progress(); p[cur.book.id] = { ch: cur.ch, t: Math.round((audio.currentTime || 0) * 10) / 10, at: Date.now(), v: cv().name }; store.set('progress', p);
+  const p = progress(); p[cur.book.id] = { ch: cur.ach ?? cur.ch, t: Math.round((audio.currentTime || 0) * 10) / 10, at: Date.now(), v: cv().name }; store.set('progress', p);
 }
 function loop() { if (!audio.paused) tick(); requestAnimationFrame(loop); }
 requestAnimationFrame(loop);
-function updatePlay() { $('bPlay').innerHTML = audio.paused ? ICON_PLAY : ICON_PAUSE; $('bPlay').setAttribute('aria-label', audio.paused ? 'Play' : 'Pause'); }
+function updatePlay() { document.querySelectorAll('.cont .playc').forEach(x => { const on = cur.book && x.closest('[data-open]').dataset.open === cur.book.id && !audio.paused; x.innerHTML = on ? ICON_PAUSE : ICON_PLAY; x.closest('.cont').classList.toggle('playing', !!on); }); try { navigator.mediaSession.playbackState = audio.paused ? 'paused' : 'playing'; } catch {} $('bPlay').innerHTML = audio.paused ? ICON_PLAY : ICON_PAUSE; $('bPlay').setAttribute('aria-label', audio.paused ? 'Play' : 'Pause'); }
 audio.addEventListener('play', updatePlay); audio.addEventListener('pause', () => { updatePlay(); savePos(); });
 audio.addEventListener('timeupdate', () => { if (audio.paused) tick(); });
 audio.addEventListener('ended', () => {
-  if (cur.ch < cv().chapters.length - 1) { if (!pager.browsing) pager.bridge = bridgeFrom(1); loadChapter(cur.ch + 1, 0, true); }
+  const a = cur.ach ?? cur.ch;
+  if (a < cv().chapters.length - 1) {
+    // start the next chapter's voice at once (a picture at the end, or the phone in a pocket, must not hold it up), then turn the page
+    const follow = cur.ch === a && !pager.browsing && $('reader').classList.contains('on');
+    playAudioOnly(a + 1).then(() => { if (!follow || cur.ch !== a) return; pager.bridge = bridgeFrom(1);
+      loadChapter(a + 1, 0, false, false, null, true).then(() => { const i = sentAt(audio.currentTime); pager.browsing = false; if (i >= 0) { cur.idx = -1; highlight(i, false); } updBack(); }); });
+  }
   else { savePos(); toast('The end of the book.'); }
 });
 audio.addEventListener('error', async () => {
   if (!cur.book || !audio.src) return;
-  if (user && !audio.dataset.retried) { audio.dataset.retried = 1; const t = audio.currentTime; await newSession(); audio.src = fileUrl(cur.book.id, cv().path + cv().chapters[cur.ch].audio); audio.currentTime = t; return; }
+  if (!audio.dataset.retried) { audio.dataset.retried = 1; const t = audio.currentTime, want = wantPlay;
+    if (user) await newSession();
+    audio.src = fileUrl(cur.book.id, cv().path + cv().chapters[cur.ach ?? cur.ch].audio);
+    const go = () => { audio.currentTime = t; if (want) audio.play().catch(() => {}); };
+    if (audio.readyState >= 1) go(); else audio.addEventListener('loadedmetadata', go, { once: true }); return; }
   toast('The audio could not play. Check the internet, or save the book on this phone.');
 });
 audio.addEventListener('playing', () => { delete audio.dataset.retried; });
-$('bPlay').onclick = () => { if (cur.waiting) { const c = cv().chapters[cur.ch]; cur.waitPlay = true; return toast('Not ready yet. It starts by itself ' + soon(c && c.ready).replace(/^in /, 'in ') + '.'); } if (audio.paused) audio.play().catch(() => toast('Tap play again.')); else audio.pause(); };
-const seek = t => { audio.currentTime = Math.max(0, Math.min((audio.duration || 1e9) - 0.1, t)); tick(true); };
+// pause, then play = start again from the beginning of the sentence you paused in
+let resumeAt = null, wantPlay = false;
+audio.addEventListener('play', () => { wantPlay = true; }); audio.addEventListener('pause', () => { if (!audio.dataset.retried) wantPlay = false; });
+function userPause() { const sn = (cur.asents || [])[sentAt(audio.currentTime)]; resumeAt = sn && sn.s != null ? sn.s : null; audio.pause(); }
+function userPlay() {
+  if (resumeAt != null && audio.currentTime > resumeAt && audio.currentTime - resumeAt < 120) { audio.currentTime = resumeAt; tick(true); }
+  resumeAt = null; wantPlay = true;
+  return audio.play().catch(async err => {   // the phone dropped the audio while paused: load it again and go on
+    if (!cur.book) throw err; const t = audio.currentTime; if (user) await newSession();
+    audio.src = fileUrl(cur.book.id, cv().path + cv().chapters[cur.ach ?? cur.ch].audio);
+    await new Promise(r => audio.readyState >= 1 ? r() : audio.addEventListener('loadedmetadata', r, { once: true }));
+    audio.currentTime = t; return audio.play(); });
+}
+$('bPlay').onclick = () => { if (cur.waiting) { const c = cv().chapters[cur.ch]; cur.waitPlay = true; return toast('Not ready yet. It starts by itself ' + soon(c && c.ready).replace(/^in /, 'in ') + '.'); } if (audio.paused) userPlay().catch(() => toast('Tap play again.')); else userPause(); };
+const seek = t => { resumeAt = null; audio.currentTime = Math.max(0, Math.min((audio.duration || 1e9) - 0.1, t)); tick(true); };
 $('bBack15').onclick = () => seek(audio.currentTime - 15);
 $('bFwd15').onclick = () => seek(audio.currentTime + 15);
 $('bPrev').onclick = () => {
   const i = sentAt(audio.currentTime);
   if (i < 0) return seek(0);
-  const s = cur.sents[i];
-  seek(audio.currentTime - s.s > 1.5 || i === 0 ? s.s : cur.sents[i - 1].s);
+  const s = cur.asents[i];
+  seek(audio.currentTime - s.s > 1.5 || i === 0 ? s.s : cur.asents[i - 1].s);
 };
 $('bNext').onclick = () => {
   const i = sentAt(audio.currentTime);
-  if (i + 1 < cur.sents.length) seek(cur.sents[i + 1].s);
+  if (i + 1 < cur.asents.length) seek(cur.asents[i + 1].s);
   else if (cur.ch < cv().chapters.length - 1) loadChapter(cur.ch + 1, 0, !audio.paused);
 };
 $('page').addEventListener('wheel', e => { if (Math.abs(e.deltaX) + Math.abs(e.deltaY) < 30 || Date.now() - (turn.wheelAt || 0) < 500) return; turn.wheelAt = Date.now(); turn((e.deltaX || e.deltaY) > 0 ? 1 : -1); }, { passive: true });
@@ -1341,7 +1419,7 @@ $('page').addEventListener('wheel', e => { if (Math.abs(e.deltaX) + Math.abs(e.d
   bar.addEventListener('pointerup', e => { dragging = false; seek(at(e) * (audio.duration || 0)); });
   bar.addEventListener('pointercancel', () => dragging = false);
 })();
-$('rBack').onclick = () => { audio.pause(); savePos(); openLibrary(); };
+$('rBack').onclick = () => { savePos(); openLibrary(); };   // the voice keeps reading in the library
 function sheet(id) {
   const open = id && !$(id).classList.contains('on');
   document.querySelectorAll('.sheet').forEach(s => s.classList.remove('on'));
@@ -1374,7 +1452,7 @@ $('voicePick').addEventListener('click', async e => {
 });
 $('rSpd').onclick = () => sheet('sheetSpd');
 $('rToc').onclick = () => {
-  $('tocList').innerHTML = cv().chapters.map((c, i) => `<button class="chap${i === cur.ch ? ' on' : ''}${c.pending ? ' wait' : ''}" data-ch="${i}"><span>${esc(c.title || 'Chapter ' + (i + 1))}</span><small>${c.pending ? '🎙 ready ' + soon(c.ready) : fmt(c.duration)}</small></button>`).join('');
+  $('tocList').innerHTML = cv().chapters.map((c, i) => `<button class="chap${i === cur.ch ? ' on' : ''}${c.pending ? ' wait' : ''}" data-ch="${i}"><span>${c.title && !/^chapter\s/i.test(c.title) ? `<em class="chno">Chapter ${chNo(i)}</em>` : ''}${esc(c.title || 'Chapter ' + (i + 1))}</span><small>${c.pending ? '🎙 ready ' + soon(c.ready) : fmt(c.duration)}</small></button>`).join('');
   sheet('sheetToc');
   const on = $('tocList').querySelector('.on'); if (on) on.scrollIntoView({ block: 'center' });
 };
@@ -1397,7 +1475,7 @@ function setMedia() {
   navigator.mediaSession.metadata = new MediaMetadata({ title: c.title || `Chapter ${cur.ch + 1}`, artist: b.author || '', album: b.title,
     artwork: b.cover ? [{ src: fileUrl(b.id, b.cover), sizes: '512x512', type: 'image/jpeg' }] : [{ src: '/icon-512.png', sizes: '512x512', type: 'image/png' }] });
   const h = (a, f) => { try { navigator.mediaSession.setActionHandler(a, f); } catch {} };
-  h('play', () => audio.play()); h('pause', () => audio.pause());
+  h('play', () => userPlay()); h('pause', () => userPause());
   h('seekbackward', () => seek(audio.currentTime - 15)); h('seekforward', () => seek(audio.currentTime + 15));
   h('previoustrack', () => $('bPrev').click()); h('nexttrack', () => $('bNext').click());
   h('seekto', d => seek(d.seekTime));

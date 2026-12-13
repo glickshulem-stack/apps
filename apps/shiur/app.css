@@ -299,3 +299,10 @@ body.video-on .player .art, body.video-on .player .controls { display:none; }   
   .speed-btn { display:block; order:2; flex:none; border:1.5px solid var(--gold); background:none; border-radius:99px; padding:8px 16px; color:var(--gold3); font-weight:700; direction:ltr; }
   body.video-on .player .controls { display:flex; }
 }
+
+/* Reminder days (0.8.3) */
+.days { display:flex; gap:6px; margin-top:10px; }
+.days button { flex:1; height:42px; border-radius:12px; background:var(--input); border:1px solid var(--line); color:var(--muted); font-size:18px; font-weight:700; }
+.days button.on { background:linear-gradient(180deg,#f6dc9c,#c9993f); border-color:#c9993f; color:#2a1d10; }
+.days-new { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-top:12px; }
+.days-new b { font-size:15px; }

@@ -1,5 +1,8 @@
 # Quillsong reading website — notes
 
+## Su's rule (2026-12-13)
+- Never ask "put it live?". When an update is ready, merge + deploy, then tell Su it's live with a short test list.
+
 ## What it is
 An invite-only website where approved readers read Su's books with the audio the Quillsong Recorder made on Su's PC. The sentence being spoken lights up (only the sentence, never single words). Readers can skip back/forward, tap a sentence to jump there, stream or save a book for offline, and add the site to the iPhone home screen.
 
@@ -75,3 +78,26 @@ An invite-only website where approved readers read Su's books with the audio the
 
 ## 0.12.0
 - Press and hold a sentence (500 ms, no movement) = seek + play from it, gold flash (.s.held). Text selection/callout off on pages. Double-tap still works.
+
+## 0.12.1
+- Back a chapter (atEnd) starts audio at the first sentence of the landed page.
+- Pause/Play (button + lock screen): userPause stores the sentence start (resumeAt), userPlay seeks back to it.
+- Chapter JSON cached (getJSONc); previous chapter prefetched on the first page so the curl back starts at once.
+
+## 0.12.2 (Su: page turns must never change the reading)
+- cur.ach = chapter being read, cur.asents its sentences; cur.ch = chapter shown. Swiping across chapters = loadChapter(..., viewOnly) (audio untouched). Back to reading shows when cur.ch != cur.ach. Audio end while browsing: playAudioOnly(next). Hold/double-tap in another chapter starts reading there. Chapter list still moves the reading.
+
+## 0.12.3
+- Play after a long pause (lock screen/earbuds): if the phone dropped the audio, userPlay reloads it (fresh key) at the same place and plays; error retry keeps playing (wantPlay). mediaSession.playbackState kept in step. Continue card play button opens and starts the book.
+
+## 0.13.0
+- Leaving the book no longer pauses. Continue card play = openBook(id, true, bg) -> playAudioOnly(ch, t) without pages; card shows Playing + pause icon (updatePlay). Opening the book while it plays shows the chapter being read (view-only) without restarting the audio.
+
+## 0.13.1
+- Chapter list shows a small 'Chapter N' above each named chapter.
+
+## 0.13.2
+- Audio end: playAudioOnly(next) first, then the page turn (view-only load). Before, the voice waited for the next chapter's pages and pictures, which could stop playback in the background.
+
+## 0.13.3
+- Book's own chapter numbers: chapterHTML reads 'Chapter N' in the first 4 lines, stores offset per book (localStorage chOff); chapter list, top bar and Continue card use it (top bar drops 'of N' then). Our h3 title is skipped when the book's opening lines already have it.

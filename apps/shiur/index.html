@@ -82,16 +82,21 @@
   <div class="sheet">
     <div class="sheet-head"><h3 class="serif gear-title" aria-label="סעטינגס">⚙</h3><button class="icon-btn" data-close>✕</button></div>
     <div class="set-row">
-      <div><b>דערמאנונג יעדן טאג</b><div class="muted">א מעסידזש ווען ס׳איז צייט צו הערן</div></div>
+      <div><b>דערמאנונג</b><div class="muted">א מעסידזש ווען ס׳איז צייט צו הערן</div></div>
       <button class="switch" id="rem-on"><i></i></button>
     </div>
-    <div class="set-row col phone-only">
-      <div><b>דער שפילער אויפן טעלעפאן</b><div class="muted">וואו דער שפילער שטייט</div></div>
-      <div class="seg" id="player-mode"><button data-m="bar">קליינער פאס</button><button data-m="page">דריקן צו עפענען</button><button data-m="top">אויבן</button></div>
+    <div class="set-row col" id="rem-days-row">
+      <div><b>וועלכע טעג?</b></div>
+      <div class="days" id="rem-days"><button data-d="0">א</button><button data-d="1">ב</button><button data-d="2">ג</button><button data-d="3">ד</button><button data-d="4">ה</button><button data-d="5">ו</button><button data-d="6">ש</button></div>
+      <div class="days-new"><b>נאר ווען ס׳איז דא א נייער שיעור</b><button class="switch" id="rem-new"><i></i></button></div>
     </div>
     <div class="set-row" id="rem-time-row">
       <div><b>ווען?</b></div>
       <input type="time" id="rem-time" value="20:00">
+    </div>
+    <div class="set-row col phone-only">
+      <div><b>דער שפילער אויפן טעלעפאן</b><div class="muted">וואו דער שפילער שטייט</div></div>
+      <div class="seg" id="player-mode"><button data-m="bar">קליינער פאס</button><button data-m="page">דריקן צו עפענען</button><button data-m="top">אויבן</button></div>
     </div>
     <div class="set-row">
       <div><b>נייע שיעורים</b><div class="muted" id="last-check">ווערט געקוקט אליין יעדן טאג</div></div>
