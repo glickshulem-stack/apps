@@ -384,7 +384,7 @@ input,textarea{font:inherit}
 
 <script src="/page-flip.browser.js"></script>
 <script type="module">
-const VERSION = '0.12.2';
+const VERSION = '0.12.3';
 const FB_CONFIG = { apiKey:'AIzaSyC9HRHjPw7WebTY-6OaRipAcC5rtNMH8dA', authDomain:'app-vault-962b9.firebaseapp.com', projectId:'app-vault-962b9' };
 const FB_SDK = 'https://www.gstatic.com/firebasejs/10.14.1/';
 const DEV = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && new URLSearchParams(location.search).has('dev');
@@ -615,7 +615,7 @@ function renderLib() {
 }
 $('libBody').addEventListener('click', e => {
   const g = e.target.closest('[data-series]'); if (g) return openSeries(g.dataset.series);
-  const b = e.target.closest('[data-open]'); if (b) openBook(b.dataset.open);
+  const b = e.target.closest('[data-open]'); if (b) openBook(b.dataset.open, !!e.target.closest('.playc'));
 });
 $('reload').onclick = async () => {   // fresh page + fresh book list (saved books stay)
   toast('Reloading…');
@@ -862,7 +862,7 @@ function setSaveIcon() {
   const saved = store.get('saved', {})[cur.book.id];
   $('rSave').innerHTML = saved ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M5 12l5 5L20 7"/></svg>' : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 20h14"/></svg>';
 }
-async function openBook(id) {
+async function openBook(id, play) {
   const b = books.find(x => x.id === id); if (!b) return;
   cur.book = b; store.set('last', id); openBookId = id; applyPrefs();
   const pv = (progress()[id] || {}).v;
@@ -872,7 +872,7 @@ async function openBook(id) {
   setSaveIcon();
   show('reader'); showUI(true);
   const p = progress()[id] || { ch: 0, t: 0 };
-  await loadChapter(Math.min(p.ch, cv().chapters.length - 1), p.t || 0, false);
+  await loadChapter(Math.min(p.ch, cv().chapters.length - 1), p.t || 0, !!play);
 }
 // pages are measured with the real book font, so wait for it (at most 2 s)
 let fontsOk = null;
@@ -1331,7 +1331,7 @@ function savePos() {
 }
 function loop() { if (!audio.paused) tick(); requestAnimationFrame(loop); }
 requestAnimationFrame(loop);
-function updatePlay() { $('bPlay').innerHTML = audio.paused ? ICON_PLAY : ICON_PAUSE; $('bPlay').setAttribute('aria-label', audio.paused ? 'Play' : 'Pause'); }
+function updatePlay() { try { navigator.mediaSession.playbackState = audio.paused ? 'paused' : 'playing'; } catch {} $('bPlay').innerHTML = audio.paused ? ICON_PLAY : ICON_PAUSE; $('bPlay').setAttribute('aria-label', audio.paused ? 'Play' : 'Pause'); }
 audio.addEventListener('play', updatePlay); audio.addEventListener('pause', () => { updatePlay(); savePos(); });
 audio.addEventListener('timeupdate', () => { if (audio.paused) tick(); });
 audio.addEventListener('ended', () => {
@@ -1344,16 +1344,26 @@ audio.addEventListener('ended', () => {
 });
 audio.addEventListener('error', async () => {
   if (!cur.book || !audio.src) return;
-  if (user && !audio.dataset.retried) { audio.dataset.retried = 1; const t = audio.currentTime; await newSession(); audio.src = fileUrl(cur.book.id, cv().path + cv().chapters[cur.ch].audio); audio.currentTime = t; return; }
+  if (!audio.dataset.retried) { audio.dataset.retried = 1; const t = audio.currentTime, want = wantPlay;
+    if (user) await newSession();
+    audio.src = fileUrl(cur.book.id, cv().path + cv().chapters[cur.ach ?? cur.ch].audio);
+    const go = () => { audio.currentTime = t; if (want) audio.play().catch(() => {}); };
+    if (audio.readyState >= 1) go(); else audio.addEventListener('loadedmetadata', go, { once: true }); return; }
   toast('The audio could not play. Check the internet, or save the book on this phone.');
 });
 audio.addEventListener('playing', () => { delete audio.dataset.retried; });
 // pause, then play = start again from the beginning of the sentence you paused in
-let resumeAt = null;
+let resumeAt = null, wantPlay = false;
+audio.addEventListener('play', () => { wantPlay = true; }); audio.addEventListener('pause', () => { if (!audio.dataset.retried) wantPlay = false; });
 function userPause() { const sn = (cur.asents || [])[sentAt(audio.currentTime)]; resumeAt = sn && sn.s != null ? sn.s : null; audio.pause(); }
 function userPlay() {
   if (resumeAt != null && audio.currentTime > resumeAt && audio.currentTime - resumeAt < 120) { audio.currentTime = resumeAt; tick(true); }
-  resumeAt = null; return audio.play();
+  resumeAt = null; wantPlay = true;
+  return audio.play().catch(async err => {   // the phone dropped the audio while paused: load it again and go on
+    if (!cur.book) throw err; const t = audio.currentTime; if (user) await newSession();
+    audio.src = fileUrl(cur.book.id, cv().path + cv().chapters[cur.ach ?? cur.ch].audio);
+    await new Promise(r => audio.readyState >= 1 ? r() : audio.addEventListener('loadedmetadata', r, { once: true }));
+    audio.currentTime = t; return audio.play(); });
 }
 $('bPlay').onclick = () => { if (cur.waiting) { const c = cv().chapters[cur.ch]; cur.waitPlay = true; return toast('Not ready yet. It starts by itself ' + soon(c && c.ready).replace(/^in /, 'in ') + '.'); } if (audio.paused) userPlay().catch(() => toast('Tap play again.')); else userPause(); };
 const seek = t => { resumeAt = null; audio.currentTime = Math.max(0, Math.min((audio.duration || 1e9) - 0.1, t)); tick(true); };
