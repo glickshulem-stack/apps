@@ -12,15 +12,15 @@
 //   DELETE /api/book/<bookId>  or  /api/book/<bookId>/v/<Voice>   Authorization: Bearer <Su's ID token>
 //   PUT /api/inbox/<file name>?k=KEY  a reader's own book file -> {file:'_inbox/<uid>/<time>-<name>'}; GET/DELETE /api/inbox/<uid>/<time>-<name> (Su only)
 //   PUT /api/upload/_voices/<Name>.m4a | voices.json, DELETE /api/voice/<Name>.m4a   (Su only)
-const VER = '0.11.1';
+const VER = '0.14.0';
 const KEY_DAYS = 14;
-const FILE_RE = /^(book\.json|cover\.(jpg|png)|ch\d{3}\.(json|m4a|draft\.json))$/;
+const FILE_RE = /^(book\.json|cover\.(jpg|png)|source\.(epub|pdf)|ch\d{3}\.(json|m4a|draft\.json))$/;
 // Voice samples: _voices/voices.json = [{name, sample:'<Name>.m4a', note?}] and _voices/<Name>.m4a
 const VOICE_RE = /^(voices\.json|[A-Za-z0-9][A-Za-z0-9 _-]{0,39}\.m4a)$/;
 const okPath = (id, name) => id === '_voices' ? VOICE_RE.test(name || '') : ID_RE.test(id || '') && FILE_RE.test(name || '');
 // A book can be recorded in several voices: <id>/v/<Voice>/book.json + chNNN.* (0.6.0). Old books keep files at <id>/.
 const IMG_RE = /^i\d{3,4}\.(jpg|png|gif|webp)$/;
-const ctype = n => n.endsWith('.m4a') ? 'audio/mp4' : n.endsWith('.json') ? 'application/json' : n.endsWith('.png') ? 'image/png' : n.endsWith('.gif') ? 'image/gif' : n.endsWith('.webp') ? 'image/webp' : 'image/jpeg';
+const ctype = n => n.endsWith('.epub') ? 'application/epub+zip' : n.endsWith('.pdf') ? 'application/pdf' : n.endsWith('.m4a') ? 'audio/mp4' : n.endsWith('.json') ? 'application/json' : n.endsWith('.png') ? 'image/png' : n.endsWith('.gif') ? 'image/gif' : n.endsWith('.webp') ? 'image/webp' : 'image/jpeg';
 const VNAME_RE = /^[A-Za-z0-9][A-Za-z0-9 _-]{0,39}$/;
 function splitKey(key) {   // -> normalized R2 key or null
   const a = key.split('/');
@@ -165,6 +165,8 @@ async function file(req, env, url) {
   h.set('accept-ranges', 'bytes');
   h.set('cache-control', 'private, max-age=86400');
   if (!h.get('content-type')) h.set('content-type', ctype(name));
+  const dl = url.searchParams.get('dl');
+  if (dl && /^source\./.test(name)) h.set('content-disposition', `attachment; filename*=UTF-8''${encodeURIComponent(dl.slice(0, 150) + name.slice(6))}`);
   let opt = {};
   let status = 200;
   const m = range && /^bytes=(\d*)-(\d*)$/.exec(range);
@@ -191,7 +193,7 @@ async function upload(req, env, p) {
   const type = ctype(name);
   await env.BOOKS.put(key, req.body, { httpMetadata: { contentType: type } });
   if (name === 'book.json' && id !== '_voices') { await findCover(env, id); await reindex(env); }
-  else if (/^cover\./.test(name) && key.split('/').length === 2) await reindex(env);   // a book or series cover changed
+  else if (/^(cover|source)\./.test(name) && key.split('/').length === 2) await reindex(env);   // a book or series cover changed
   return json({ ok: true });
 }
 
@@ -323,6 +325,14 @@ async function reindex(env) {
     const sid = b.series.id;
     if (!(sid in serCov)) serCov[sid] = ID_RE.test(sid) && !!(await env.BOOKS.head(sid + '/cover.jpg'));
     if (serCov[sid]) b.series.cover = 'cover.jpg';
+  }
+  // the original book file (no audio) that readers may download: <id>/source.epub|pdf, else the series' <seriesId>/source.*
+  const srcOf = async id => { if (!ID_RE.test(id)) return null; for (const n of ['source.epub', 'source.pdf']) if (await env.BOOKS.head(id + '/' + n)) return n; return null; };
+  const serSrc = {};
+  for (const b of books) {
+    let n = await srcOf(b.id);
+    if (n) { b.source = { id: b.id, name: n }; continue; }
+    if (b.series) { const sid = b.series.id; if (!(sid in serSrc)) serSrc[sid] = await srcOf(sid); if (serSrc[sid]) b.source = { id: sid, name: serSrc[sid], whole: true }; }
   }
   books.sort((a, b) => String(b.added).localeCompare(String(a.added)));
   await env.BOOKS.put('index.json', JSON.stringify({ books }), { httpMetadata: { contentType: 'application/json' } });

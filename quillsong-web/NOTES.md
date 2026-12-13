@@ -101,3 +101,6 @@ An invite-only website where approved readers read Su's books with the audio the
 
 ## 0.13.3
 - Book's own chapter numbers: chapterHTML reads 'Chapter N' in the first 4 lines, stores offset per book (localStorage chOff); chapter list, top bar and Continue card use it (top bar drops 'of N' then). Our h3 title is skipped when the book's opening lines already have it.
+
+## 0.14.0
+- Download the book: Recorder uploads <bookId>/source.(epub|pdf) or <seriesId>/source.* (PUT /api/upload, re-indexes). Index book.source {id,name,whole}. Button at top of the chapter list; /f/...&dl=<title> sends it as an attachment.
