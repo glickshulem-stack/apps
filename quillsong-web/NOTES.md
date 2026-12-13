@@ -105,5 +105,8 @@ An invite-only website where approved readers read Su's books with the audio the
 ## 0.14.0
 - Download the book: Recorder uploads <bookId>/source.(epub|pdf) or <seriesId>/source.* (PUT /api/upload, re-indexes). Index book.source {id,name,whole}. Button at top of the chapter list; /f/...&dl=<title> sends it as an attachment.
 
+## 0.14.2
+- Saved chapter numbers reset when a book is re-uploaded with a different chapter count; Timeline/Who's Who etc. get no number.
+
 ## 0.14.1
 - Book's own chapter numbers now stored per chapter title (localStorage chNums[bookId][title]); unopened chapters count from the nearest known one. Replaces the single chOff, which could flip and broke after re-uploads.

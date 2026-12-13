@@ -387,7 +387,7 @@ input,textarea{font:inherit}
 
 <script src="/page-flip.browser.js"></script>
 <script type="module">
-const VERSION = '0.14.1';
+const VERSION = '0.14.2';
 const FB_CONFIG = { apiKey:'AIzaSyC9HRHjPw7WebTY-6OaRipAcC5rtNMH8dA', authDomain:'app-vault-962b9.firebaseapp.com', projectId:'app-vault-962b9' };
 const FB_SDK = 'https://www.gstatic.com/firebasejs/10.14.1/';
 const DEV = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && new URLSearchParams(location.search).has('dev');
@@ -894,15 +894,16 @@ async function openBook(id, play, bg) {
 // the book's own chapter numbers can start later than ours (a book in a series: Part 1 starts at chapter 2...)
 // Learned per chapter title (chNums[bookId][title] = N), so a re-uploaded book with an extra chapter stays right.
 // A chapter not opened yet takes its number from the nearest opened chapter before it.
-const chNums = id => store.get('chNums', {})[id] || {};
+// numbers learned from an older upload (different chapter count) are thrown away
+const chNums = (id, n) => { const m = store.get('chNums', {})[id] || {}; return m._n === n ? m : {}; };
+const BACK_RE = /^(timeline|who'?s who|glossary|index|notes|appendix|bibliography|further reading|acknowledg)/i;
 function chNo(i, bk) {
   const b = bk || cur.book; if (!b) return i + 1;
-  const chs = (bk ? b.chapters : cv().chapters) || [], m = chNums(b.id);
+  const chs = (bk ? b.chapters : cv().chapters) || [], m = chNums(b.id, chs.length);
   for (let j = i; j >= 0; j--) { const n = chs[j] && m[chs[j].title]; if (n) return n + (i - j); }
   for (let j = i + 1; j < chs.length; j++) { const n = chs[j] && m[chs[j].title]; if (n) return n - (j - i); }
   return i + 1;
 }
-const chOff = () => cur.book && Object.keys(chNums(cur.book.id)).length ? 1 : 0;
 const setChap = ch => { const n = chNo(ch); $('rChap').textContent = n !== ch + 1 ? `Chapter ${n}` : `Chapter ${ch + 1} of ${cv().chapters.length}`; };
 let fontsOk = null;
 const fontsReady = () => fontsOk ||= Promise.race([Promise.all(['400 19px Literata', '600 19px Literata'].map(f => document.fonts.load(f))).catch(() => {}), new Promise(r => setTimeout(r, 2000))]);
@@ -912,7 +913,7 @@ function chapterHTML(b, ch, c, data, note) {
   // the book's own opening lines ("Part 1, Chapter 9" + title): learn its numbering, and skip our heading if it repeats the title
   const head = (data.paras || []).slice(0, 4).map(p => p.map(x => x.t || '').join(' ').trim());
   const m = head.map(t => /\bchapter\s+(\d+)\b/i.exec(t)).find(Boolean);
-  if (m && b.id && c.title) { const all = store.get('chNums', {}), o = all[b.id] ||= {}; if (o[c.title] !== +m[1]) { o[c.title] = +m[1]; store.set('chNums', all); } }
+  if (m && b.id && c.title) { const all = store.get('chNums', {}), len = cv().chapters.length; if ((all[b.id] || {})._n !== len) all[b.id] = { _n: len }; const o = all[b.id]; if (o[c.title] !== +m[1]) { o[c.title] = +m[1]; store.set('chNums', all); } }
   const norm = t => (t || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
   html += c.title && !head.some(t => norm(t) === norm(c.title)) ? `<h3>${esc(c.title)}</h3>` : '';
   html += note || '';
@@ -1462,7 +1463,7 @@ $('voicePick').addEventListener('click', async e => {
 });
 $('rSpd').onclick = () => sheet('sheetSpd');
 $('rToc').onclick = () => {
-  $('tocList').innerHTML = cv().chapters.map((c, i) => `<button class="chap${i === cur.ch ? ' on' : ''}${c.pending ? ' wait' : ''}" data-ch="${i}"><span>${c.title && !/^chapter\s/i.test(c.title) ? `<em class="chno">Chapter ${chNo(i)}</em>` : ''}${esc(c.title || 'Chapter ' + (i + 1))}</span><small>${c.pending ? '🎙 ready ' + soon(c.ready) : fmt(c.duration)}</small></button>`).join('');
+  $('tocList').innerHTML = cv().chapters.map((c, i) => `<button class="chap${i === cur.ch ? ' on' : ''}${c.pending ? ' wait' : ''}" data-ch="${i}"><span>${c.title && !/^chapter\s/i.test(c.title) && !BACK_RE.test(c.title) ? `<em class="chno">Chapter ${chNo(i)}</em>` : ''}${esc(c.title || 'Chapter ' + (i + 1))}</span><small>${c.pending ? '🎙 ready ' + soon(c.ready) : fmt(c.duration)}</small></button>`).join('');
   const src = cur.book && cur.book.source;
   $('tocDl').innerHTML = src ? `<a class="dlbook" href="/f/${encodeURIComponent(src.id)}/${src.name}?k=${encodeURIComponent(key || '')}&dl=${encodeURIComponent(src.whole && cur.book.series ? cur.book.series.title : cur.book.title)}" download>📖 <span><b>Download the book</b><small>${src.name.endsWith('.pdf') ? 'PDF' : 'EPUB'} file, words only${src.whole ? ' · the whole series' : ''}</small></span></a>` : '';
   sheet('sheetToc');
