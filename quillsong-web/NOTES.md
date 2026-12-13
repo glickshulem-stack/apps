@@ -105,6 +105,9 @@ An invite-only website where approved readers read Su's books with the audio the
 ## 0.14.0
 - Download the book: Recorder uploads <bookId>/source.(epub|pdf) or <seriesId>/source.* (PUT /api/upload, re-indexes). Index book.source {id,name,whole}. Button at top of the chapter list; /f/...&dl=<title> sends it as an attachment.
 
+## 0.14.3
+- Upright phones: StPageFlip flipPrev does nothing in portrait, so back turns (chapter bridge + quick flick) play a scripted finger swipe from the left edge (flipBack). renderPages never opens on the next-chapter preview page. DEV: window.__q = {pager, cur}.
+
 ## 0.14.2
 - Saved chapter numbers reset when a book is re-uploaded with a different chapter count; Timeline/Who's Who etc. get no number.
 
