@@ -27,7 +27,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import books
 import cloud
 
-VERSION = "0.15.3"
+VERSION = "0.15.4"
 
 HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
@@ -2081,6 +2081,15 @@ def upload_folder(folder):
             if os.path.exists(cover):
                 with open(cover, "rb") as f:
                     CLOUD.put_file(bid, "cover.jpg", f.read(), "image/jpeg")
+            for ext in ("epub", "pdf", "docx"):  # 0.15.4 (Su): readers can download the book itself (no audio)
+                src = os.path.join(OUT, bid, "source." + ext)
+                if os.path.exists(src):
+                    try:
+                        with open(src, "rb") as f:
+                            CLOUD.put_file(bid, "source." + ext, f.read(), {"epub": "application/epub+zip", "pdf": "application/pdf"}.get(ext, "application/octet-stream"))
+                    except Exception:
+                        log("book file upload failed:", traceback.format_exc())
+                    break
             CLOUD.upload_book(folder, bid, prog, prefix="v/%s/" % voice)
         else:
             CLOUD.upload_book(folder, bid, prog)
