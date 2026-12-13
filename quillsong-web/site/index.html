@@ -92,6 +92,7 @@ input,textarea{font:inherit}
 .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px}
 .seg{display:flex;gap:8px}
 .seg button{flex:1;text-align:center;padding:10px 4px;border-radius:10px;background:var(--inp);font-weight:600;font-size:13px;color:var(--muted);border:1px solid var(--line)}
+.seg.wrap{flex-wrap:wrap}.seg.wrap button{flex:1 1 28%;padding:12px 6px}
 .seg button.on{background:#d4a64a22;border-color:var(--gold);color:var(--gold3)}
 .sw{display:block;width:26px;height:36px;border-radius:5px;margin:0 auto 6px}
 .saved{display:flex;align-items:center;gap:10px;padding:8px 2px;border-bottom:1px solid var(--line);font-size:15px}
@@ -349,6 +350,7 @@ input,textarea{font:inherit}
     <div class="t"><h1 id="rTitle"></h1><small id="rChap"></small></div>
     <button class="ic" id="rAa" aria-label="Text size" style="font:600 15px Literata,serif">Aa</button>
     <button class="ic" id="rSpd" aria-label="Reading speed" style="font:600 13px Inter,sans-serif;width:auto;padding:0 9px">1×</button>
+    <button class="ic" id="rSleep" aria-label="Sleep timer" style="font:600 13px Inter,sans-serif;width:auto;padding:0 9px">☾</button>
     <button class="ic" id="rToc" aria-label="Chapters"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
     <button class="ic" id="rSave" aria-label="Save on this phone"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 20h14"/></svg></button>
   </div>
@@ -382,12 +384,16 @@ input,textarea{font:inherit}
   <div class="seg" id="segSpeed"><button data-v="0.8">0.8×</button><button data-v="1">1×</button><button data-v="1.2">1.2×</button><button data-v="1.5">1.5×</button><button data-v="2">2×</button></div>
   <div class="stepper"><button data-k="speed" data-step="-0.05" aria-label="Slower">−</button><input type="range" id="rngSpeed" min="0.5" max="3" step="0.05"><button data-k="speed" data-step="0.05" aria-label="Faster">+</button><b id="valSpeed"></b></div>
 </div>
+<div class="sheet" id="sheetSleep">
+  <h4>Stop reading after</h4>
+  <div class="seg wrap" id="segSleep"><button data-v="0">Off</button><button data-v="15">15 min</button><button data-v="30">30 min</button><button data-v="45">45 min</button><button data-v="60">1 hour</button><button data-v="ch">End of chapter</button><button data-v="book">End of book</button></div>
+</div>
 <div class="sheet" id="sheetVoice"><h4>Voice</h4><div id="voicePick"></div></div>
 <div class="toast" id="toast"></div>
 
 <script src="/page-flip.browser.js"></script>
 <script type="module">
-const VERSION = '0.14.5';
+const VERSION = '0.15.0';
 const FB_CONFIG = { apiKey:'AIzaSyC9HRHjPw7WebTY-6OaRipAcC5rtNMH8dA', authDomain:'app-vault-962b9.firebaseapp.com', projectId:'app-vault-962b9' };
 const FB_SDK = 'https://www.gstatic.com/firebasejs/10.14.1/';
 const DEV = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && new URLSearchParams(location.search).has('dev');
@@ -965,13 +971,13 @@ async function loadChapter(ch, t, play, atEnd, fromIdx, viewOnly) {
   updatePlay();
 }
 // the voice moves on to chapter ach while you look at another chapter
-async function playAudioOnly(ach, t = 0) {
+async function playAudioOnly(ach, t = 0, stay) {
   const b = cur.book, v = cv(), c = v.chapters[ach]; if (!c || c.pending) return;
   // start the sound FIRST, in the same moment the last chapter ended: a phone with the screen off
   // (or the app in the background) may refuse to start playing again after a pause for loading
   cur.ach = ach; cur.asents = []; audio.src = fileUrl(b.id, v.path + c.audio); audio.playbackRate = bookPref('speed');
   if (t) { const go = () => { audio.currentTime = t; }; if (audio.readyState >= 1) go(); else audio.addEventListener('loadedmetadata', go, { once: true }); }
-  wantPlay = true; audio.play().catch(() => setTimeout(() => { if (wantPlay && audio.paused && cur.ach === ach) audio.play().catch(() => {}); }, 800));
+  if (stay) wantPlay = false; else wantPlay = true, audio.play().catch(() => setTimeout(() => { if (wantPlay && audio.paused && cur.ach === ach) audio.play().catch(() => {}); }, 800));
   setMedia(); updBack(); updatePlay();
   try { const d = await getJSONc(fileUrl(b.id, v.path + c.text)); const ss = []; for (const p of d.paras || []) for (const x of p) if (!x.img) ss.push(x); if (cur.ach === ach) cur.asents = ss; } catch {}
   if (cur.ch === ach && $('reader').classList.contains('on')) loadChapter(ach, 0, false, false, null, true);
@@ -1389,6 +1395,8 @@ audio.addEventListener('play', updatePlay); audio.addEventListener('pause', () =
 audio.addEventListener('timeupdate', () => { if (audio.paused) tick(); });
 audio.addEventListener('ended', () => {
   const a = cur.ach ?? cur.ch;
+  if (sleep.mode === 'ch' && a < cv().chapters.length - 1) { sleepDone(); playAudioOnly(a + 1, 0, true).then(savePos); toast('Sleep timer: end of chapter'); return; }
+  if (a >= cv().chapters.length - 1 && sleep.mode === 'book') sleepDone();
   if (a < cv().chapters.length - 1) {
     // start the next chapter's voice at once (a picture at the end, or the phone in a pocket, must not hold it up), then turn the page
     const follow = cur.ch === a && !pager.browsing && $('reader').classList.contains('on');
@@ -1478,6 +1486,20 @@ $('voicePick').addEventListener('click', async e => {
   toast('Now reading: ' + (cv().name || 'voice ' + (vi + 1)));
 });
 $('rSpd').onclick = () => sheet('sheetSpd');
+// sleep timer: minutes, end of chapter or end of book (the moon shows minutes left)
+const sleep = { mode: 0, until: 0 };
+function updSleep() {
+  const m = sleep.mode, left = Math.max(0, Math.ceil((sleep.until - Date.now()) / 60000));
+  $('rSleep').textContent = !m ? '☾' : m === 'ch' ? '☾ ch' : m === 'book' ? '☾ book' : `☾ ${left}m`;
+  $('rSleep').style.color = m ? 'var(--gold3)' : '';
+  $('segSleep').querySelectorAll('button').forEach(x => x.classList.toggle('on', String(m) === x.dataset.v));
+}
+$('rSleep').onclick = () => { updSleep(); sheet('sheetSleep'); };
+$('segSleep').onclick = e => { const v = e.target.closest('button')?.dataset.v; if (v == null) return;
+  sleep.mode = v === '0' ? 0 : isNaN(+v) ? v : +v; sleep.until = Date.now() + (+v || 0) * 60000; updSleep(); sheet(null);
+  if (sleep.mode) toast(isNaN(+v) ? `Reading stops at the end of the ${v === 'ch' ? 'chapter' : 'book'}` : `Reading stops in ${v} minutes`); };
+const sleepDone = () => { sleep.mode = 0; updSleep(); };
+setInterval(() => { if (typeof sleep.mode === 'number' && sleep.mode) { if (Date.now() >= sleep.until) { sleepDone(); if (!audio.paused) { userPause(); toast('Sleep timer: reading stopped'); } } else updSleep(); } }, 5000);
 $('rToc').onclick = () => {
   $('tocList').innerHTML = cv().chapters.map((c, i) => `<button class="chap${i === cur.ch ? ' on' : ''}${c.pending ? ' wait' : ''}" data-ch="${i}"><span>${c.title && !/^chapter\s/i.test(c.title) && !BACK_RE.test(c.title) ? `<em class="chno">Chapter ${chNo(i)}</em>` : ''}${esc(c.title || 'Chapter ' + (i + 1))}</span><small>${c.pending ? '🎙 ready ' + soon(c.ready) : fmt(c.duration)}</small></button>`).join('');
   const src = cur.book && cur.book.source;

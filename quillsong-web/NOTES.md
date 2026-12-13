@@ -105,6 +105,9 @@ An invite-only website where approved readers read Su's books with the audio the
 ## 0.14.0
 - Download the book: Recorder uploads <bookId>/source.(epub|pdf) or <seriesId>/source.* (PUT /api/upload, re-indexes). Index book.source {id,name,whole}. Button at top of the chapter list; /f/...&dl=<title> sends it as an attachment.
 
+## 0.15.0
+- Sleep timer (Su picked moon button): ☾ next to 1× opens "Stop reading after" Off/15/30/45/60 min/End of chapter/End of book; label shows minutes left. Not saved across reloads. End of chapter loads the next chapter paused (playAudioOnly stay).
+
 ## 0.14.5
 - Any page turn the reading did not make itself (goPage stamps pager.auto) counts as browsing, so "Back to reading" shows when paging forward too.
 
