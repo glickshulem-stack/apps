@@ -387,7 +387,7 @@ input,textarea{font:inherit}
 
 <script src="/page-flip.browser.js"></script>
 <script type="module">
-const VERSION = '0.14.0';
+const VERSION = '0.14.1';
 const FB_CONFIG = { apiKey:'AIzaSyC9HRHjPw7WebTY-6OaRipAcC5rtNMH8dA', authDomain:'app-vault-962b9.firebaseapp.com', projectId:'app-vault-962b9' };
 const FB_SDK = 'https://www.gstatic.com/firebasejs/10.14.1/';
 const DEV = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && new URLSearchParams(location.search).has('dev');
@@ -589,7 +589,7 @@ function renderLib() {
   if (lb) {
     const p = progress()[lb.id] || { ch: 0, t: 0 };
     const before = lb.chapters.slice(0, p.ch).reduce((a, c) => a + (c.duration || 0), 0);
-    html += `<div class="sec">Continue</div><button class="cont" data-open="${esc(lb.id)}">${coverHTML(lb, 56, 84, 9)}<div class="in"><h3>${esc(lb.title)}</h3><p>Chapter ${p.ch + 1 + (store.get('chOff', {})[lb.id] || 0)}${store.get('chOff', {})[lb.id] ? '' : ` of ${lb.chapters.length}`} · ${fmtLong(lb.duration - before - (p.t || 0))} left</p><div class="pb"><i style="width:${pct(lb)}%"></i></div></div><div class="playc">${ICON_PLAY}</div></button>`;
+    html += `<div class="sec">Continue</div><button class="cont" data-open="${esc(lb.id)}">${coverHTML(lb, 56, 84, 9)}<div class="in"><h3>${esc(lb.title)}</h3><p>Chapter ${chNo(p.ch, lb)}${chNo(p.ch, lb) !== p.ch + 1 ? '' : ` of ${lb.chapters.length}`} · ${fmtLong(lb.duration - before - (p.t || 0))} left</p><div class="pb"><i style="width:${pct(lb)}%"></i></div></div><div class="playc">${ICON_PLAY}</div></button>`;
   }
   const saved = store.get('saved', {});
   // books from one file with several books show as one series on the shelf
@@ -892,9 +892,18 @@ async function openBook(id, play, bg) {
 }
 // pages are measured with the real book font, so wait for it (at most 2 s)
 // the book's own chapter numbers can start later than ours (a book in a series: Part 1 starts at chapter 2...)
-const chOff = () => (cur.book && store.get('chOff', {})[cur.book.id]) || 0;
-const chNo = i => i + 1 + chOff();
-const setChap = ch => { $('rChap').textContent = chOff() ? `Chapter ${chNo(ch)}` : `Chapter ${ch + 1} of ${cv().chapters.length}`; };
+// Learned per chapter title (chNums[bookId][title] = N), so a re-uploaded book with an extra chapter stays right.
+// A chapter not opened yet takes its number from the nearest opened chapter before it.
+const chNums = id => store.get('chNums', {})[id] || {};
+function chNo(i, bk) {
+  const b = bk || cur.book; if (!b) return i + 1;
+  const chs = (bk ? b.chapters : cv().chapters) || [], m = chNums(b.id);
+  for (let j = i; j >= 0; j--) { const n = chs[j] && m[chs[j].title]; if (n) return n + (i - j); }
+  for (let j = i + 1; j < chs.length; j++) { const n = chs[j] && m[chs[j].title]; if (n) return n - (j - i); }
+  return i + 1;
+}
+const chOff = () => cur.book && Object.keys(chNums(cur.book.id)).length ? 1 : 0;
+const setChap = ch => { const n = chNo(ch); $('rChap').textContent = n !== ch + 1 ? `Chapter ${n}` : `Chapter ${ch + 1} of ${cv().chapters.length}`; };
 let fontsOk = null;
 const fontsReady = () => fontsOk ||= Promise.race([Promise.all(['400 19px Literata', '600 19px Literata'].map(f => document.fonts.load(f))).catch(() => {}), new Promise(r => setTimeout(r, 2000))]);
 function chapterHTML(b, ch, c, data, note) {
@@ -903,7 +912,7 @@ function chapterHTML(b, ch, c, data, note) {
   // the book's own opening lines ("Part 1, Chapter 9" + title): learn its numbering, and skip our heading if it repeats the title
   const head = (data.paras || []).slice(0, 4).map(p => p.map(x => x.t || '').join(' ').trim());
   const m = head.map(t => /\bchapter\s+(\d+)\b/i.exec(t)).find(Boolean);
-  if (m && b.id) { const off = +m[1] - (ch + 1); const o = store.get('chOff', {}); if (o[b.id] !== off) { o[b.id] = off; store.set('chOff', o); } }
+  if (m && b.id && c.title) { const all = store.get('chNums', {}), o = all[b.id] ||= {}; if (o[c.title] !== +m[1]) { o[c.title] = +m[1]; store.set('chNums', all); } }
   const norm = t => (t || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
   html += c.title && !head.some(t => norm(t) === norm(c.title)) ? `<h3>${esc(c.title)}</h3>` : '';
   html += note || '';
