@@ -92,3 +92,6 @@ An invite-only website where approved readers read Su's books with the audio the
 
 ## 0.13.1
 - Chapter list shows a small 'Chapter N' above each named chapter.
+
+## 0.13.2
+- Audio end: playAudioOnly(next) first, then the page turn (view-only load). Before, the voice waited for the next chapter's pages and pictures, which could stop playback in the background.
