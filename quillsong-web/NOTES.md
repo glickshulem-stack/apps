@@ -105,6 +105,9 @@ An invite-only website where approved readers read Su's books with the audio the
 ## 0.14.0
 - Download the book: Recorder uploads <bookId>/source.(epub|pdf) or <seriesId>/source.* (PUT /api/upload, re-indexes). Index book.source {id,name,whole}. Button at top of the chapter list; /f/...&dl=<title> sends it as an attachment.
 
+## 0.14.5
+- Any page turn the reading did not make itself (goPage stamps pager.auto) counts as browsing, so "Back to reading" shows when paging forward too.
+
 ## 0.14.4
 - Chapter end: playAudioOnly starts the next chapter's sound at once (before loading its text) + one retry, so a screen-off phone keeps reading to the end of the book.
 
