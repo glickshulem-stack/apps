@@ -112,8 +112,8 @@ def read_epub(data):
     chapters, images = [], {}
     for si, idref in enumerate(spine):
         href = items.get(idref)
-        if not href:
-            continue
+        if not href or (nav_href and href.split("#")[0] == nav_href):
+            continue  # 0.15.4: the contents page is not read aloud
         try:
             raw = z.read(posixpath.normpath(posixpath.join(base, href.split("#")[0])))
         except KeyError:
@@ -143,8 +143,7 @@ def read_epub(data):
         # tiny front-matter pages (copyright, dedication) are joined to the next chapter
         if chapters and chapters[-1].get("small"):
             prev = chapters.pop()
-            p.paras = prev["paras"] + p.paras
-            si = prev["si"]
+            p.paras = prev["paras"] + p.paras  # 0.15.4: keeps this page's place (si), so a series' first chapter stays in its part
             if title.startswith("Section ") and prev["title"] and not prev["title"].startswith("Section "):
                 title = prev["title"]
         chapters.append({"title": title[:120], "paras": p.paras, "small": words < 60, "si": si})
