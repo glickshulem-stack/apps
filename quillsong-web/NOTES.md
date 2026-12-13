@@ -86,3 +86,6 @@ An invite-only website where approved readers read Su's books with the audio the
 
 ## 0.12.3
 - Play after a long pause (lock screen/earbuds): if the phone dropped the audio, userPlay reloads it (fresh key) at the same place and plays; error retry keeps playing (wantPlay). mediaSession.playbackState kept in step. Continue card play button opens and starts the book.
+
+## 0.13.0
+- Leaving the book no longer pauses. Continue card play = openBook(id, true, bg) -> playAudioOnly(ch, t) without pages; card shows Playing + pause icon (updatePlay). Opening the book while it plays shows the chapter being read (view-only) without restarting the audio.
