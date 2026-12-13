@@ -387,7 +387,7 @@ input,textarea{font:inherit}
 
 <script src="/page-flip.browser.js"></script>
 <script type="module">
-const VERSION = '0.14.3';
+const VERSION = '0.14.4';
 const FB_CONFIG = { apiKey:'AIzaSyC9HRHjPw7WebTY-6OaRipAcC5rtNMH8dA', authDomain:'app-vault-962b9.firebaseapp.com', projectId:'app-vault-962b9' };
 const FB_SDK = 'https://www.gstatic.com/firebasejs/10.14.1/';
 const DEV = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && new URLSearchParams(location.search).has('dev');
@@ -967,10 +967,13 @@ async function loadChapter(ch, t, play, atEnd, fromIdx, viewOnly) {
 // the voice moves on to chapter ach while you look at another chapter
 async function playAudioOnly(ach, t = 0) {
   const b = cur.book, v = cv(), c = v.chapters[ach]; if (!c || c.pending) return;
-  try { const d = await getJSONc(fileUrl(b.id, v.path + c.text)); const ss = []; for (const p of d.paras || []) for (const x of p) if (!x.img) ss.push(x); cur.asents = ss; } catch { cur.asents = []; }
-  cur.ach = ach; audio.src = fileUrl(b.id, v.path + c.audio); audio.playbackRate = bookPref('speed');
+  // start the sound FIRST, in the same moment the last chapter ended: a phone with the screen off
+  // (or the app in the background) may refuse to start playing again after a pause for loading
+  cur.ach = ach; cur.asents = []; audio.src = fileUrl(b.id, v.path + c.audio); audio.playbackRate = bookPref('speed');
   if (t) { const go = () => { audio.currentTime = t; }; if (audio.readyState >= 1) go(); else audio.addEventListener('loadedmetadata', go, { once: true }); }
-  setMedia(); wantPlay = true; audio.play().catch(() => {}); updBack(); updatePlay();
+  wantPlay = true; audio.play().catch(() => setTimeout(() => { if (wantPlay && audio.paused && cur.ach === ach) audio.play().catch(() => {}); }, 800));
+  setMedia(); updBack(); updatePlay();
+  try { const d = await getJSONc(fileUrl(b.id, v.path + c.text)); const ss = []; for (const p of d.paras || []) for (const x of p) if (!x.img) ss.push(x); if (cur.ach === ach) cur.asents = ss; } catch {}
   if (cur.ch === ach && $('reader').classList.contains('on')) loadChapter(ach, 0, false, false, null, true);
 }
 // a chapter the Recorder hasn't finished yet: show its text if we have it, say when the audio is ready,

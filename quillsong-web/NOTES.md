@@ -105,6 +105,9 @@ An invite-only website where approved readers read Su's books with the audio the
 ## 0.14.0
 - Download the book: Recorder uploads <bookId>/source.(epub|pdf) or <seriesId>/source.* (PUT /api/upload, re-indexes). Index book.source {id,name,whole}. Button at top of the chapter list; /f/...&dl=<title> sends it as an attachment.
 
+## 0.14.4
+- Chapter end: playAudioOnly starts the next chapter's sound at once (before loading its text) + one retry, so a screen-off phone keeps reading to the end of the book.
+
 ## 0.14.3
 - Upright phones: StPageFlip flipPrev does nothing in portrait, so back turns (chapter bridge + quick flick) play a scripted finger swipe from the left edge (flipBack). renderPages never opens on the next-chapter preview page. DEV: window.__q = {pager, cur}.
 
