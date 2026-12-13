@@ -83,3 +83,6 @@ An invite-only website where approved readers read Su's books with the audio the
 
 ## 0.12.2 (Su: page turns must never change the reading)
 - cur.ach = chapter being read, cur.asents its sentences; cur.ch = chapter shown. Swiping across chapters = loadChapter(..., viewOnly) (audio untouched). Back to reading shows when cur.ch != cur.ach. Audio end while browsing: playAudioOnly(next). Hold/double-tap in another chapter starts reading there. Chapter list still moves the reading.
+
+## 0.12.3
+- Play after a long pause (lock screen/earbuds): if the phone dropped the audio, userPlay reloads it (fresh key) at the same place and plays; error retry keeps playing (wantPlay). mediaSession.playbackState kept in step. Continue card play button opens and starts the book.
