@@ -75,6 +75,7 @@ input,textarea{font:inherit}
 .pb{height:4px;background:var(--line);border-radius:2px;overflow:hidden}
 .pb i{display:block;height:100%;background:var(--gold2);border-radius:2px}
 .playc{width:48px;height:48px;border-radius:50%;background:linear-gradient(var(--btn1),var(--btn2));color:var(--btntext);display:flex;align-items:center;justify-content:center;flex:none}
+.chno{display:block;font-style:normal;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:2px}
 .playc svg{width:20px;height:20px}
 .cont.playing .in p::before{content:'🔊 Playing · ';color:var(--gold3);font-weight:600}
 .row{display:flex;gap:14px;align-items:center;padding:10px 20px;border-bottom:1px solid var(--line);width:100%;text-align:left}
@@ -385,7 +386,7 @@ input,textarea{font:inherit}
 
 <script src="/page-flip.browser.js"></script>
 <script type="module">
-const VERSION = '0.13.0';
+const VERSION = '0.13.1';
 const FB_CONFIG = { apiKey:'AIzaSyC9HRHjPw7WebTY-6OaRipAcC5rtNMH8dA', authDomain:'app-vault-962b9.firebaseapp.com', projectId:'app-vault-962b9' };
 const FB_SDK = 'https://www.gstatic.com/firebasejs/10.14.1/';
 const DEV = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && new URLSearchParams(location.search).has('dev');
@@ -1439,7 +1440,7 @@ $('voicePick').addEventListener('click', async e => {
 });
 $('rSpd').onclick = () => sheet('sheetSpd');
 $('rToc').onclick = () => {
-  $('tocList').innerHTML = cv().chapters.map((c, i) => `<button class="chap${i === cur.ch ? ' on' : ''}${c.pending ? ' wait' : ''}" data-ch="${i}"><span>${esc(c.title || 'Chapter ' + (i + 1))}</span><small>${c.pending ? '🎙 ready ' + soon(c.ready) : fmt(c.duration)}</small></button>`).join('');
+  $('tocList').innerHTML = cv().chapters.map((c, i) => `<button class="chap${i === cur.ch ? ' on' : ''}${c.pending ? ' wait' : ''}" data-ch="${i}"><span>${c.title && !/^chapter\s/i.test(c.title) ? `<em class="chno">Chapter ${i + 1}</em>` : ''}${esc(c.title || 'Chapter ' + (i + 1))}</span><small>${c.pending ? '🎙 ready ' + soon(c.ready) : fmt(c.duration)}</small></button>`).join('');
   sheet('sheetToc');
   const on = $('tocList').querySelector('.on'); if (on) on.scrollIntoView({ block: 'center' });
 };
