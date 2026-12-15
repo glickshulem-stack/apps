@@ -164,14 +164,23 @@ public class MainActivity extends Activity {
 
     private String openSeries;          // series id shown on the "series" screen
 
+    // ---------- wheel list: middle book in a gold card with its cover, the others names only ----------
+    static final class Entry {
+        Library.Book book; String title, sub; Runnable open;
+        Entry(Library.Book b, String t, String s, Runnable o) { book = b; title = t; sub = s; open = o; }
+    }
+    private List<Entry> wheel;
+    private int sel;
+    private FrameLayout wheelBox;
+    private ArcBar wheelBar;
+
     private void showBooks() {
         shelf = Library.sorted(this);
-        LinearLayout l = page("books", "My books");
-        if (shelf.isEmpty()) l.addView(text("No books yet.", 22, MUTED, true), wrap(320, 0, 16));
         PlaybackService s = PlaybackService.inst;
         String current = s != null && s.book != null ? s.book.id : Net.prefs(this).getString("last", null);
+        List<Entry> list = new java.util.ArrayList<>();
         java.util.Set<String> seen = new java.util.HashSet<>();
-        boolean first = true;
+        int at = 0;
         for (Library.Book b : shelf) {
             if (b.seriesId != null) {
                 if (!seen.add(b.seriesId)) continue;
@@ -179,19 +188,16 @@ public class MainActivity extends Activity {
                 if (parts.size() > 1) {
                     boolean here = false;
                     for (Library.Book x : parts) if (x.id.equals(current)) here = true;
+                    if (here) at = list.size();
                     final String sid = b.seriesId;
-                    l.addView(row(parts.get(0), b.seriesTitle, (here ? "\u25B6 " : "") + "Series \u00B7 " + parts.size() + " books", here && first, true,
-                            v -> showSeries(sid)), wrap(370, 0, first ? 12 : 10));
-                    first = false;
+                    list.add(new Entry(parts.get(0), b.seriesTitle, (here ? "\u25B6 " : "") + "Series \u00B7 " + parts.size() + " books", () -> showSeries(sid)));
                     continue;
                 }
             }
-            boolean here = b.id.equals(current);
-            l.addView(row(b, b.title, status(b), here && first, false, v -> openBook(b, -1)), wrap(370, 0, first ? 12 : 10));
-            first = false;
+            if (b.id.equals(current)) at = list.size();
+            list.add(new Entry(b, b.title, (b.id.equals(current) ? "\u25B6 " : "") + status(b), () -> openBook(b, -1)));
         }
-        l.addView(circle("\u2699", 34, v -> showSettings()), wrap(84, 84, 16));
-        loadCovers();
+        showWheel("books", "My books", list, "books".equals(screen) ? sel : at);
     }
 
     private List<Library.Book> seriesParts(String sid) {
@@ -202,59 +208,115 @@ public class MainActivity extends Activity {
     }
 
     private void showSeries(String sid) {
+        boolean again = "series".equals(screen) && sid.equals(openSeries);
         openSeries = sid;
         List<Library.Book> parts = seriesParts(sid);
-        LinearLayout l = page("series", parts.isEmpty() ? "Series" : parts.get(0).seriesTitle);
         PlaybackService s = PlaybackService.inst;
         String current = s != null && s.book != null ? s.book.id : Net.prefs(this).getString("last", null);
-        View cur = null;
+        List<Entry> list = new java.util.ArrayList<>();
+        int at = 0;
         for (Library.Book b : parts) {
             String name = b.title;
             if (b.seriesTitle != null && name.startsWith(b.seriesTitle) && name.length() > b.seriesTitle.length() + 2)
                 name = name.substring(b.seriesTitle.length()).replaceAll("^[\\s:,.\\-\u2013\u2014]+", "");
             if (b.seriesNum > 0) name = b.seriesNum + ". " + name;
             boolean here = b.id.equals(current);
-            View r = row(b, name, (here ? "\u25B6 " : "") + status(b), here, false, v -> openBook(b, -1));
-            l.addView(r, wrap(370, 0, 10));
-            if (here) cur = r;
+            if (here) at = list.size();
+            list.add(new Entry(b, name, (here ? "\u25B6 " : "") + status(b), () -> openBook(b, -1)));
         }
-        final View target = cur;
-        if (target != null) scroll.post(() -> scroll.scrollTo(0, Math.max(0, target.getTop() - px(90))));
+        showWheel("series", parts.isEmpty() ? "Series" : parts.get(0).seriesTitle, list, again ? sel : at);
+    }
+
+    private void showWheel(String name, String title, List<Entry> list, int start) {
+        clear(name);
+        wheel = list;
+        sel = Math.max(0, Math.min(start, list.size() - 1));
+        FrameLayout f = new FrameLayout(this);
+        root.addView(f, new FrameLayout.LayoutParams(-1, -1));
+        f.addView(text(version(), 20, 0xFF8A8A8A, true), at(0, 14, 438, -2));
+        TextView t = text(title, 28, GOLD, true);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setSingleLine(true);
+        t.setEllipsize(TextUtils.TruncateAt.END);
+        f.addView(t, at(64, 40, 310, -2));
+        wheelBox = new FrameLayout(this);
+        wheelBox.setClipChildren(false);
+        f.addView(wheelBox, at(0, 0, 438, 438));
+        wheelBar = new ArcBar(this);
+        f.addView(wheelBar, new FrameLayout.LayoutParams(-1, -1));
+        if (list.isEmpty()) f.addView(text("No books yet.", 24, MUTED, true), at(0, 200, 438, -2));
+        f.addView(circle("\u2699", 34, v -> showSettings()), at(181, 362, 76, 76));
+        drawWheel(0);
         loadCovers();
     }
 
-    /** A full-width book row: cover photo (a little stack for a series), title, one line under it. */
-    private View row(Library.Book b, String title, String sub, boolean gold, boolean stack, View.OnClickListener click) {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(px(16), px(8), px(16), px(8));
-        row.setMinimumHeight(px(96));
+    /** dir = the way the list just moved (for the glide): 1 = to the next book, -1 = back, 0 = none. */
+    private void drawWheel(int dir) {
+        if (wheelBox == null || wheel == null) return;
+        wheelBox.removeAllViews();
+        if (wheel.isEmpty()) return;
+        // names above and below
+        int[][] slots = {{-2, 96, 20}, {-1, 106, 24}, {1, 318, 24}, {2, 352, 20}};
+        for (int[] sl : slots) {
+            int i = sel + sl[0];
+            if (i < 0 || i >= wheel.size()) continue;
+            if (sl[0] == -2 && sel - 1 >= 0) continue;   // keep the top clear unless it's the only one above
+            if (sl[0] == 2) continue;                    // the settings button sits there
+            TextView n = text(wheel.get(i).title, sl[2], 0xFF8F8F8F, true);
+            n.setSingleLine(true);
+            n.setEllipsize(TextUtils.TruncateAt.END);
+            final int to = i;
+            n.setOnClickListener(v -> moveWheel(to - sel));
+            int y = sl[0] < 0 ? 92 : 312;
+            wheelBox.addView(n, at(70, y, 298, 46));
+            n.setGravity(Gravity.CENTER);
+        }
+        // the middle book: gold card with cover, title and where you are
+        Entry e = wheel.get(sel);
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setPadding(px(18), px(12), px(18), px(12));
         GradientDrawable g = new GradientDrawable();
-        g.setColor(PILL);
-        g.setCornerRadius(px(22));
-        if (gold) g.setStroke(px(3), GOLD);
-        row.setBackground(g);
-        View c = coverView(b, false);
-        c.setTag("cover:" + b.id);
-        if (stack) c.setElevation(px(4));
-        row.addView(c, new LinearLayout.LayoutParams(px(56), px(80)));
-        LinearLayout t = new LinearLayout(this);
-        t.setOrientation(LinearLayout.VERTICAL);
-        TextView tt = text(title, 26, TEXT, false);
-        tt.setMaxLines(2);
+        g.setColor(0xFF141414);
+        g.setCornerRadius(px(24));
+        g.setStroke(px(3), GOLD);
+        card.setBackground(g);
+        View c = coverView(e.book, false);
+        c.setTag("cover:" + e.book.id);
+        card.addView(c, new LinearLayout.LayoutParams(px(88), px(130)));
+        LinearLayout tx = new LinearLayout(this);
+        tx.setOrientation(LinearLayout.VERTICAL);
+        TextView tt = text(e.title, 28, TEXT, false);
+        tt.setMaxLines(3);
         tt.setEllipsize(TextUtils.TruncateAt.END);
-        tt.setLineSpacing(0, .95f);
-        t.addView(tt);
-        TextView st = text(sub, 20, MUTED, false);
-        st.setSingleLine(true);
+        tt.setLineSpacing(0, .92f);
+        tx.addView(tt);
+        TextView st = text(e.sub, 20, GOLD, false);
+        st.setMaxLines(2);
         st.setEllipsize(TextUtils.TruncateAt.END);
-        t.addView(st);
-        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
-        tp.leftMargin = px(16);
-        row.addView(t, tp);
-        row.setOnClickListener(click);
-        return row;
+        tx.addView(st);
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, -2, 1);
+        tp.leftMargin = px(18);
+        card.addView(tx, tp);
+        card.setOnClickListener(v -> e.open.run());
+        wheelBox.addView(card, at(34, 148, 370, 160));
+        // glide in from where it came
+        if (dir != 0) {
+            wheelBox.setTranslationY(dir * px(60));
+            wheelBox.setAlpha(.4f);
+            wheelBox.animate().translationY(0).alpha(1f).setDuration(180).start();
+        }
+        wheelBar.setFraction(wheel.size() <= 1 ? -1 : sel / (float) (wheel.size() - 1), 1f / Math.max(1, wheel.size()));
+    }
+
+    private void moveWheel(int by) {
+        if (wheel == null || wheel.isEmpty()) return;
+        int to = Math.max(0, Math.min(wheel.size() - 1, sel + by));
+        if (to == sel) return;
+        int dir = to > sel ? 1 : -1;
+        sel = to;
+        drawWheel(dir);
     }
 
     /** A book cover: the photo when we have it, else a leather-coloured cover with the title on it. */
@@ -347,8 +409,7 @@ public class MainActivity extends Activity {
             final boolean redraw = any;
             main.post(() -> {
                 coversRunning = false;
-                if (redraw && "books".equals(screen)) { int y = scroll != null ? scroll.getScrollY() : 0; showBooks(); final int yy = y; scroll.post(() -> scroll.scrollTo(0, yy)); }
-                if (redraw && "series".equals(screen) && openSeries != null) showSeries(openSeries);
+                if (redraw && ("books".equals(screen) || "series".equals(screen))) drawWheel(0);
                 if (redraw && "player".equals(screen)) showPlayer();
             });
         }).start();
@@ -526,7 +587,10 @@ public class MainActivity extends Activity {
     @Override public boolean dispatchGenericMotionEvent(MotionEvent e) {
         if (e.getAction() == MotionEvent.ACTION_SCROLL && e.isFromSource(InputDevice.SOURCE_ROTARY_ENCODER)) {
             float d = -e.getAxisValue(MotionEvent.AXIS_SCROLL);
-            if ("player".equals(screen)) {
+            if (("books".equals(screen) || "series".equals(screen)) && wheel != null) {
+                bezel += d;
+                if (Math.abs(bezel) >= 1f) { moveWheel(bezel > 0 ? 1 : -1); bezel = 0; }
+            } else if ("player".equals(screen)) {
                 AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
                 am.adjustStreamVolume(AudioManager.STREAM_MUSIC, d < 0 ? AudioManager.ADJUST_RAISE : AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI);
             } else if (scroll != null) {
@@ -546,6 +610,14 @@ public class MainActivity extends Activity {
             case MotionEvent.ACTION_DOWN: downX = e.getX(); downY = e.getY(); swiping = false; break;
             case MotionEvent.ACTION_MOVE:
                 float dx = e.getX() - downX, dy = Math.abs(e.getY() - downY);
+                float vy = e.getY() - downY;
+                if (!swiping && wheel != null && ("books".equals(screen) || "series".equals(screen)) && Math.abs(vy) > px(50) && Math.abs(dx) < Math.abs(vy)) {
+                    swiping = true; swipeDir = vy < 0 ? 1 : -1;
+                    MotionEvent c = MotionEvent.obtain(e);
+                    c.setAction(MotionEvent.ACTION_CANCEL);
+                    super.dispatchTouchEvent(c);
+                    c.recycle();
+                }
                 if (!swiping && dx > px(90) && dy < dx / 2) {
                     swipeDir = 0;
                     swiping = true;
@@ -557,7 +629,7 @@ public class MainActivity extends Activity {
                 if (swiping) return true;
                 break;
             case MotionEvent.ACTION_UP:
-                if (swiping) { swiping = false; goBack(); return true; }
+                if (swiping) { swiping = false; if (swipeDir != 0) { moveWheel(swipeDir); swipeDir = 0; } else goBack(); return true; }
                 break;
         }
         return super.dispatchTouchEvent(e);
@@ -566,6 +638,7 @@ public class MainActivity extends Activity {
     // ---------- building blocks ----------
     private void clear(String name) {
         screen = name;
+        wheel = null; wheelBox = null;
         scroll = null;
         pChapter = null;
         main.removeCallbacks(tick);
@@ -707,6 +780,11 @@ public class MainActivity extends Activity {
             track.setStyle(Paint.Style.STROKE); track.setColor(0xFF333333); track.setStrokeCap(Paint.Cap.ROUND);
             gold.setStyle(Paint.Style.STROKE); gold.setColor(GOLD); gold.setStrokeCap(Paint.Cap.ROUND);
             setClickable(false);
+        }
+        void setFraction(float pos, float frac) {
+            show = pos >= 0;
+            if (show) { sweep = Math.max(8, 40 * frac); start = -20 + (40 - sweep) * pos; }
+            invalidate();
         }
         void set(ScrollView sv) {
             View child = sv.getChildCount() > 0 ? sv.getChildAt(0) : null;
