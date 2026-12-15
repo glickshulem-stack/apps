@@ -576,16 +576,7 @@ public class MainActivity extends Activity {
     private LinearLayout page(String name, String title) {
         clear(name);
         scroll = new ScrollView(this);
-        // gold bar on the right edge shows where you are in the list
-        scroll.setVerticalScrollBarEnabled(true);
-        scroll.setScrollbarFadingEnabled(false);
-        scroll.setScrollBarStyle(View.SCROLLBARS_INSIDE_INSET);
-        GradientDrawable thumb = new GradientDrawable(); thumb.setColor(GOLD); thumb.setCornerRadius(px(3)); thumb.setSize(px(6), px(40));
-        GradientDrawable track = new GradientDrawable(); track.setColor(0xFF333333); track.setCornerRadius(px(3)); track.setSize(px(6), px(40));
-        scroll.setVerticalScrollbarThumbDrawable(thumb);
-        scroll.setVerticalScrollbarTrackDrawable(track);
-        scroll.setScrollBarSize(px(6));
-        scroll.setPadding(0, 0, px(12), 0);
+        scroll.setVerticalScrollBarEnabled(false);
         scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
@@ -599,6 +590,12 @@ public class MainActivity extends Activity {
         l.addView(t, wrap(290, 0, 2));
         scroll.addView(l);
         root.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
+        // curved gold bar along the round edge on the right: where you are in the list
+        final ArcBar bar = new ArcBar(this);
+        root.addView(bar, new FrameLayout.LayoutParams(-1, -1));
+        final ScrollView sv = scroll;
+        sv.setOnScrollChangeListener((v, x, y, ox, oy) -> bar.set(sv));
+        sv.post(() -> bar.set(sv));
         scroll.requestFocus();
         return l;
     }
@@ -698,6 +695,37 @@ public class MainActivity extends Activity {
             RectF r = new RectF(sw, sw, w - sw, getHeight() - sw);
             c.drawOval(r, back);
             if (progress > 0) c.drawArc(r, -90, 360 * Math.min(1, progress), false, gold);
+        }
+    }
+
+    /** Scroll position as an arc hugging the right edge of the round screen (track 40° tall, gold part sized to what's visible). */
+    static final class ArcBar extends View {
+        private final Paint track = new Paint(Paint.ANTI_ALIAS_FLAG), gold = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private float start, sweep; private boolean show;
+        ArcBar(Context c) {
+            super(c);
+            track.setStyle(Paint.Style.STROKE); track.setColor(0xFF333333); track.setStrokeCap(Paint.Cap.ROUND);
+            gold.setStyle(Paint.Style.STROKE); gold.setColor(GOLD); gold.setStrokeCap(Paint.Cap.ROUND);
+            setClickable(false);
+        }
+        void set(ScrollView sv) {
+            View child = sv.getChildCount() > 0 ? sv.getChildAt(0) : null;
+            int total = child == null ? 0 : child.getHeight(), seen = sv.getHeight();
+            show = total > seen + 2;
+            if (show) {
+                float frac = seen / (float) total, pos = sv.getScrollY() / (float) (total - seen);
+                sweep = Math.max(8, 40 * frac);
+                start = -20 + (40 - sweep) * pos;
+            }
+            invalidate();
+        }
+        @Override protected void onDraw(Canvas c) {
+            if (!show) return;
+            float w = getWidth(), sw = w * 7 / 438f, in = w * 10 / 438f;
+            track.setStrokeWidth(sw); gold.setStrokeWidth(sw);
+            RectF r = new RectF(in, in, w - in, getHeight() - in);
+            c.drawArc(r, -20, 40, false, track);
+            c.drawArc(r, start, sweep, false, gold);
         }
     }
 
