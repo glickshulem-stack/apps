@@ -105,9 +105,6 @@ An invite-only website where approved readers read Su's books with the audio the
 ## 0.14.0
 - Download the book: Recorder uploads <bookId>/source.(epub|pdf) or <seriesId>/source.* (PUT /api/upload, re-indexes). Index book.source {id,name,whole}. Button at top of the chapter list; /f/...&dl=<title> sends it as an attachment.
 
-## 0.15.2 (Worker)
-- Removed readers shut out: owner PUT /api/upload/_access/revoked.json ({uids,at}, written by Recorder 0.15.5); checkKey + /api/session refuse those uids (cached 45 s). File is not downloadable.
-
 ## 0.15.1
 - Chapter end when the next chapter is still pending (being recorded, or the open book list is stale): open it with the "ready in about X min, starts by itself" page instead of silently stopping.
 

@@ -12,7 +12,7 @@
 //   DELETE /api/book/<bookId>  or  /api/book/<bookId>/v/<Voice>   Authorization: Bearer <Su's ID token>
 //   PUT /api/inbox/<file name>?k=KEY  a reader's own book file -> {file:'_inbox/<uid>/<time>-<name>'}; GET/DELETE /api/inbox/<uid>/<time>-<name> (Su only)
 //   PUT /api/upload/_voices/<Name>.m4a | voices.json, DELETE /api/voice/<Name>.m4a   (Su only)
-const VER = '0.15.2';
+const VER = '0.14.0';
 const KEY_DAYS = 14;
 const FILE_RE = /^(book\.json|cover\.(jpg|png)|source\.(epub|pdf)|ch\d{3}\.(json|m4a|draft\.json))$/;
 // Voice samples: _voices/voices.json = [{name, sample:'<Name>.m4a', note?}] and _voices/<Name>.m4a
@@ -129,21 +129,9 @@ async function makeKey(uid, env) {
   const sig = hex(await crypto.subtle.sign('HMAC', await secret(env), new TextEncoder().encode(msg)));
   return msg + '.' + sig.slice(0, 32);
 }
-// Removed readers (Su's Recorder writes _access/revoked.json = {uids:[...], at}); read at most every 45 s.
-// Only Su can write it (owner upload) and nobody can download it (not a book path).
-const REVOKED = '_access/revoked.json';
-let revoked = null;
-async function revokedSet(env) {
-  if (revoked && Date.now() - revoked.t < 45000) return revoked.s;
-  let s = new Set();
-  try { const o = await env.BOOKS.get(REVOKED); if (o) s = new Set(((await o.json()) || {}).uids || []); } catch {}
-  revoked = { t: Date.now(), s };
-  return s;
-}
 async function checkKey(k, env) {
   const m = /^([A-Za-z0-9]+)\.(\d+)\.([0-9a-f]{32})$/.exec(k || '');
   if (!m || +m[2] < Date.now() / 1000) return false;
-  if ((await revokedSet(env)).has(m[1])) return false;
   const sig = hex(await crypto.subtle.sign('HMAC', await secret(env), new TextEncoder().encode(m[1] + '.' + m[2])));
   return sig.slice(0, 32) === m[3];
 }
@@ -158,7 +146,7 @@ async function session(req, env) {
   if (!r.ok) return json({ status: 'none', note: 'readers ' + r.status });
   const doc = await r.json();
   const status = doc.fields && doc.fields.status && doc.fields.status.stringValue || 'none';
-  if (status !== 'approved' || (await revokedSet(env)).has(claims.sub)) return json({ status: status === 'approved' ? 'removed' : status });
+  if (status !== 'approved') return json({ status });
   return json({ status, admin: false, key: await makeKey(claims.sub, env) });
 }
 
@@ -199,9 +187,7 @@ async function file(req, env, url) {
 
 async function upload(req, env, p) {
   try { await requireSu(req, env); } catch (e) { return json({ error: e.message }, e.status || 401); }
-  const raw = decodeURIComponent(p.slice('/api/upload/'.length));
-  if (raw === REVOKED) { await env.BOOKS.put(REVOKED, req.body, { httpMetadata: { contentType: 'application/json' } }); revoked = null; return json({ ok: true }); }
-  const key = splitKey(raw);
+  const key = splitKey(decodeURIComponent(p.slice('/api/upload/'.length)));
   if (!key) return json({ error: 'bad name' }, 400);
   const id = key.split('/')[0], name = key.split('/').pop();
   const type = ctype(name);
