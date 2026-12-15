@@ -11,12 +11,13 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Quillsong Watch Installer")]
-[assembly: System.Reflection.AssemblyVersion("0.1.0.0")]
+[assembly: System.Reflection.AssemblyVersion("0.2.0.0")]
 
 class WatchInstaller : Form
 {
-    const string VERSION = "0.1";
+    const string VERSION = "0.2";
     const string PKG = "com.glickshulem.quillwatch";
+    const string VAULT_PKG = "com.glickshulem.watchvault";   // Watch Vault: the app store on the watch
     const string RELEASES = "https://api.github.com/repos/glickshulem-stack/apps/releases?per_page=100";
 
     static readonly Color BG = Color.FromArgb(0x0f, 0x16, 0x26), CARD = Color.FromArgb(0x17, 0x21, 0x36),
@@ -30,9 +31,9 @@ class WatchInstaller : Form
     string SavedFile { get { return Path.Combine(home, "watch.txt"); } }
 
     Label watchLine, versionLine, status;
-    Button installBtn, connectBtn, checkBtn, portBtn;
+    Button installBtn, vaultBtn, connectBtn, checkBtn, portBtn;
     Panel portRow; Label ipLabel; TextBox portBox;
-    string serial, onWatch, newest, apkUrl;
+    string serial, onWatch, newest, apkUrl, vaultOnWatch, vaultNewest, vaultUrl;
     bool busy;
 
     [STAThread]
@@ -49,7 +50,7 @@ class WatchInstaller : Form
         BackColor = BG; ForeColor = TEXT;
         Font = new Font("Segoe UI", 10f);
         FormBorderStyle = FormBorderStyle.FixedSingle; MaximizeBox = false;
-        ClientSize = new Size(520, 360);
+        ClientSize = new Size(520, 414);
         StartPosition = FormStartPosition.CenterScreen;
         try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
 
@@ -62,21 +63,23 @@ class WatchInstaller : Form
 
         installBtn = MakeButton("Install on watch", GOLDBTN, DARK, new Point(24, 176), new Size(472, 54), 13f);
         installBtn.Click += delegate { Install(); };
-        connectBtn = MakeButton("Connect a new watch…", INPUT, TEXT, new Point(24, 242), new Size(230, 42), 10.5f);
+        vaultBtn = MakeButton("Install Watch Vault (app store for the watch)", INPUT, GOLD, new Point(24, 240), new Size(472, 46), 11f);
+        vaultBtn.Click += delegate { InstallVault(); };
+        connectBtn = MakeButton("Connect a new watch…", INPUT, TEXT, new Point(24, 298), new Size(230, 42), 10.5f);
         connectBtn.Click += delegate { Pair(); };
-        checkBtn = MakeButton("Check again", INPUT, TEXT, new Point(266, 242), new Size(230, 42), 10.5f);
+        checkBtn = MakeButton("Check again", INPUT, TEXT, new Point(266, 298), new Size(230, 42), 10.5f);
         checkBtn.Click += delegate { Refresh2(); };
-        status = new Label { Text = "Wireless debugging must be ON on the watch.", ForeColor = MUTED, AutoSize = false, Size = new Size(472, 50), Location = new Point(24, 300) };
+        status = new Label { Text = "Wireless debugging must be ON on the watch.", ForeColor = MUTED, AutoSize = false, Size = new Size(472, 50), Location = new Point(24, 354) };
 
         // remembered watch, port only: the watch's address stays the same, only the port changes
-        portRow = new Panel { BackColor = BG, Location = new Point(24, 296), Size = new Size(472, 34), Visible = false };
+        portRow = new Panel { BackColor = BG, Location = new Point(24, 350), Size = new Size(472, 34), Visible = false };
         ipLabel = new Label { ForeColor = TEXT, AutoSize = false, Size = new Size(170, 28), Location = new Point(0, 6), TextAlign = ContentAlignment.MiddleRight };
         portBox = new TextBox { Location = new Point(174, 4), Size = new Size(90, 28), BackColor = INPUT, ForeColor = TEXT, BorderStyle = BorderStyle.FixedSingle, MaxLength = 5 };
         portBtn = MakeButton("Connect", GOLDBTN, DARK, new Point(274, 2), new Size(120, 30), 10f);
         portBtn.Click += delegate { ConnectPort(); };
         portBox.KeyDown += delegate (object o, KeyEventArgs e) { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; ConnectPort(); } };
         portRow.Controls.AddRange(new Control[] { ipLabel, portBox, portBtn });
-        Controls.AddRange(new Control[] { title, card, installBtn, connectBtn, checkBtn, portRow, status });
+        Controls.AddRange(new Control[] { title, card, installBtn, vaultBtn, connectBtn, checkBtn, portRow, status });
         Shown += delegate { Refresh2(); };
     }
 
@@ -97,7 +100,7 @@ class WatchInstaller : Form
     void SetBusy(bool on)
     {
         busy = on;
-        Ui(delegate { installBtn.Enabled = connectBtn.Enabled = checkBtn.Enabled = !on; UseWaitCursor = on; UpdateButtons(); });
+        Ui(delegate { installBtn.Enabled = vaultBtn.Enabled = connectBtn.Enabled = checkBtn.Enabled = !on; UseWaitCursor = on; UpdateButtons(); });
     }
 
     void UpdateButtons()
@@ -106,6 +109,10 @@ class WatchInstaller : Form
         else if (newest == null) installBtn.Text = "Install on watch";
         else if (onWatch == newest) installBtn.Text = "Up to date (v" + newest + ") · install again";
         else installBtn.Text = "Install v" + newest + " on watch";
+        if (serial == null || vaultNewest == null) vaultBtn.Text = "Install Watch Vault (app store for the watch)";
+        else if (vaultOnWatch == null) vaultBtn.Text = "Install Watch Vault v" + vaultNewest + " (app store for the watch)";
+        else if (vaultOnWatch == vaultNewest) vaultBtn.Text = "Watch Vault v" + vaultNewest + " is on the watch · install again";
+        else vaultBtn.Text = "Update Watch Vault to v" + vaultNewest;
     }
 
     // ---------- background work ----------
@@ -134,7 +141,7 @@ class WatchInstaller : Form
                 string ip = SavedIp();
                 if (ip != null)
                 {
-                    Ui(delegate { ipLabel.Text = ip + " :"; portRow.Visible = true; status.Top = 336; ClientSize = new Size(520, 392); portBox.Focus(); });
+                    Ui(delegate { ipLabel.Text = ip + " :"; portRow.Visible = true; status.Top = 390; ClientSize = new Size(520, 446); portBox.Focus(); });
                     Say("Turn ON Wireless debugging on the watch and type only the port it shows (the numbers after the colon).");
                 }
                 else Say("First time? Press \"Connect a new watch…\".");
@@ -143,11 +150,13 @@ class WatchInstaller : Form
             {
                 var ipm = Regex.Match(serial, @"^(\d+\.\d+\.\d+\.\d+):\d+$");
                 if (ipm.Success) { Directory.CreateDirectory(home); File.WriteAllText(SavedFile, ipm.Groups[1].Value); }
-                Ui(delegate { portRow.Visible = false; status.Top = 300; ClientSize = new Size(520, 360); });
+                Ui(delegate { portRow.Visible = false; status.Top = 354; ClientSize = new Size(520, 414); });
                 string model = Shell("getprop ro.product.model").Trim();
                 Ui(delegate { watchLine.Text = "● " + (model.Length > 0 ? model : "Watch") + ": connected"; watchLine.ForeColor = OK; });
                 var m = Regex.Match(Shell("dumpsys package " + PKG), @"versionName=(\S+)");
                 onWatch = m.Success ? m.Groups[1].Value : null;
+                var vm = Regex.Match(Shell("dumpsys package " + VAULT_PKG), @"versionName=(\S+)");
+                vaultOnWatch = vm.Success ? vm.Groups[1].Value : null;
             }
             Say("Checking GitHub for the newest version…");
             FindNewest();
@@ -179,6 +188,29 @@ class WatchInstaller : Form
             onWatch = newest;
             Ui(delegate { versionLine.Text = "On the watch: v" + onWatch + "   ·   Newest: v" + newest; UpdateButtons(); });
             Say("Done! Quillsong v" + newest + " is on your watch. You can turn Wireless debugging OFF now.");
+        });
+    }
+
+    /** Watch Vault, then lets it install apps on the watch by itself (no settings hunt on the watch). */
+    void InstallVault()
+    {
+        Run(delegate
+        {
+            EnsureAdb();
+            if (serial == null) serial = FindWatch();
+            if (serial == null) throw new Exception("Can't reach the watch. Turn ON Wireless debugging on the watch, then press Check again.");
+            if (vaultUrl == null) FindNewest();
+            if (vaultUrl == null) throw new Exception("Couldn't find Watch Vault on GitHub. Check the internet and try again.");
+            Say("Downloading Watch Vault v" + vaultNewest + "…");
+            string apk = Path.Combine(home, "watchvault.apk");
+            using (var wc = new WebClient()) { wc.Headers.Add("User-Agent", "QuillsongWatchInstaller"); wc.DownloadFile(vaultUrl, apk); }
+            Say("Installing Watch Vault on the watch…");
+            string output = AdbRun("-s " + serial + " install -r \"" + apk + "\"", 180000);
+            if (!output.Contains("Success")) throw new Exception("The watch said: " + output.Trim());
+            Shell("appops set " + VAULT_PKG + " REQUEST_INSTALL_PACKAGES allow");
+            vaultOnWatch = vaultNewest;
+            Ui(delegate { UpdateButtons(); });
+            Say("Done! Watch Vault v" + vaultNewest + " is on your watch. From now on, install and update watch apps there. You can turn Wireless debugging OFF now.");
         });
     }
 
@@ -302,12 +334,20 @@ class WatchInstaller : Form
         {
             string json;
             using (var wc = new WebClient()) { wc.Headers.Add("User-Agent", "QuillsongWatchInstaller"); json = wc.DownloadString(RELEASES); }
-            // releases come newest first; take the first quillwatch one
+            // releases come newest first; take the first quillwatch one, and the first watchvault one
             var m = Regex.Match(json, "\"tag_name\"\\s*:\\s*\"quillwatch-v([^\"]+)\"");
-            if (!m.Success) return;
-            newest = m.Groups[1].Value;
-            var u = Regex.Match(json, "\"browser_download_url\"\\s*:\\s*\"([^\"]*/quillwatch-v" + Regex.Escape(newest) + "/quillwatch\\.apk)\"");
-            apkUrl = u.Success ? u.Groups[1].Value : "https://github.com/glickshulem-stack/apps/releases/download/quillwatch-v" + newest + "/quillwatch.apk";
+            if (m.Success)
+            {
+                newest = m.Groups[1].Value;
+                var u = Regex.Match(json, "\"browser_download_url\"\\s*:\\s*\"([^\"]*/quillwatch-v" + Regex.Escape(newest) + "/quillwatch\\.apk)\"");
+                apkUrl = u.Success ? u.Groups[1].Value : "https://github.com/glickshulem-stack/apps/releases/download/quillwatch-v" + newest + "/quillwatch.apk";
+            }
+            var vm = Regex.Match(json, "\"tag_name\"\\s*:\\s*\"watchvault-v([^\"]+)\"");
+            if (vm.Success)
+            {
+                vaultNewest = vm.Groups[1].Value;
+                vaultUrl = "https://github.com/glickshulem-stack/apps/releases/download/watchvault-v" + vaultNewest + "/watchvault.apk";
+            }
         }
         catch { }
     }

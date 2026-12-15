@@ -20,3 +20,4 @@ A Wear OS app (Su's Galaxy Watch 8 Classic) that plays the books on the Quillson
 - 0.2.0 (2026-12-15, Su picked "One big cover" + Settings picture): library = one big cover at a time (bezel/swipe = next book, tap = play, ⚙ below), covers fetched at 200x300 (also series cover), placeholder cover with title; player shows the cover + ☾ ☰ ⚙; Settings: Speed (0.8-2x, all books), Skip 10/15/30 s, Voice (books with 2+ voices, pref voice_<id>), Saved chapters MB + tap twice to clear, Check for new books.
 - 0.1.0 (2026-12-15): first build, waiting for Su's test.
 - Watch Installer 0.1 (Windows window, `watch-installer/`): remembers the watch IP, finds the port via adb mdns or asks for the port only, installs the newest quillwatch-v* release. Release watchinstaller-v<ver> (ZIP).
+- Watch Installer 0.2 (2026-12-15, from the Watch Vault thread): also has an "Install Watch Vault" button (installs it + turns on its install permission with appops).
