@@ -43,7 +43,9 @@ try {
   }
 
   & $adb start-server *> $null
-  function Watch { (& $adb devices) -split "`n" | Where-Object { $_ -match '\tdevice' } | Select-Object -First 1 }
+  $serial = $null
+  # the watch's name in adb (it can show up twice: by address and by its Wi-Fi name; any one of them works)
+  function Watch { (& $adb devices) -split "`n" | Where-Object { $_ -match '\tdevice' } | ForEach-Object { ($_ -split '\s+')[0] } | Select-Object -First 1 }
 
   # 3. Connect (pairing is needed only the first time)
   Start-Sleep -Seconds 2
@@ -69,14 +71,16 @@ try {
       $addr = (Read-Host 'Type the "IP address & port" shown there (like 192.168.1.20:41000)').Trim()
       & $adb connect $addr
       Start-Sleep -Seconds 2
+      if ((& $adb devices) -match [regex]::Escape($addr) + '\s+device') { $serial = $addr }
     }
   }
-  if (-not (Watch)) { throw 'Could not reach the watch. Check both are on the same Wi-Fi and Wireless debugging is ON, then run me again.' }
+  if (-not $serial) { $serial = Watch }
+  if (-not $serial) { throw 'Could not reach the watch. Check both are on the same Wi-Fi and Wireless debugging is ON, then run me again.' }
 
   # 4. Install (keeps your place in books and the approval)
   Say ''
   Say 'Installing on the watch... (the watch may ask you to allow it: tap Allow)'
-  $out = & $adb install -r $apk 2>&1 | Out-String
+  $out = & $adb -s $serial install -r $apk 2>&1 | Out-String
   if ($out -notmatch 'Success') { throw ('The watch said: ' + $out.Trim()) }
   Say ''
   Say 'DONE! Quillsong is on your watch. Find it in the apps list.' 'Green'
