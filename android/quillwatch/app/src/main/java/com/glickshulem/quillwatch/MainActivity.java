@@ -107,6 +107,7 @@ public class MainActivity extends Activity {
     private void goBack() {
         switch (screen) {
             case "chapters": case "sleep": showPlayer(); break;
+            case "settings": if ("player".equals(settingsFrom)) showPlayer(); else showBooks(); break;
             case "player": showBooks(); break;
             default: finish();
         }
@@ -142,7 +143,11 @@ public class MainActivity extends Activity {
         }, e -> showWaiting(e));
     }
 
-    // ---------- My books ----------
+    // ---------- My books: one big cover at a time ----------
+    private int bookAt;                 // which book the library shows
+    private List<Library.Book> shelf;
+    private FrameLayout coverStage;
+
     private void refreshBooks(boolean show) {
         if (show) { LinearLayout l = page("books", "My books"); l.addView(text("Loading…", 16, MUTED, true), wrap(300, 0, 20)); }
         bg(() -> { Library.fetch(this); return null; }, r -> {
@@ -159,44 +164,92 @@ public class MainActivity extends Activity {
     }
 
     private void showBooks() {
-        LinearLayout l = page("books", "My books");
-        List<Library.Book> list = Library.sorted(this);
-        if (list.isEmpty()) l.addView(text("No books yet.", 16, MUTED, true), wrap(300, 0, 16));
-        boolean first = true;
-        for (Library.Book b : list) {
-            l.addView(bookRow(b, first), wrap(330, 0, first ? 10 : 8));
-            first = false;
+        shelf = Library.sorted(this);
+        if (shelf.isEmpty()) {
+            LinearLayout l = page("books", "My books");
+            l.addView(text("No books yet.", 16, MUTED, true), wrap(300, 0, 16));
+            l.addView(button("Settings", false, v -> showSettings()), wrap(240, 54, 18));
+            return;
         }
-        l.addView(button("Refresh list", false, v -> { v.setAlpha(.5f); refreshBooks(false); }), wrap(240, 54, 18));
+        if (!"books".equals(screen)) {
+            // start on the book being played, else the last one listened to (first in the list)
+            PlaybackService s = PlaybackService.inst;
+            bookAt = 0;
+            if (s != null && s.book != null) for (int i = 0; i < shelf.size(); i++) if (shelf.get(i).id.equals(s.book.id)) bookAt = i;
+        }
+        bookAt = Math.max(0, Math.min(bookAt, shelf.size() - 1));
+        clear("books");
+        FrameLayout f = new FrameLayout(this);
+        root.addView(f, new FrameLayout.LayoutParams(-1, -1));
+        f.addView(text(version(), 15, 0xFF8A8A8A, true), at(0, 20, 438, -2));
+        coverStage = new FrameLayout(this);
+        f.addView(coverStage, new FrameLayout.LayoutParams(-1, -1));
+        drawShelf();
         loadCovers();
     }
 
-    private View bookRow(Library.Book b, boolean highlight) {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(px(18), px(8), px(18), px(8));
-        row.setMinimumHeight(px(62));
-        row.setBackground(pill(highlight));
-        ImageView cover = new ImageView(this);
-        cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        cover.setTag("cover:" + b.id);
-        Bitmap bm = coverBitmap(b.id);
-        if (bm != null) cover.setImageBitmap(bm);
-        else { GradientDrawable g = new GradientDrawable(); g.setColor(0xFF5A4322); g.setCornerRadius(px(4)); cover.setBackground(g); }
-        row.addView(cover, new LinearLayout.LayoutParams(px(36), px(48)));
-        LinearLayout t = new LinearLayout(this);
-        t.setOrientation(LinearLayout.VERTICAL);
-        TextView title = text(b.title, 18, TEXT, false);
+    /** Big cover in the middle, the books before/after peeking at the sides, title + progress, dots, ⚙. */
+    private void drawShelf() {
+        coverStage.removeAllViews();
+        Library.Book b = shelf.get(bookAt);
+        if (bookAt > 0) {
+            View l = coverView(shelf.get(bookAt - 1), false);
+            l.setAlpha(.45f);
+            l.setOnClickListener(v -> moveBook(-1));
+            coverStage.addView(l, at(40, 120, 90, 135));
+        }
+        if (bookAt < shelf.size() - 1) {
+            View r = coverView(shelf.get(bookAt + 1), false);
+            r.setAlpha(.45f);
+            r.setOnClickListener(v -> moveBook(1));
+            coverStage.addView(r, at(308, 120, 90, 135));
+        }
+        View big = coverView(b, true);
+        big.setOnClickListener(v -> openBook(b, -1));
+        coverStage.addView(big, at(144, 60, 150, 225));
+        TextView title = text(b.title, 19, TEXT, true);
         title.setMaxLines(2);
         title.setEllipsize(TextUtils.TruncateAt.END);
-        t.addView(title);
-        t.addView(text(status(b), 14, MUTED, false));
-        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
-        tp.leftMargin = px(14);
-        row.addView(t, tp);
-        row.setOnClickListener(v -> openBook(b, -1));
-        return row;
+        coverStage.addView(title, at(64, 294, 310, -2));
+        coverStage.addView(text(status(b), 14, MUTED, true), at(64, 346, 310, -2));
+        // dots (at most 7) + settings
+        StringBuilder dots = new StringBuilder();
+        int n = shelf.size(), from = Math.max(0, Math.min(bookAt - 3, n - 7)), to = Math.min(n, from + 7);
+        for (int i = from; i < to; i++) dots.append(i == bookAt ? "● " : "○ ");
+        TextView d = text(dots.toString().trim(), 12, GOLD, true);
+        coverStage.addView(d, at(119, 374, 200, -2));
+        View gear = circle("⚙", 22, v -> showSettings());
+        coverStage.addView(gear, at(193, 398, 52, 52));
+    }
+
+    private void moveBook(int dir) {
+        int to = bookAt + dir;
+        if (shelf == null || to < 0 || to >= shelf.size()) return;
+        bookAt = to;
+        drawShelf();
+    }
+
+    /** A book cover: the photo when we have it, else a leather-coloured cover with the title on it. */
+    private View coverView(Library.Book b, boolean gold) {
+        FrameLayout box = new FrameLayout(this);
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0xFF8A6430, 0xFF3D2B12});
+        g.setCornerRadius(px(6));
+        if (gold) g.setStroke(px(3), GOLD);
+        box.setBackground(g);
+        box.setPadding(gold ? px(3) : 0, gold ? px(3) : 0, gold ? px(3) : 0, gold ? px(3) : 0);
+        Bitmap bm = coverBitmap(b.id);
+        if (bm != null) {
+            ImageView iv = new ImageView(this);
+            iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            iv.setImageBitmap(bm);
+            iv.setClipToOutline(true);
+            box.addView(iv, new FrameLayout.LayoutParams(-1, -1));
+        } else {
+            TextView t = text(b.title, gold ? 17 : 11, 0xFFF3E7CF, true);
+            t.setPadding(px(8), px(8), px(8), px(8));
+            box.addView(t, new FrameLayout.LayoutParams(-1, -1));
+        }
+        return box;
     }
 
     private String status(Library.Book b) {
@@ -207,7 +260,7 @@ public class MainActivity extends Activity {
         for (Library.Chapter c : b.chapters) if (c.index < ch) done += c.duration;
         done += Library.savedPos(this, b.id) / 1000.0;
         int pct = b.duration() > 0 ? (int) Math.min(99, done * 100 / b.duration()) : 0;
-        return "Ch " + (ch + 1) + " · " + pct + "% · Continue";
+        return "Ch " + (ch + 1) + " · " + pct + "%";
     }
 
     private static String hours(double s) {
@@ -226,7 +279,7 @@ public class MainActivity extends Activity {
     }
 
     // ---------- covers: fetched once, shrunk, kept on the watch ----------
-    private File coverFile(String id) { return new File(new File(getFilesDir(), "covers"), id.replaceAll("[^A-Za-z0-9._-]", "_") + ".jpg"); }
+    private File coverFile(String id) { return new File(new File(getFilesDir(), "covers2"), id.replaceAll("[^A-Za-z0-9._-]", "_") + ".jpg"); }
 
     private Bitmap coverBitmap(String id) {
         File f = coverFile(id);
@@ -241,29 +294,34 @@ public class MainActivity extends Activity {
         coversRunning = true;
         final List<Library.Book> list = Library.sorted(this);
         new Thread(() -> {
+            boolean any = false;
             for (Library.Book b : list) {
                 File f = coverFile(b.id);
-                if (f.exists() || b.cover == null) continue;
+                if (b.cover == null) continue;
+                // got it already; an empty file = the website had none, asked again after a day
+                if (f.exists() && (f.length() > 0 || System.currentTimeMillis() - f.lastModified() < 86400000L)) continue;
                 try {
-                    byte[] data = Net.bytes(Net.fileUrl(k, b.id, b.cover));
                     f.getParentFile().mkdirs();
-                    if (data == null) { f.createNewFile(); continue; }   // empty file = no cover, don't ask again
+                    byte[] data = Net.bytes(Net.fileUrl(k, b.coverBook, b.cover));
+                    if (data == null) { new FileOutputStream(f).close(); continue; }
                     BitmapFactory.Options o = new BitmapFactory.Options();
                     o.inJustDecodeBounds = true;
                     BitmapFactory.decodeByteArray(data, 0, data.length, o);
-                    o.inSampleSize = Math.max(1, Math.min(o.outWidth / 96, o.outHeight / 128));
+                    o.inSampleSize = Math.max(1, Math.min(o.outWidth / 200, o.outHeight / 300));
                     o.inJustDecodeBounds = false;
                     Bitmap bm = BitmapFactory.decodeByteArray(data, 0, data.length, o);
-                    if (bm == null) { f.createNewFile(); continue; }
-                    Bitmap small = Bitmap.createScaledBitmap(bm, 72, 96, true);
+                    if (bm == null) { new FileOutputStream(f).close(); continue; }
+                    Bitmap small = Bitmap.createScaledBitmap(bm, 200, 300, true);
                     try (FileOutputStream out = new FileOutputStream(f)) { small.compress(Bitmap.CompressFormat.JPEG, 85, out); }
-                    main.post(() -> {
-                        View v = root.findViewWithTag("cover:" + b.id);
-                        if (v instanceof ImageView) { ((ImageView) v).setImageBitmap(small); v.setBackground(null); }
-                    });
+                    any = true;
                 } catch (Exception ignored) {}
             }
-            main.post(() -> coversRunning = false);
+            final boolean redraw = any;
+            main.post(() -> {
+                coversRunning = false;
+                if (redraw && "books".equals(screen) && shelf != null && !shelf.isEmpty()) drawShelf();
+                if (redraw && "player".equals(screen)) showPlayer();
+            });
         }).start();
     }
 
@@ -276,19 +334,18 @@ public class MainActivity extends Activity {
         root.addView(f, new FrameLayout.LayoutParams(-1, -1));
         ring = new Ring(this);
         f.addView(ring, new FrameLayout.LayoutParams(-1, -1));
-        f.addView(text(version(), 15, 0xFF8A8A8A, true), at(0, 22, 438, -2));
-        TextView title = text(s.book.title, 19, TEXT, true);
-        title.setSingleLine(true);
-        title.setEllipsize(TextUtils.TruncateAt.END);
-        f.addView(title, at(74, 48, 290, -2));
+        f.addView(text(version(), 14, 0xFF8A8A8A, true), at(0, 18, 438, -2));
+        View cover = coverView(s.book, false);
+        cover.setOnClickListener(v -> showChapters());
+        f.addView(cover, at(186, 40, 66, 99));
         pChapter = text("", 15, MUTED, true);
         pChapter.setSingleLine(true);
         pChapter.setEllipsize(TextUtils.TruncateAt.END);
-        f.addView(pChapter, at(84, 78, 270, -2));
-        pLeft = text("", 15, MUTED, true);
-        f.addView(pLeft, at(84, 100, 270, -2));
+        f.addView(pChapter, at(74, 144, 290, -2));
+        pLeft = null;
 
-        f.addView(circle("↺15", 22, v -> { Player p = s.player; p.seekTo(Math.max(0, p.getCurrentPosition() - 15_000)); updatePlayer(); }), at(52, 188, 84, 84));
+        int skip = Net.prefs(this).getInt("skip", 15);
+        f.addView(circle("↺" + skip, 22, v -> { s.skip(-1); updatePlayer(); }), at(52, 196, 84, 84));
         playBtn = new PlayButton(this);
         playBtn.setOnClickListener(v -> {
             Player p = s.player;
@@ -296,15 +353,16 @@ public class MainActivity extends Activity {
             else { if (p.getPlaybackState() == Player.STATE_ENDED) p.seekTo(0, 0); if (p.getPlaybackState() == Player.STATE_IDLE) p.prepare(); p.play(); }
             updatePlayer();
         });
-        f.addView(playBtn, at(159, 170, 120, 120));
-        f.addView(circle("↻15", 22, v -> { s.player.seekForward(); updatePlayer(); }), at(302, 188, 84, 84));
-        View moon = circle("☾", 24, v -> showSleep());
-        f.addView(moon, at(125, 318, 70, 70));
-        pSleep = text("", 13, GOLD, true);
-        f.addView(pSleep, at(105, 392, 110, -2));
-        f.addView(circle("☰", 24, v -> showChapters()), at(243, 318, 70, 70));
+        f.addView(playBtn, at(164, 186, 110, 110));
+        f.addView(circle("↻" + skip, 22, v -> { s.skip(1); updatePlayer(); }), at(302, 196, 84, 84));
+        f.addView(circle("☾", 22, v -> showSleep()), at(94, 318, 64, 64));
+        pSleep = text("", 12, GOLD, true);
+        f.addView(pSleep, at(76, 384, 100, -2));
+        f.addView(circle("☰", 22, v -> showChapters()), at(187, 318, 64, 64));
+        f.addView(circle("⚙", 24, v -> showSettings()), at(280, 318, 64, 64));
         updatePlayer();
     }
+
 
     private final Runnable tick = () -> { if ("player".equals(screen) && visible) updatePlayer(); };
 
@@ -315,11 +373,10 @@ public class MainActivity extends Activity {
         Player p = s.player;
         int i = p.getCurrentMediaItemIndex();
         Library.Chapter c = i >= 0 && i < s.book.chapters.size() ? s.book.chapters.get(i) : null;
-        if (c != null) pChapter.setText(c.title);
         long dur = p.getDuration();
         if (dur == androidx.media3.common.C.TIME_UNSET && c != null) dur = (long) (c.duration * 1000);
         long pos = Math.max(0, p.getCurrentPosition());
-        pLeft.setText(dur > 0 ? clock(Math.max(0, dur - pos)) + " left in chapter" : "");
+        if (c != null) pChapter.setText(c.title + (dur > 0 ? " \u00B7 " + clock(Math.max(0, dur - pos)) + " left" : ""));
         ring.setProgress(dur > 0 ? pos / (float) dur : 0);
         playBtn.setPlaying(p.getPlayWhenReady() && p.getPlaybackState() != Player.STATE_ENDED);
         if (s.sleepAt == PlaybackService.SLEEP_CHAPTER) pSleep.setText("end of ch.");
@@ -372,11 +429,73 @@ public class MainActivity extends Activity {
         }
     }
 
+    // ---------- Settings ----------
+    private String settingsFrom = "books";
+    private boolean clearArmed;
+
+    private void showSettings() {
+        if (!"settings".equals(screen)) settingsFrom = screen;
+        LinearLayout l = page("settings", "Settings");
+        PlaybackService s = PlaybackService.inst;
+        float sp = PlaybackService.speed(this);
+        l.addView(setting("Speed", String.format(java.util.Locale.US, "%.2f\u00D7", sp).replace("0\u00D7", "\u00D7").replace(".0\u00D7", ".0\u00D7"), v -> {
+            float[] steps = {0.8f, 0.9f, 1f, 1.1f, 1.25f, 1.5f, 1.75f, 2f};
+            int i = 0; while (i < steps.length && steps[i] <= sp + 0.01f) i++;
+            float next = steps[i % steps.length];
+            Net.prefs(this).edit().putFloat("speed", next).apply();
+            if (PlaybackService.inst != null) PlaybackService.inst.player.setPlaybackSpeed(next);
+            showSettings();
+        }), wrap(330, 58, 10));
+        int skip = Net.prefs(this).getInt("skip", 15);
+        l.addView(setting("Skip", skip + " s", v -> {
+            int next = skip == 10 ? 15 : skip == 15 ? 30 : 10;
+            Net.prefs(this).edit().putInt("skip", next).apply();
+            showSettings();
+        }), wrap(330, 58, 8));
+        if (s != null && s.book != null && s.book.voices.size() > 1) {
+            final Library.Book b = s.book;
+            l.addView(setting("Voice", Library.voiceName(b), v -> {
+                int i = 0;
+                for (int j = 0; j < b.voices.size(); j++) if (b.voices.get(j).chapters == b.chapters) i = j;
+                Net.prefs(this).edit().putString("voice_" + b.id, b.voices.get((i + 1) % b.voices.size()).name).apply();
+                s.switchVoice(Net.prefs(this).getString("key", ""));
+                showSettings();
+            }), wrap(330, 58, 8));
+        }
+        long mb = Math.round(PlaybackService.cacheBytes(this) / 1048576.0);
+        l.addView(setting(clearArmed ? "Tap again to clear" : "Saved chapters", mb + " MB", v -> {
+            if (!clearArmed) { clearArmed = true; showSettings(); main.postDelayed(() -> { if (clearArmed) { clearArmed = false; if ("settings".equals(screen)) showSettings(); } }, 4000); return; }
+            clearArmed = false;
+            PlaybackService.clearCache(this);
+            showSettings();
+        }), wrap(330, 58, 8));
+        l.addView(button("Check for new books", false, v -> { v.setAlpha(.5f); refreshBooks(false); ((TextView) v).setText("Checking\u2026"); }), wrap(330, 58, 8));
+        l.addView(text("Saved chapters play without downloading again.", 12, MUTED, true), wrap(300, 0, 12));
+    }
+
+    /** A settings row: name on the left, current value in gold on the right; tap to change. */
+    private View setting(String name, String value, View.OnClickListener click) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(px(24), 0, px(24), 0);
+        row.setBackground(pill(false));
+        TextView n = text(name, 17, TEXT, false);
+        row.addView(n, new LinearLayout.LayoutParams(0, -2, 1));
+        row.addView(text(value, 17, GOLD, false));
+        row.setOnClickListener(click);
+        return row;
+    }
+
     // ---------- bezel: scrolls lists, changes volume on the player ----------
+    private float bezel;
     @Override public boolean dispatchGenericMotionEvent(MotionEvent e) {
         if (e.getAction() == MotionEvent.ACTION_SCROLL && e.isFromSource(InputDevice.SOURCE_ROTARY_ENCODER)) {
             float d = -e.getAxisValue(MotionEvent.AXIS_SCROLL);
-            if ("player".equals(screen)) {
+            if ("books".equals(screen) && shelf != null && coverStage != null) {
+                bezel += d;
+                if (Math.abs(bezel) >= 1f) { moveBook(bezel > 0 ? 1 : -1); bezel = 0; }
+            } else if ("player".equals(screen)) {
                 AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
                 am.adjustStreamVolume(AudioManager.STREAM_MUSIC, d < 0 ? AudioManager.ADJUST_RAISE : AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI);
             } else if (scroll != null) {
@@ -390,12 +509,21 @@ public class MainActivity extends Activity {
     // ---------- swipe right = back ----------
     private float downX, downY;
     private boolean swiping;
+    private int swipeDir;
     @Override public boolean dispatchTouchEvent(MotionEvent e) {
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN: downX = e.getX(); downY = e.getY(); swiping = false; break;
             case MotionEvent.ACTION_MOVE:
                 float dx = e.getX() - downX, dy = Math.abs(e.getY() - downY);
+                if (!swiping && "books".equals(screen) && Math.abs(dx) > px(70) && dy < Math.abs(dx) / 2) {
+                    swiping = true; swipeDir = dx < 0 ? 1 : -1;
+                    MotionEvent c = MotionEvent.obtain(e);
+                    c.setAction(MotionEvent.ACTION_CANCEL);
+                    super.dispatchTouchEvent(c);
+                    c.recycle();
+                }
                 if (!swiping && dx > px(90) && dy < dx / 2) {
+                    swipeDir = 0;
                     swiping = true;
                     MotionEvent c = MotionEvent.obtain(e);
                     c.setAction(MotionEvent.ACTION_CANCEL);
@@ -405,7 +533,7 @@ public class MainActivity extends Activity {
                 if (swiping) return true;
                 break;
             case MotionEvent.ACTION_UP:
-                if (swiping) { swiping = false; goBack(); return true; }
+                if (swiping) { swiping = false; if (swipeDir != 0) moveBook(swipeDir); else goBack(); return true; }
                 break;
         }
         return super.dispatchTouchEvent(e);

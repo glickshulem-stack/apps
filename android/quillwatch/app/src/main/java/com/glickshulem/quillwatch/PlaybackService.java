@@ -56,7 +56,7 @@ public class PlaybackService extends MediaSessionService {
         CacheDataSource.Factory data = new CacheDataSource.Factory()
                 .setCache(cache(this))
                 // the same file keeps the same cache entry even when the website key in the address changes
-                .setCacheKeyFactory(spec -> spec.uri.getPath())
+                .setCacheKeyFactory(spec -> spec.key != null ? spec.key : spec.uri.getPath())
                 .setUpstreamDataSourceFactory(new DefaultHttpDataSource.Factory().setUserAgent("QuillsongWatch"))
                 .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR);
         // small read-ahead: about 2 minutes, so the radio can sleep between short bursts
@@ -138,6 +138,7 @@ public class PlaybackService extends MediaSessionService {
             pos = 0;
         }
         player.setMediaItems(items(b, key), at, pos);
+        player.setPlaybackSpeed(speed(this));
         player.prepare();
         player.setPlayWhenReady(play);
         Library.save(this, b.id, b.chapters.get(at).index, pos, false);
@@ -146,13 +147,47 @@ public class PlaybackService extends MediaSessionService {
     private List<MediaItem> items(Library.Book b, String key) {
         List<MediaItem> l = new ArrayList<>();
         for (Library.Chapter c : b.chapters) {
-            l.add(new MediaItem.Builder().setUri(Uri.parse(Net.fileUrl(key, b.id, c.audio)))
+            l.add(new MediaItem.Builder().setUri(Uri.parse(Net.fileUrl(key, b.id, c.audio))).setCustomCacheKey(b.id + "/" + c.audio)
                     .setMediaId(b.id + "/" + c.index)
                     .setMediaMetadata(new MediaMetadata.Builder().setTitle(c.title).setArtist(b.title)
                             .setAlbumTitle(b.title).build())
                     .build());
         }
         return l;
+    }
+
+    static float speed(android.content.Context c) { return Net.prefs(c).getFloat("speed", 1f); }
+    static int skipMs(android.content.Context c) { return Net.prefs(c).getInt("skip", 15) * 1000; }
+
+    void skip(int dir) {
+        long to = player.getCurrentPosition() + dir * (long) skipMs(this);
+        long d = player.getDuration();
+        if (to < 0) to = 0;
+        if (d > 0 && to > d - 500) to = d - 500;
+        player.seekTo(to);
+    }
+
+    /** Another voice of the same book: same chapter, about the same spot (voices read at different speeds). */
+    void switchVoice(String key) {
+        if (book == null) return;
+        int i = player.getCurrentMediaItemIndex();
+        long pos = player.getCurrentPosition(), dur = player.getDuration();
+        int chIndex = i >= 0 && i < book.chapters.size() ? book.chapters.get(i).index : 0;
+        boolean play = player.getPlayWhenReady();
+        Library.applyVoice(this, book);
+        int at = 0;
+        for (int j = 0; j < book.chapters.size(); j++) if (book.chapters.get(j).index <= chIndex) at = j;
+        Library.Chapter c = book.chapters.get(at);
+        long newPos = c.index == chIndex && dur > 0 ? (long) (pos / (double) dur * c.duration * 1000) : 0;
+        player.setMediaItems(items(book, key), at, newPos);
+        player.prepare();
+        player.setPlayWhenReady(play);
+    }
+
+    static long cacheBytes(android.content.Context c) { return cache(c).getCacheSpace(); }
+    static void clearCache(android.content.Context c) {
+        SimpleCache sc = cache(c);
+        for (String k : new java.util.ArrayList<>(sc.getKeys())) sc.removeResource(k);
     }
 
     private int retries;
