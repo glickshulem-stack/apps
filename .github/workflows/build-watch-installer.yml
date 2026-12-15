@@ -3,7 +3,7 @@ name: Build Watch Installer
 # Work branch: ZIP left on branch tmp/watch-installer for 30 min. Main: release watchinstaller-v<VERSION> (once per version).
 on:
   push:
-    branches: [main, 'claude/project-thread-vkaidv']
+    branches: [main, 'claude/project-thread-vkaidv', 'claude/project-thread-wj4f8j']
     paths: ['watch-installer/**', '.github/workflows/build-watch-installer.yml']
   workflow_dispatch:
 permissions:
