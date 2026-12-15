@@ -217,7 +217,7 @@ public class MainActivity extends Activity {
 
     private void openBook(Library.Book b, int chapter) {
         PlaybackService s = PlaybackService.inst;
-        if (s == null) { toastText("Starting…"); main.postDelayed(() -> openBook(b, chapter), 300); return; }
+        if (s == null) { main.postDelayed(() -> openBook(b, chapter), 300); return; }
         String k = Net.prefs(this).getString("key", "");
         s.open(b, k, chapter, true);
         // a website key older than 10 days is renewed quietly for next time

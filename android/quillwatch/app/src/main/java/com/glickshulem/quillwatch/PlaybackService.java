@@ -4,7 +4,6 @@ import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 
-import androidx.annotation.Nullable;
 import androidx.media3.common.AudioAttributes;
 import androidx.media3.common.C;
 import androidx.media3.common.MediaItem;
@@ -86,7 +85,7 @@ public class PlaybackService extends MediaSessionService {
                 if (playing) main.postDelayed(saver, 30_000);
                 else if (!MainActivity.visible) main.postDelayed(idleStop, 10 * 60_000);   // paused from earbuds/notification
             }
-            @Override public void onMediaItemTransition(@Nullable MediaItem item, int reason) { savePlace(); }
+            @Override public void onMediaItemTransition(MediaItem item, int reason) { savePlace(); }
             @Override public void onPlaybackStateChanged(int state) {
                 if (state == Player.STATE_ENDED && book != null) {
                     Library.save(PlaybackService.this, book.id, book.chapters.get(0).index, 0, true);
@@ -194,10 +193,10 @@ public class PlaybackService extends MediaSessionService {
         }
     }
 
-    @Nullable @Override public MediaSession onGetSession(MediaSession.ControllerInfo info) { return session; }
+    @Override public MediaSession onGetSession(MediaSession.ControllerInfo info) { return session; }
 
     /** The app was swiped away: if nothing is playing, stop completely. */
-    @Override public void onTaskRemoved(@Nullable android.content.Intent intent) {
+    @Override public void onTaskRemoved(android.content.Intent intent) {
         if (!player.getPlayWhenReady() || player.getMediaItemCount() == 0) stopSelf();
     }
 
