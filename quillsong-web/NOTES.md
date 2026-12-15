@@ -101,3 +101,27 @@ An invite-only website where approved readers read Su's books with the audio the
 
 ## 0.13.3
 - Book's own chapter numbers: chapterHTML reads 'Chapter N' in the first 4 lines, stores offset per book (localStorage chOff); chapter list, top bar and Continue card use it (top bar drops 'of N' then). Our h3 title is skipped when the book's opening lines already have it.
+
+## 0.14.0
+- Download the book: Recorder uploads <bookId>/source.(epub|pdf) or <seriesId>/source.* (PUT /api/upload, re-indexes). Index book.source {id,name,whole}. Button at top of the chapter list; /f/...&dl=<title> sends it as an attachment.
+
+## 0.15.1
+- Chapter end when the next chapter is still pending (being recorded, or the open book list is stale): open it with the "ready in about X min, starts by itself" page instead of silently stopping.
+
+## 0.15.0
+- Sleep timer (Su picked moon button): ☾ next to 1× opens "Stop reading after" Off/15/30/45/60 min/End of chapter/End of book; label shows minutes left. Not saved across reloads. End of chapter loads the next chapter paused (playAudioOnly stay).
+
+## 0.14.5
+- Any page turn the reading did not make itself (goPage stamps pager.auto) counts as browsing, so "Back to reading" shows when paging forward too.
+
+## 0.14.4
+- Chapter end: playAudioOnly starts the next chapter's sound at once (before loading its text) + one retry, so a screen-off phone keeps reading to the end of the book.
+
+## 0.14.3
+- Upright phones: StPageFlip flipPrev does nothing in portrait, so back turns (chapter bridge + quick flick) play a scripted finger swipe from the left edge (flipBack). renderPages never opens on the next-chapter preview page. DEV: window.__q = {pager, cur}.
+
+## 0.14.2
+- Saved chapter numbers reset when a book is re-uploaded with a different chapter count; Timeline/Who's Who etc. get no number.
+
+## 0.14.1
+- Book's own chapter numbers now stored per chapter title (localStorage chNums[bookId][title]); unopened chapters count from the nearest known one. Replaces the single chOff, which could flip and broke after re-uploads.

@@ -1,0 +1,42 @@
+name: Build Watch Installer
+# Compiles watch-installer/WatchInstaller.cs (Windows, .NET Framework) into QuillsongWatchInstaller.zip.
+# Work branch: ZIP left on branch tmp/watch-installer for 30 min. Main: release watchinstaller-v<VERSION> (once per version).
+on:
+  push:
+    branches: [main, 'claude/project-thread-vkaidv', 'claude/project-thread-wj4f8j']
+    paths: ['watch-installer/**', '.github/workflows/build-watch-installer.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile
+        shell: pwsh
+        run: |
+          $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+          New-Item -ItemType Directory out/QuillsongWatchInstaller | Out-Null
+          & $csc /nologo /target:winexe /optimize+ /win32icon:watch-installer\icon.ico /out:out/QuillsongWatchInstaller/QuillsongWatchInstaller.exe `
+            /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /r:System.Net.Http.dll `
+            watch-installer\WatchInstaller.cs
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Compress-Archive out/QuillsongWatchInstaller out/QuillsongWatchInstaller.zip
+      - name: Hand over (work branch)
+        if: github.ref != 'refs/heads/main'
+        shell: bash
+        run: |
+          mkdir hand && cd hand && git init -q && git checkout -q -b tmp/watch-installer
+          cp ../out/QuillsongWatchInstaller.zip .
+          git add . && git -c user.name=bot -c user.email=bot@users.noreply.github.com commit -qm "installer ${{ github.sha }}"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" tmp/watch-installer
+      - name: Release (main)
+        if: github.ref == 'refs/heads/main'
+        shell: bash
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          ver=$(grep -oP 'const string VERSION = "\K[^"]+' watch-installer/WatchInstaller.cs)
+          tag="watchinstaller-v$ver"
+          if gh release view "$tag" >/dev/null 2>&1; then echo "$tag already released"; exit 0; fi
+          gh release create "$tag" out/QuillsongWatchInstaller.zip --title "Watch Installer $ver" --notes "Quillsong Watch Installer $ver for Windows"

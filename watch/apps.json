@@ -1,0 +1,19 @@
+{
+  "note": "Watch Vault's list of Su's watch apps. Each app's newest version is its newest GitHub release <id>-v<version> with <id>.apk.",
+  "apps": [
+    {
+      "id": "quillwatch",
+      "name": "Quillsong",
+      "package": "com.glickshulem.quillwatch",
+      "about": "Listen to your books",
+      "icon": "https://raw.githubusercontent.com/glickshulem-stack/apps/main/android/quillwatch/app/src/main/res/mipmap-xxhdpi/ic_launcher.png"
+    },
+    {
+      "id": "watchvault",
+      "name": "Watch Vault",
+      "package": "com.glickshulem.watchvault",
+      "about": "This app store",
+      "icon": "https://raw.githubusercontent.com/glickshulem-stack/apps/main/android/watchvault/app/src/main/res/mipmap-xxhdpi/ic_launcher.png"
+    }
+  ]
+}

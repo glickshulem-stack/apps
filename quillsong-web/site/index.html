@@ -75,6 +75,7 @@ input,textarea{font:inherit}
 .pb{height:4px;background:var(--line);border-radius:2px;overflow:hidden}
 .pb i{display:block;height:100%;background:var(--gold2);border-radius:2px}
 .playc{width:48px;height:48px;border-radius:50%;background:linear-gradient(var(--btn1),var(--btn2));color:var(--btntext);display:flex;align-items:center;justify-content:center;flex:none}
+.dlbook{display:flex;align-items:center;gap:12px;margin:0 0 14px;padding:12px 14px;border:1px solid var(--gold,#d4a64a);border-radius:12px;color:var(--text);text-decoration:none;font-size:20px}.dlbook span{display:flex;flex-direction:column;font-size:15px}.dlbook small{color:var(--muted);font-size:12px}
 .chno{display:block;font-style:normal;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:2px}
 .playc svg{width:20px;height:20px}
 .cont.playing .in p::before{content:'🔊 Playing · ';color:var(--gold3);font-weight:600}
@@ -91,6 +92,7 @@ input,textarea{font:inherit}
 .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px}
 .seg{display:flex;gap:8px}
 .seg button{flex:1;text-align:center;padding:10px 4px;border-radius:10px;background:var(--inp);font-weight:600;font-size:13px;color:var(--muted);border:1px solid var(--line)}
+.seg.wrap{flex-wrap:wrap}.seg.wrap button{flex:1 1 28%;padding:12px 6px}
 .seg button.on{background:#d4a64a22;border-color:var(--gold);color:var(--gold3)}
 .sw{display:block;width:26px;height:36px;border-radius:5px;margin:0 auto 6px}
 .saved{display:flex;align-items:center;gap:10px;padding:8px 2px;border-bottom:1px solid var(--line);font-size:15px}
@@ -348,6 +350,7 @@ input,textarea{font:inherit}
     <div class="t"><h1 id="rTitle"></h1><small id="rChap"></small></div>
     <button class="ic" id="rAa" aria-label="Text size" style="font:600 15px Literata,serif">Aa</button>
     <button class="ic" id="rSpd" aria-label="Reading speed" style="font:600 13px Inter,sans-serif;width:auto;padding:0 9px">1×</button>
+    <button class="ic" id="rSleep" aria-label="Sleep timer" style="font:600 13px Inter,sans-serif;width:auto;padding:0 9px">☾</button>
     <button class="ic" id="rToc" aria-label="Chapters"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
     <button class="ic" id="rSave" aria-label="Save on this phone"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 20h14"/></svg></button>
   </div>
@@ -369,7 +372,7 @@ input,textarea{font:inherit}
 </section>
 
 <div class="dim" id="dim"></div>
-<div class="sheet" id="sheetToc"><h4>Chapters</h4><div id="tocList"></div></div>
+<div class="sheet" id="sheetToc"><div id="tocDl"></div><h4>Chapters</h4><div id="tocList"></div></div>
 <div class="sheet" id="sheetAa">
   <h4>Text size</h4>
   <div class="seg" id="segSize"><button data-v="16" style="font-size:12px">A</button><button data-v="19" style="font-size:15px">A</button><button data-v="22" style="font-size:18px">A</button><button data-v="26" style="font-size:22px">A</button></div>
@@ -381,12 +384,16 @@ input,textarea{font:inherit}
   <div class="seg" id="segSpeed"><button data-v="0.8">0.8×</button><button data-v="1">1×</button><button data-v="1.2">1.2×</button><button data-v="1.5">1.5×</button><button data-v="2">2×</button></div>
   <div class="stepper"><button data-k="speed" data-step="-0.05" aria-label="Slower">−</button><input type="range" id="rngSpeed" min="0.5" max="3" step="0.05"><button data-k="speed" data-step="0.05" aria-label="Faster">+</button><b id="valSpeed"></b></div>
 </div>
+<div class="sheet" id="sheetSleep">
+  <h4>Stop reading after</h4>
+  <div class="seg wrap" id="segSleep"><button data-v="0">Off</button><button data-v="15">15 min</button><button data-v="30">30 min</button><button data-v="45">45 min</button><button data-v="60">1 hour</button><button data-v="ch">End of chapter</button><button data-v="book">End of book</button></div>
+</div>
 <div class="sheet" id="sheetVoice"><h4>Voice</h4><div id="voicePick"></div></div>
 <div class="toast" id="toast"></div>
 
 <script src="/page-flip.browser.js"></script>
 <script type="module">
-const VERSION = '0.13.3';
+const VERSION = '0.15.1';
 const FB_CONFIG = { apiKey:'AIzaSyC9HRHjPw7WebTY-6OaRipAcC5rtNMH8dA', authDomain:'app-vault-962b9.firebaseapp.com', projectId:'app-vault-962b9' };
 const FB_SDK = 'https://www.gstatic.com/firebasejs/10.14.1/';
 const DEV = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && new URLSearchParams(location.search).has('dev');
@@ -588,7 +595,7 @@ function renderLib() {
   if (lb) {
     const p = progress()[lb.id] || { ch: 0, t: 0 };
     const before = lb.chapters.slice(0, p.ch).reduce((a, c) => a + (c.duration || 0), 0);
-    html += `<div class="sec">Continue</div><button class="cont" data-open="${esc(lb.id)}">${coverHTML(lb, 56, 84, 9)}<div class="in"><h3>${esc(lb.title)}</h3><p>Chapter ${p.ch + 1 + (store.get('chOff', {})[lb.id] || 0)}${store.get('chOff', {})[lb.id] ? '' : ` of ${lb.chapters.length}`} · ${fmtLong(lb.duration - before - (p.t || 0))} left</p><div class="pb"><i style="width:${pct(lb)}%"></i></div></div><div class="playc">${ICON_PLAY}</div></button>`;
+    html += `<div class="sec">Continue</div><button class="cont" data-open="${esc(lb.id)}">${coverHTML(lb, 56, 84, 9)}<div class="in"><h3>${esc(lb.title)}</h3><p>Chapter ${chNo(p.ch, lb)}${chNo(p.ch, lb) !== p.ch + 1 ? '' : ` of ${lb.chapters.length}`} · ${fmtLong(lb.duration - before - (p.t || 0))} left</p><div class="pb"><i style="width:${pct(lb)}%"></i></div></div><div class="playc">${ICON_PLAY}</div></button>`;
   }
   const saved = store.get('saved', {});
   // books from one file with several books show as one series on the shelf
@@ -891,9 +898,19 @@ async function openBook(id, play, bg) {
 }
 // pages are measured with the real book font, so wait for it (at most 2 s)
 // the book's own chapter numbers can start later than ours (a book in a series: Part 1 starts at chapter 2...)
-const chOff = () => (cur.book && store.get('chOff', {})[cur.book.id]) || 0;
-const chNo = i => i + 1 + chOff();
-const setChap = ch => { $('rChap').textContent = chOff() ? `Chapter ${chNo(ch)}` : `Chapter ${ch + 1} of ${cv().chapters.length}`; };
+// Learned per chapter title (chNums[bookId][title] = N), so a re-uploaded book with an extra chapter stays right.
+// A chapter not opened yet takes its number from the nearest opened chapter before it.
+// numbers learned from an older upload (different chapter count) are thrown away
+const chNums = (id, n) => { const m = store.get('chNums', {})[id] || {}; return m._n === n ? m : {}; };
+const BACK_RE = /^(timeline|who'?s who|glossary|index|notes|appendix|bibliography|further reading|acknowledg)/i;
+function chNo(i, bk) {
+  const b = bk || cur.book; if (!b) return i + 1;
+  const chs = (bk ? b.chapters : cv().chapters) || [], m = chNums(b.id, chs.length);
+  for (let j = i; j >= 0; j--) { const n = chs[j] && m[chs[j].title]; if (n) return n + (i - j); }
+  for (let j = i + 1; j < chs.length; j++) { const n = chs[j] && m[chs[j].title]; if (n) return n - (j - i); }
+  return i + 1;
+}
+const setChap = ch => { const n = chNo(ch); $('rChap').textContent = n !== ch + 1 ? `Chapter ${n}` : `Chapter ${ch + 1} of ${cv().chapters.length}`; };
 let fontsOk = null;
 const fontsReady = () => fontsOk ||= Promise.race([Promise.all(['400 19px Literata', '600 19px Literata'].map(f => document.fonts.load(f))).catch(() => {}), new Promise(r => setTimeout(r, 2000))]);
 function chapterHTML(b, ch, c, data, note) {
@@ -902,7 +919,7 @@ function chapterHTML(b, ch, c, data, note) {
   // the book's own opening lines ("Part 1, Chapter 9" + title): learn its numbering, and skip our heading if it repeats the title
   const head = (data.paras || []).slice(0, 4).map(p => p.map(x => x.t || '').join(' ').trim());
   const m = head.map(t => /\bchapter\s+(\d+)\b/i.exec(t)).find(Boolean);
-  if (m && b.id) { const off = +m[1] - (ch + 1); const o = store.get('chOff', {}); if (o[b.id] !== off) { o[b.id] = off; store.set('chOff', o); } }
+  if (m && b.id && c.title) { const all = store.get('chNums', {}), len = cv().chapters.length; if ((all[b.id] || {})._n !== len) all[b.id] = { _n: len }; const o = all[b.id]; if (o[c.title] !== +m[1]) { o[c.title] = +m[1]; store.set('chNums', all); } }
   const norm = t => (t || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
   html += c.title && !head.some(t => norm(t) === norm(c.title)) ? `<h3>${esc(c.title)}</h3>` : '';
   html += note || '';
@@ -954,12 +971,15 @@ async function loadChapter(ch, t, play, atEnd, fromIdx, viewOnly) {
   updatePlay();
 }
 // the voice moves on to chapter ach while you look at another chapter
-async function playAudioOnly(ach, t = 0) {
+async function playAudioOnly(ach, t = 0, stay) {
   const b = cur.book, v = cv(), c = v.chapters[ach]; if (!c || c.pending) return;
-  try { const d = await getJSONc(fileUrl(b.id, v.path + c.text)); const ss = []; for (const p of d.paras || []) for (const x of p) if (!x.img) ss.push(x); cur.asents = ss; } catch { cur.asents = []; }
-  cur.ach = ach; audio.src = fileUrl(b.id, v.path + c.audio); audio.playbackRate = bookPref('speed');
+  // start the sound FIRST, in the same moment the last chapter ended: a phone with the screen off
+  // (or the app in the background) may refuse to start playing again after a pause for loading
+  cur.ach = ach; cur.asents = []; audio.src = fileUrl(b.id, v.path + c.audio); audio.playbackRate = bookPref('speed');
   if (t) { const go = () => { audio.currentTime = t; }; if (audio.readyState >= 1) go(); else audio.addEventListener('loadedmetadata', go, { once: true }); }
-  setMedia(); wantPlay = true; audio.play().catch(() => {}); updBack(); updatePlay();
+  if (stay) wantPlay = false; else wantPlay = true, audio.play().catch(() => setTimeout(() => { if (wantPlay && audio.paused && cur.ach === ach) audio.play().catch(() => {}); }, 800));
+  setMedia(); updBack(); updatePlay();
+  try { const d = await getJSONc(fileUrl(b.id, v.path + c.text)); const ss = []; for (const p of d.paras || []) for (const x of p) if (!x.img) ss.push(x); if (cur.ach === ach) cur.asents = ss; } catch {}
   if (cur.ch === ach && $('reader').classList.contains('on')) loadChapter(ach, 0, false, false, null, true);
 }
 // a chapter the Recorder hasn't finished yet: show its text if we have it, say when the audio is ready,
@@ -1027,6 +1047,7 @@ function highlight(i, force) {
 // The chapter is cut into page-sized pieces (sentence by sentence, long sentences split by words).
 // Upright phone = one page; sideways = an open book with two pages.
 const pager = { page: 0, pages: 1, land: false, pf: null, html: '', browsing: false, userFlip: false };
+if (DEV) window.__q = { pager, cur };
 function pageSize() {
   const pg = $('page'), cs = getComputedStyle(pg), W = pg.clientWidth, H = pg.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
   const land = W > H * 1.15 && W > 560, small = H < 520;
@@ -1108,6 +1129,7 @@ function renderPages(html, at = 0) {
   pager.pages = pages.length;
   if (land && pages.length % 2) { const pg = document.createElement('div'); pg.className = 'pg'; pg.appendChild(Object.assign(document.createElement('div'), { className: 'txt' })); pages.push(pg); }
   pager.real = pages.length;
+  at = Math.min(at, pager.real - 1);   // never open on the next chapter's preview page
   if (pager.extra && !pager.bridge) pages.push(...pager.extra.map(x => x.cloneNode(true)));
   // sliding into another chapter: the old page(s) you were on stay in the book for one real page turn
   const br = pager.bridge; pager.bridge = null;
@@ -1129,7 +1151,8 @@ function renderPages(html, at = 0) {
     maxShadowOpacity: 0.45, flippingTime: 420, mobileScrollSupport: false, swipeDistance: 25, showPageCorners: true,
     disableFlipByClick: true, startPage: pager.page, autoSize: false, useMouseEvents: false });
   pf.loadFromHTML(book.querySelectorAll('.pg'));
-  pf.on('flip', e => { pager.page = e.data; if (pager.extra && e.data >= pager.real) { enterAhead(); return; } prefetchNext(); prefetchPrev(); if (pager.userFlip) { pager.browsing = true; pager.userFlip = false; } updBack(); });
+  pf.on('flip', e => { pager.page = e.data; if (pager.extra && e.data >= pager.real) { enterAhead(); return; } prefetchNext(); prefetchPrev(); // any turn the reading didn't make itself is you browsing (either direction)
+    if (pager.userFlip || Date.now() - (pager.auto || 0) > 1500) { pager.browsing = true; pager.userFlip = false; } updBack(); });
   pf.on('changeState', e => { if (e.data === 'user_fold' || e.data === 'fold_corner') { pager.userFlip = true; userScrollAt = Date.now(); } });
   pager.pf = pf;
   if (renderPages.sized) renderPages.sized();
@@ -1141,9 +1164,19 @@ function renderPages(html, at = 0) {
       const i = cur.idx; renderPages(html, end); if (i >= 0) { cur.idx = -1; highlight(i, false); } updBack(); };
     pf.on('changeState', e => { if (e.data === 'read' && pager.bridging) setTimeout(finish, 20); });
     setTimeout(finish, 2500);
-    requestAnimationFrame(() => br.dir > 0 ? pf.flipNext('bottom') : pf.flipPrev('bottom'));
+    // the curl can be ignored while the new book is still settling (seen upright on phones): try again until it moves
+    const kick = k => { if (done || pager.pf !== pf) return; if (pf.getState() === 'read') { br.dir > 0 ? pf.flipNext('bottom') : flipBack(pf); if (k < 8) setTimeout(() => kick(k + 1), 120); } };
+    requestAnimationFrame(() => kick(0));
   }
 }
+// StPageFlip's flipPrev does nothing on a single upright page, so we play a finger swipe from the left edge instead
+const flipBack = pf => { if (!pf.getRender || pf.getRender().getOrientation() !== 'portrait') return pf.flipPrev('bottom');
+  const b = $('book').querySelector('.stf__block'); if (!b) return; const r = b.getBoundingClientRect(), y = r.height - 30;
+  pf.startUserTouch({ x: 3, y }); pf.userMove({ x: 11, y }, true);
+  const t0 = performance.now(), step = now => { const k = Math.min(1, (now - t0) / 360), e = k * k * (3 - 2 * k);
+    pf.userMove({ x: 11 + (r.width * 2 - 11) * e, y: y - 40 * Math.sin(Math.PI * e) }, true);
+    if (k < 1) requestAnimationFrame(step); else pf.userStop({ x: 0, y }); };
+  requestAnimationFrame(step); };
 // on the last page: fetch the next chapter's text early so turning into it starts at once
 let pre = {};
 // the first page(s) of the next chapter are added after the last page, so swiping the last page curls
@@ -1220,7 +1253,7 @@ function goPage(n, anim = true) {
   if (pager.bridging || spread(n) === spread(pager.page)) return;
   if (pf.getState && pf.getState() !== 'read') return;   // never fight a finger
   const near = Math.abs(spread(n) - spread(pager.page)) === 1;
-  pager.page = n;
+  pager.page = n; pager.auto = Date.now();
   if (anim && near) pf.flip(n, 'bottom'); else pf.turnToPage(n);
 }
 function keepPlace() {
@@ -1243,7 +1276,7 @@ async function turn(dir) {
     return;
   }
   pager.browsing = true;
-  if (pager.pf) dir > 0 ? pager.pf.flipNext('bottom') : pager.pf.flipPrev('bottom');
+  if (pager.pf) dir > 0 ? pager.pf.flipNext('bottom') : flipBack(pager.pf);
 }
 (() => {
   const pg = $('page');
@@ -1310,7 +1343,7 @@ async function turn(dir) {
       else pager.pf.userMove({ x: d.sx, y }, true);
       pager.pf.userStop({ x: 0, y }); return;
     }
-    if (d && Math.abs(dx) > 30) { pager.browsing = true; pager.userFlip = true; d.dir > 0 ? pager.pf.flipNext('bottom') : pager.pf.flipPrev('bottom'); return; }
+    if (d && Math.abs(dx) > 30) { pager.browsing = true; pager.userFlip = true; d.dir > 0 ? pager.pf.flipNext('bottom') : flipBack(pager.pf); return; }
     if (Math.abs(dx) < 10 && Math.abs(dy) < 10 && Date.now() - t0 < 500) {
       // tap anywhere = show/hide the bars; double-tap a sentence = read from there
       const s = e.target.closest('.s'), now = Date.now();
@@ -1362,6 +1395,12 @@ audio.addEventListener('play', updatePlay); audio.addEventListener('pause', () =
 audio.addEventListener('timeupdate', () => { if (audio.paused) tick(); });
 audio.addEventListener('ended', () => {
   const a = cur.ach ?? cur.ch;
+  if (sleep.mode === 'ch' && a < cv().chapters.length - 1) { sleepDone(); playAudioOnly(a + 1, 0, true).then(savePos); toast('Sleep timer: end of chapter'); return; }
+  if (a >= cv().chapters.length - 1 && sleep.mode === 'book') sleepDone();
+  if (a < cv().chapters.length - 1 && cv().chapters[a + 1].pending) {
+    // the next chapter is still being recorded: show it with "ready in about X min" and start it by itself when ready
+    pager.browsing = false; loadChapter(a + 1, 0, true); return;
+  }
   if (a < cv().chapters.length - 1) {
     // start the next chapter's voice at once (a picture at the end, or the phone in a pocket, must not hold it up), then turn the page
     const follow = cur.ch === a && !pager.browsing && $('reader').classList.contains('on');
@@ -1451,8 +1490,24 @@ $('voicePick').addEventListener('click', async e => {
   toast('Now reading: ' + (cv().name || 'voice ' + (vi + 1)));
 });
 $('rSpd').onclick = () => sheet('sheetSpd');
+// sleep timer: minutes, end of chapter or end of book (the moon shows minutes left)
+const sleep = { mode: 0, until: 0 };
+function updSleep() {
+  const m = sleep.mode, left = Math.max(0, Math.ceil((sleep.until - Date.now()) / 60000));
+  $('rSleep').textContent = !m ? '☾' : m === 'ch' ? '☾ ch' : m === 'book' ? '☾ book' : `☾ ${left}m`;
+  $('rSleep').style.color = m ? 'var(--gold3)' : '';
+  $('segSleep').querySelectorAll('button').forEach(x => x.classList.toggle('on', String(m) === x.dataset.v));
+}
+$('rSleep').onclick = () => { updSleep(); sheet('sheetSleep'); };
+$('segSleep').onclick = e => { const v = e.target.closest('button')?.dataset.v; if (v == null) return;
+  sleep.mode = v === '0' ? 0 : isNaN(+v) ? v : +v; sleep.until = Date.now() + (+v || 0) * 60000; updSleep(); sheet(null);
+  if (sleep.mode) toast(isNaN(+v) ? `Reading stops at the end of the ${v === 'ch' ? 'chapter' : 'book'}` : `Reading stops in ${v} minutes`); };
+const sleepDone = () => { sleep.mode = 0; updSleep(); };
+setInterval(() => { if (typeof sleep.mode === 'number' && sleep.mode) { if (Date.now() >= sleep.until) { sleepDone(); if (!audio.paused) { userPause(); toast('Sleep timer: reading stopped'); } } else updSleep(); } }, 5000);
 $('rToc').onclick = () => {
-  $('tocList').innerHTML = cv().chapters.map((c, i) => `<button class="chap${i === cur.ch ? ' on' : ''}${c.pending ? ' wait' : ''}" data-ch="${i}"><span>${c.title && !/^chapter\s/i.test(c.title) ? `<em class="chno">Chapter ${chNo(i)}</em>` : ''}${esc(c.title || 'Chapter ' + (i + 1))}</span><small>${c.pending ? '🎙 ready ' + soon(c.ready) : fmt(c.duration)}</small></button>`).join('');
+  $('tocList').innerHTML = cv().chapters.map((c, i) => `<button class="chap${i === cur.ch ? ' on' : ''}${c.pending ? ' wait' : ''}" data-ch="${i}"><span>${c.title && !/^chapter\s/i.test(c.title) && !BACK_RE.test(c.title) ? `<em class="chno">Chapter ${chNo(i)}</em>` : ''}${esc(c.title || 'Chapter ' + (i + 1))}</span><small>${c.pending ? '🎙 ready ' + soon(c.ready) : fmt(c.duration)}</small></button>`).join('');
+  const src = cur.book && cur.book.source;
+  $('tocDl').innerHTML = src ? `<a class="dlbook" href="/f/${encodeURIComponent(src.id)}/${src.name}?k=${encodeURIComponent(key || '')}&dl=${encodeURIComponent(src.whole && cur.book.series ? cur.book.series.title : cur.book.title)}" download>📖 <span><b>Download the book</b><small>${src.name.endsWith('.pdf') ? 'PDF' : 'EPUB'} file, words only${src.whole ? ' · the whole series' : ''}</small></span></a>` : '';
   sheet('sheetToc');
   const on = $('tocList').querySelector('.on'); if (on) on.scrollIntoView({ block: 'center' });
 };

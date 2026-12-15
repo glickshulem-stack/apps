@@ -1,0 +1,30 @@
+plugins { id 'com.android.application' }
+// Quillsong Watch: Wear OS player for the Quillsong reading website.
+// To release a new version: change versionName (and versionCode) here; label in MainActivity reads versionName.
+android {
+    namespace 'com.glickshulem.quillwatch'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'com.glickshulem.quillwatch'
+        minSdk 30
+        targetSdk 34
+        versionCode 3000
+        versionName '0.3.0'
+    }
+    signingConfigs {
+        release {
+            storeFile file(System.getenv('KEYSTORE_FILE') ?: 'none')
+            storePassword System.getenv('KEYSTORE_PASSWORD')
+            keyAlias System.getenv('KEY_ALIAS')
+            keyPassword System.getenv('KEYSTORE_PASSWORD')
+        }
+    }
+    buildTypes { release { minifyEnabled true; shrinkResources true; proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'); signingConfig signingConfigs.release } }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+dependencies {
+    implementation 'androidx.media3:media3-exoplayer:1.4.1'
+    implementation 'androidx.media3:media3-datasource:1.4.1'
+    implementation 'androidx.media3:media3-database:1.4.1'
+    implementation 'androidx.media3:media3-session:1.4.1'
+}
