@@ -29,9 +29,10 @@ try {
     Remove-Item $zip
   }
 
-  # 2. The app: a quillwatch.apk next to this file, else the newest version from GitHub
-  $apk = Join-Path (Split-Path $f) 'quillwatch.apk'
-  if (-not (Test-Path $apk)) {
+  # 2. The app: the newest quillwatch*.apk next to this file, else the newest version from GitHub
+  $apk = Get-ChildItem -Path (Split-Path $f) -Filter 'quillwatch*.apk' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1 -ExpandProperty FullName
+  if ($apk) { Say ('Using ' + (Split-Path $apk -Leaf)) 'Green' }
+  else {
     Say 'Downloading the newest Quillsong Watch app...'
     $rel = Invoke-RestMethod 'https://api.github.com/repos/glickshulem-stack/apps/releases?per_page=100' -Headers @{ 'User-Agent' = 'QuillsongWatchInstaller' }
     $r = $rel | Where-Object { $_.tag_name -like 'quillwatch-v*' } | Select-Object -First 1
