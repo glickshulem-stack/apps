@@ -54,7 +54,7 @@ public class MainActivity extends Activity {
     private boolean busy;
 
     // player screen parts
-    private TextView pChapter, pLeft, pSleep;
+    private TextView pChapter, pSleep;
     private Ring ring;
     private PlayButton playBtn;
 
@@ -107,8 +107,9 @@ public class MainActivity extends Activity {
     private void goBack() {
         switch (screen) {
             case "chapters": case "sleep": showPlayer(); break;
-            case "settings": if ("player".equals(settingsFrom)) showPlayer(); else showBooks(); break;
+            case "settings": if ("player".equals(settingsFrom)) showPlayer(); else if ("series".equals(settingsFrom) && openSeries != null) showSeries(openSeries); else showBooks(); break;
             case "player": showBooks(); break;
+            case "series": showBooks(); break;
             default: finish();
         }
     }
@@ -116,22 +117,22 @@ public class MainActivity extends Activity {
     // ---------- join ----------
     private void showJoin(String error) {
         LinearLayout l = page("join", "Quillsong");
-        l.addView(text("Listen to your Quillsong books on this watch.", 17, TEXT, true), wrap(330, 0, 18));
+        l.addView(text("Listen to your Quillsong books on this watch.", 23, TEXT, true), wrap(330, 0, 18));
         l.addView(button("Ask to join", true, v -> {
             if (busy) return;
             busy = true;
             v.setAlpha(.5f);
             bg(() -> { Net.askToJoin(this); return null; }, r -> { busy = false; showWaiting(null); },
                e -> { busy = false; showJoin(e); });
-        }), wrap(300, 70, 16));
-        if (error != null) l.addView(text(error, 14, 0xFFE07070, true), wrap(320, 0, 12));
+        }), wrap(330, 80, 16));
+        if (error != null) l.addView(text(error, 20, 0xFFE07070, true), wrap(320, 0, 12));
     }
 
     private void showWaiting(String error) {
         LinearLayout l = page("waiting", "Waiting");
-        l.addView(text("Approve “" + Net.WATCH_NAME + "” in Studio › People or in the Recorder.", 16, TEXT, true), wrap(330, 0, 14));
-        l.addView(button("Check again", true, v -> { v.setAlpha(.5f); checkApproval(); }), wrap(300, 70, 16));
-        if (error != null) l.addView(text(error, 14, 0xFFE07070, true), wrap(320, 0, 12));
+        l.addView(text("Approve “" + Net.WATCH_NAME + "” in Studio › People or in the Recorder.", 22, TEXT, true), wrap(330, 0, 14));
+        l.addView(button("Check again", true, v -> { v.setAlpha(.5f); checkApproval(); }), wrap(330, 80, 16));
+        if (error != null) l.addView(text(error, 20, 0xFFE07070, true), wrap(320, 0, 12));
     }
 
     private void checkApproval() {
@@ -144,12 +145,10 @@ public class MainActivity extends Activity {
     }
 
     // ---------- My books: one big cover at a time ----------
-    private int bookAt;                 // which book the library shows
     private List<Library.Book> shelf;
-    private FrameLayout coverStage;
 
     private void refreshBooks(boolean show) {
-        if (show) { LinearLayout l = page("books", "My books"); l.addView(text("Loading…", 16, MUTED, true), wrap(300, 0, 20)); }
+        if (show) { LinearLayout l = page("books", "My books"); l.addView(text("Loading…", 22, MUTED, true), wrap(300, 0, 20)); }
         bg(() -> { Library.fetch(this); return null; }, r -> {
             if (show || "books".equals(screen)) showBooks();
             loadCovers();
@@ -159,74 +158,103 @@ public class MainActivity extends Activity {
     private void showBooksError(String e) {
         if (!Library.books.isEmpty()) { showBooks(); return; }
         LinearLayout l = page("books", "My books");
-        l.addView(text(e, 15, 0xFFE07070, true), wrap(320, 0, 14));
-        l.addView(button("Try again", false, v -> refreshBooks(true)), wrap(300, 62, 14));
+        l.addView(text(e, 20, 0xFFE07070, true), wrap(320, 0, 14));
+        l.addView(button("Try again", false, v -> refreshBooks(true)), wrap(330, 76, 14));
     }
+
+    private String openSeries;          // series id shown on the "series" screen
 
     private void showBooks() {
         shelf = Library.sorted(this);
-        if (shelf.isEmpty()) {
-            LinearLayout l = page("books", "My books");
-            l.addView(text("No books yet.", 16, MUTED, true), wrap(300, 0, 16));
-            l.addView(button("Settings", false, v -> showSettings()), wrap(240, 54, 18));
-            return;
+        LinearLayout l = page("books", "My books");
+        if (shelf.isEmpty()) l.addView(text("No books yet.", 22, MUTED, true), wrap(320, 0, 16));
+        PlaybackService s = PlaybackService.inst;
+        String current = s != null && s.book != null ? s.book.id : Net.prefs(this).getString("last", null);
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        boolean first = true;
+        for (Library.Book b : shelf) {
+            if (b.seriesId != null) {
+                if (!seen.add(b.seriesId)) continue;
+                List<Library.Book> parts = seriesParts(b.seriesId);
+                if (parts.size() > 1) {
+                    boolean here = false;
+                    for (Library.Book x : parts) if (x.id.equals(current)) here = true;
+                    final String sid = b.seriesId;
+                    l.addView(row(parts.get(0), b.seriesTitle, (here ? "\u25B6 " : "") + "Series \u00B7 " + parts.size() + " books", here && first, true,
+                            v -> showSeries(sid)), wrap(370, 0, first ? 12 : 10));
+                    first = false;
+                    continue;
+                }
+            }
+            boolean here = b.id.equals(current);
+            l.addView(row(b, b.title, status(b), here && first, false, v -> openBook(b, -1)), wrap(370, 0, first ? 12 : 10));
+            first = false;
         }
-        if (!"books".equals(screen)) {
-            // start on the book being played, else the last one listened to (first in the list)
-            PlaybackService s = PlaybackService.inst;
-            bookAt = 0;
-            if (s != null && s.book != null) for (int i = 0; i < shelf.size(); i++) if (shelf.get(i).id.equals(s.book.id)) bookAt = i;
-        }
-        bookAt = Math.max(0, Math.min(bookAt, shelf.size() - 1));
-        clear("books");
-        FrameLayout f = new FrameLayout(this);
-        root.addView(f, new FrameLayout.LayoutParams(-1, -1));
-        f.addView(text(version(), 15, 0xFF8A8A8A, true), at(0, 20, 438, -2));
-        coverStage = new FrameLayout(this);
-        f.addView(coverStage, new FrameLayout.LayoutParams(-1, -1));
-        drawShelf();
+        l.addView(circle("\u2699", 34, v -> showSettings()), wrap(84, 84, 16));
         loadCovers();
     }
 
-    /** Big cover in the middle, the books before/after peeking at the sides, title + progress, dots, ⚙. */
-    private void drawShelf() {
-        coverStage.removeAllViews();
-        Library.Book b = shelf.get(bookAt);
-        if (bookAt > 0) {
-            View l = coverView(shelf.get(bookAt - 1), false);
-            l.setAlpha(.45f);
-            l.setOnClickListener(v -> moveBook(-1));
-            coverStage.addView(l, at(40, 120, 90, 135));
-        }
-        if (bookAt < shelf.size() - 1) {
-            View r = coverView(shelf.get(bookAt + 1), false);
-            r.setAlpha(.45f);
-            r.setOnClickListener(v -> moveBook(1));
-            coverStage.addView(r, at(308, 120, 90, 135));
-        }
-        View big = coverView(b, true);
-        big.setOnClickListener(v -> openBook(b, -1));
-        coverStage.addView(big, at(144, 60, 150, 225));
-        TextView title = text(b.title, 19, TEXT, true);
-        title.setMaxLines(2);
-        title.setEllipsize(TextUtils.TruncateAt.END);
-        coverStage.addView(title, at(64, 294, 310, -2));
-        coverStage.addView(text(status(b), 14, MUTED, true), at(64, 346, 310, -2));
-        // dots (at most 7) + settings
-        StringBuilder dots = new StringBuilder();
-        int n = shelf.size(), from = Math.max(0, Math.min(bookAt - 3, n - 7)), to = Math.min(n, from + 7);
-        for (int i = from; i < to; i++) dots.append(i == bookAt ? "● " : "○ ");
-        TextView d = text(dots.toString().trim(), 12, GOLD, true);
-        coverStage.addView(d, at(119, 374, 200, -2));
-        View gear = circle("⚙", 22, v -> showSettings());
-        coverStage.addView(gear, at(193, 398, 52, 52));
+    private List<Library.Book> seriesParts(String sid) {
+        List<Library.Book> parts = new java.util.ArrayList<>();
+        for (Library.Book x : Library.books) if (sid.equals(x.seriesId)) parts.add(x);
+        java.util.Collections.sort(parts, (x, y) -> Integer.compare(x.seriesNum, y.seriesNum));
+        return parts;
     }
 
-    private void moveBook(int dir) {
-        int to = bookAt + dir;
-        if (shelf == null || to < 0 || to >= shelf.size()) return;
-        bookAt = to;
-        drawShelf();
+    private void showSeries(String sid) {
+        openSeries = sid;
+        List<Library.Book> parts = seriesParts(sid);
+        LinearLayout l = page("series", parts.isEmpty() ? "Series" : parts.get(0).seriesTitle);
+        PlaybackService s = PlaybackService.inst;
+        String current = s != null && s.book != null ? s.book.id : Net.prefs(this).getString("last", null);
+        View cur = null;
+        for (Library.Book b : parts) {
+            String name = b.title;
+            if (b.seriesTitle != null && name.startsWith(b.seriesTitle) && name.length() > b.seriesTitle.length() + 2)
+                name = name.substring(b.seriesTitle.length()).replaceAll("^[\\s:,.\\-\u2013\u2014]+", "");
+            if (b.seriesNum > 0) name = b.seriesNum + ". " + name;
+            boolean here = b.id.equals(current);
+            View r = row(b, name, (here ? "\u25B6 " : "") + status(b), here, false, v -> openBook(b, -1));
+            l.addView(r, wrap(370, 0, 10));
+            if (here) cur = r;
+        }
+        final View target = cur;
+        if (target != null) scroll.post(() -> scroll.scrollTo(0, Math.max(0, target.getTop() - px(90))));
+        loadCovers();
+    }
+
+    /** A full-width book row: cover photo (a little stack for a series), title, one line under it. */
+    private View row(Library.Book b, String title, String sub, boolean gold, boolean stack, View.OnClickListener click) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(px(16), px(8), px(16), px(8));
+        row.setMinimumHeight(px(96));
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(PILL);
+        g.setCornerRadius(px(22));
+        if (gold) g.setStroke(px(3), GOLD);
+        row.setBackground(g);
+        View c = coverView(b, false);
+        c.setTag("cover:" + b.id);
+        if (stack) c.setElevation(px(4));
+        row.addView(c, new LinearLayout.LayoutParams(px(56), px(80)));
+        LinearLayout t = new LinearLayout(this);
+        t.setOrientation(LinearLayout.VERTICAL);
+        TextView tt = text(title, 26, TEXT, false);
+        tt.setMaxLines(2);
+        tt.setEllipsize(TextUtils.TruncateAt.END);
+        tt.setLineSpacing(0, .95f);
+        t.addView(tt);
+        TextView st = text(sub, 20, MUTED, false);
+        st.setSingleLine(true);
+        st.setEllipsize(TextUtils.TruncateAt.END);
+        t.addView(st);
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+        tp.leftMargin = px(16);
+        row.addView(t, tp);
+        row.setOnClickListener(click);
+        return row;
     }
 
     /** A book cover: the photo when we have it, else a leather-coloured cover with the title on it. */
@@ -319,7 +347,8 @@ public class MainActivity extends Activity {
             final boolean redraw = any;
             main.post(() -> {
                 coversRunning = false;
-                if (redraw && "books".equals(screen) && shelf != null && !shelf.isEmpty()) drawShelf();
+                if (redraw && "books".equals(screen)) { int y = scroll != null ? scroll.getScrollY() : 0; showBooks(); final int yy = y; scroll.post(() -> scroll.scrollTo(0, yy)); }
+                if (redraw && "series".equals(screen) && openSeries != null) showSeries(openSeries);
                 if (redraw && "player".equals(screen)) showPlayer();
             });
         }).start();
@@ -334,24 +363,33 @@ public class MainActivity extends Activity {
         root.addView(f, new FrameLayout.LayoutParams(-1, -1));
         ring = new Ring(this);
         f.addView(ring, new FrameLayout.LayoutParams(-1, -1));
-        f.addView(text(version(), 14, 0xFF8A8A8A, true), at(0, 18, 438, -2));
+        f.addView(text(version(), 20, 0xFF8A8A8A, true), at(0, 14, 438, -2));
         View cover = coverView(s.book, false);
+        cover.setTag("cover:" + s.book.id);
         cover.setOnClickListener(v -> showChapters());
-        f.addView(cover, at(186, 40, 66, 99));
-        pChapter = text("", 15, MUTED, true);
+        f.addView(cover, at(186, 44, 66, 96));
+        pChapter = text("", 24, TEXT, true);
         pChapter.setSingleLine(true);
         pChapter.setEllipsize(TextUtils.TruncateAt.END);
-        f.addView(pChapter, at(74, 144, 290, -2));
-        pLeft = null;
+        f.addView(pChapter, at(54, 144, 330, -2));
 
         int skip = Net.prefs(this).getInt("skip", 15);
-        f.addView(circle("↺" + skip, 22, v -> { s.skip(-1); updatePlayer(); }), at(52, 196, 84, 84));
+        f.addView(circle("\u21BA" + skip, 28, v -> { s.skip(-1); updatePlayer(); }), at(40, 190, 96, 96));
         playBtn = new PlayButton(this);
         playBtn.setOnClickListener(v -> {
             Player p = s.player;
             if (p.getPlayWhenReady()) p.pause();
             else { if (p.getPlaybackState() == Player.STATE_ENDED) p.seekTo(0, 0); if (p.getPlaybackState() == Player.STATE_IDLE) p.prepare(); p.play(); }
             updatePlayer();
+        });
+        f.addView(playBtn, at(157, 180, 124, 124));
+        f.addView(circle("\u21BB" + skip, 28, v -> { s.skip(1); updatePlayer(); }), at(302, 190, 96, 96));
+        f.addView(circle("\u263E", 30, v -> showSleep()), at(84, 316, 78, 78));
+        pSleep = text("", 18, GOLD, true);
+        f.addView(pSleep, at(63, 396, 120, -2));
+        f.addView(circle("\u2630", 30, v -> showChapters()), at(180, 316, 78, 78));
+        f.addView(circle("\u2699", 34, v -> showSettings()), at(276, 316, 78, 78));
+        updatePlayer();
         });
         f.addView(playBtn, at(164, 186, 110, 110));
         f.addView(circle("↻" + skip, 22, v -> { s.skip(1); updatePlayer(); }), at(302, 196, 84, 84));
@@ -396,14 +434,19 @@ public class MainActivity extends Activity {
         PlaybackService s = PlaybackService.inst;
         if (s == null || s.book == null) { showBooks(); return; }
         LinearLayout l = page("chapters", "Chapters");
+        if (s.returnAt != null) {
+            View back = button("\u21A9 Back to where I was", true, v -> { s.goBackToSpot(); showPlayer(); });
+            ((TextView) back).setTextColor(GOLD);
+            l.addView(back, wrap(370, 76, 10));
+        }
         int cur = s.player.getCurrentMediaItemIndex();
         View curRow = null;
         for (int i = 0; i < s.book.chapters.size(); i++) {
             Library.Chapter c = s.book.chapters.get(i);
             final int idx = c.index;
-            View row = button(c.title, i == cur, v -> openBook(s.book, idx));
+            View row = button(c.title, i == cur, v -> { s.rememberSpot(); openBook(s.book, idx); });
             ((TextView) row).setTextColor(i == cur ? GOLD : TEXT);
-            l.addView(row, wrap(330, 62, 8));
+            l.addView(row, wrap(370, 76, 8));
             if (i == cur) curRow = row;
         }
         final View target = curRow;
@@ -425,7 +468,7 @@ public class MainActivity extends Activity {
                 s.setSleep(m);
                 Net.prefs(this).edit().putInt("sleepPick", m).apply();
                 showPlayer();
-            }), wrap(330, 62, 8));
+            }), wrap(370, 76, 8));
         }
     }
 
@@ -445,13 +488,13 @@ public class MainActivity extends Activity {
             Net.prefs(this).edit().putFloat("speed", next).apply();
             if (PlaybackService.inst != null) PlaybackService.inst.player.setPlaybackSpeed(next);
             showSettings();
-        }), wrap(330, 58, 10));
+        }), wrap(370, 76, 10));
         int skip = Net.prefs(this).getInt("skip", 15);
         l.addView(setting("Skip", skip + " s", v -> {
             int next = skip == 10 ? 15 : skip == 15 ? 30 : 10;
             Net.prefs(this).edit().putInt("skip", next).apply();
             showSettings();
-        }), wrap(330, 58, 8));
+        }), wrap(370, 76, 8));
         if (s != null && s.book != null && s.book.voices.size() > 1) {
             final Library.Book b = s.book;
             l.addView(setting("Voice", Library.voiceName(b), v -> {
@@ -460,7 +503,7 @@ public class MainActivity extends Activity {
                 Net.prefs(this).edit().putString("voice_" + b.id, b.voices.get((i + 1) % b.voices.size()).name).apply();
                 s.switchVoice(Net.prefs(this).getString("key", ""));
                 showSettings();
-            }), wrap(330, 58, 8));
+            }), wrap(370, 76, 8));
         }
         long mb = Math.round(PlaybackService.cacheBytes(this) / 1048576.0);
         l.addView(setting(clearArmed ? "Tap again to clear" : "Saved chapters", mb + " MB", v -> {
@@ -468,9 +511,9 @@ public class MainActivity extends Activity {
             clearArmed = false;
             PlaybackService.clearCache(this);
             showSettings();
-        }), wrap(330, 58, 8));
-        l.addView(button("Check for new books", false, v -> { v.setAlpha(.5f); refreshBooks(false); ((TextView) v).setText("Checking\u2026"); }), wrap(330, 58, 8));
-        l.addView(text("Saved chapters play without downloading again.", 12, MUTED, true), wrap(300, 0, 12));
+        }), wrap(370, 76, 8));
+        l.addView(button("Check for new books", false, v -> { v.setAlpha(.5f); refreshBooks(false); ((TextView) v).setText("Checking\u2026"); }), wrap(370, 76, 8));
+        l.addView(text("Saved chapters play without downloading again.", 18, MUTED, true), wrap(300, 0, 12));
     }
 
     /** A settings row: name on the left, current value in gold on the right; tap to change. */
@@ -480,9 +523,9 @@ public class MainActivity extends Activity {
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(px(24), 0, px(24), 0);
         row.setBackground(pill(false));
-        TextView n = text(name, 17, TEXT, false);
+        TextView n = text(name, 23, TEXT, false);
         row.addView(n, new LinearLayout.LayoutParams(0, -2, 1));
-        row.addView(text(value, 17, GOLD, false));
+        row.addView(text(value, 23, GOLD, false));
         row.setOnClickListener(click);
         return row;
     }
@@ -492,10 +535,7 @@ public class MainActivity extends Activity {
     @Override public boolean dispatchGenericMotionEvent(MotionEvent e) {
         if (e.getAction() == MotionEvent.ACTION_SCROLL && e.isFromSource(InputDevice.SOURCE_ROTARY_ENCODER)) {
             float d = -e.getAxisValue(MotionEvent.AXIS_SCROLL);
-            if ("books".equals(screen) && shelf != null && coverStage != null) {
-                bezel += d;
-                if (Math.abs(bezel) >= 1f) { moveBook(bezel > 0 ? 1 : -1); bezel = 0; }
-            } else if ("player".equals(screen)) {
+            if ("player".equals(screen)) {
                 AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
                 am.adjustStreamVolume(AudioManager.STREAM_MUSIC, d < 0 ? AudioManager.ADJUST_RAISE : AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI);
             } else if (scroll != null) {
@@ -515,13 +555,6 @@ public class MainActivity extends Activity {
             case MotionEvent.ACTION_DOWN: downX = e.getX(); downY = e.getY(); swiping = false; break;
             case MotionEvent.ACTION_MOVE:
                 float dx = e.getX() - downX, dy = Math.abs(e.getY() - downY);
-                if (!swiping && "books".equals(screen) && Math.abs(dx) > px(70) && dy < Math.abs(dx) / 2) {
-                    swiping = true; swipeDir = dx < 0 ? 1 : -1;
-                    MotionEvent c = MotionEvent.obtain(e);
-                    c.setAction(MotionEvent.ACTION_CANCEL);
-                    super.dispatchTouchEvent(c);
-                    c.recycle();
-                }
                 if (!swiping && dx > px(90) && dy < dx / 2) {
                     swipeDir = 0;
                     swiping = true;
@@ -533,7 +566,7 @@ public class MainActivity extends Activity {
                 if (swiping) return true;
                 break;
             case MotionEvent.ACTION_UP:
-                if (swiping) { swiping = false; if (swipeDir != 0) moveBook(swipeDir); else goBack(); return true; }
+                if (swiping) { swiping = false; goBack(); return true; }
                 break;
         }
         return super.dispatchTouchEvent(e);
@@ -552,16 +585,27 @@ public class MainActivity extends Activity {
     private LinearLayout page(String name, String title) {
         clear(name);
         scroll = new ScrollView(this);
-        scroll.setVerticalScrollBarEnabled(false);
+        // gold bar on the right edge shows where you are in the list
+        scroll.setVerticalScrollBarEnabled(true);
+        scroll.setScrollbarFadingEnabled(false);
+        scroll.setScrollBarStyle(View.SCROLLBARS_INSIDE_INSET);
+        GradientDrawable thumb = new GradientDrawable(); thumb.setColor(GOLD); thumb.setCornerRadius(px(3)); thumb.setSize(px(6), px(40));
+        GradientDrawable track = new GradientDrawable(); track.setColor(0xFF333333); track.setCornerRadius(px(3)); track.setSize(px(6), px(40));
+        scroll.setVerticalScrollbarThumbDrawable(thumb);
+        scroll.setVerticalScrollbarTrackDrawable(track);
+        scroll.setScrollBarSize(px(6));
+        scroll.setPadding(0, 0, px(12), 0);
         scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
         l.setGravity(Gravity.CENTER_HORIZONTAL);
         l.setPadding(0, px(22), 0, px(110));
-        l.addView(text(version(), 15, 0xFF8A8A8A, true));
-        TextView t = text(title, 20, GOLD, true);
+        l.addView(text(version(), 20, 0xFF8A8A8A, true));
+        TextView t = text(title, 28, GOLD, true);
+        t.setSingleLine(true);
+        t.setEllipsize(TextUtils.TruncateAt.END);
         t.setTypeface(Typeface.DEFAULT_BOLD);
-        l.addView(t, wrap(300, 0, 4));
+        l.addView(t, wrap(290, 0, 2));
         scroll.addView(l);
         root.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
         scroll.requestFocus();
@@ -585,7 +629,7 @@ public class MainActivity extends Activity {
     }
 
     private TextView button(String s, boolean selected, View.OnClickListener click) {
-        TextView t = text(s, 18, TEXT, true);
+        TextView t = text(s, 24, TEXT, true);
         t.setBackground(pill(selected));
         t.setPadding(px(20), px(6), px(20), px(6));
         t.setSingleLine(true);

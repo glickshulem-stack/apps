@@ -126,7 +126,8 @@ final class Net {
 
     static String fileUrl(String key, String book, String path) {
         try {
-            StringBuilder s = new StringBuilder(SITE).append("/f/").append(URLEncoder.encode(book, "UTF-8"));
+            // %20 for spaces: the website decodes with decodeURIComponent, which leaves "+" as a plus sign
+            StringBuilder s = new StringBuilder(SITE).append("/f/").append(URLEncoder.encode(book, "UTF-8").replace("+", "%20"));
             for (String part : path.split("/")) s.append('/').append(URLEncoder.encode(part, "UTF-8").replace("+", "%20"));
             return s.append("?k=").append(URLEncoder.encode(key, "UTF-8")).toString();
         } catch (Exception e) { throw new RuntimeException(e); }

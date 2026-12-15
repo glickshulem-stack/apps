@@ -104,6 +104,10 @@ public class PlaybackService extends MediaSessionService {
             @Override public void onPlayerError(PlaybackException e) { retry(); }
         });
         session = new MediaSession.Builder(this, player).build();
+        // media volume turned all the way down = pause (not keep reading silently)
+        android.content.IntentFilter vf = new android.content.IntentFilter("android.media.VOLUME_CHANGED_ACTION");
+        if (android.os.Build.VERSION.SDK_INT >= 33) registerReceiver(volume, vf, android.content.Context.RECEIVER_NOT_EXPORTED);
+        else registerReceiver(volume, vf);
     }
 
     private final Runnable saver = new Runnable() {
@@ -127,6 +131,7 @@ public class PlaybackService extends MediaSessionService {
             return;
         }
         savePlace();
+        if (returnBook != null && !returnBook.equals(b.id)) returnAt = null;
         book = b;
         int ch = startAt >= 0 ? startAt : Library.savedChapter(this, b.id);
         long pos = startAt >= 0 ? 0 : Library.savedPos(this, b.id);
@@ -154,6 +159,21 @@ public class PlaybackService extends MediaSessionService {
                     .build());
         }
         return l;
+    }
+
+    // "Back to where I was": the spot before jumping to another chapter from the chapter list
+    long[] returnAt;   // {playlist index, ms}
+    String returnBook;
+    void rememberSpot() {
+        if (book == null) return;
+        returnAt = new long[]{player.getCurrentMediaItemIndex(), player.getCurrentPosition()};
+        returnBook = book.id;
+    }
+    void goBackToSpot() {
+        if (returnAt == null || book == null || !book.id.equals(returnBook)) { returnAt = null; return; }
+        player.seekTo((int) returnAt[0], returnAt[1]);
+        player.play();
+        returnAt = null;
     }
 
     static float speed(android.content.Context c) { return Net.prefs(c).getFloat("speed", 1f); }
@@ -240,7 +260,15 @@ public class PlaybackService extends MediaSessionService {
         if (!player.getPlayWhenReady()) stopSelf();
     }
 
+    private final android.content.BroadcastReceiver volume = new android.content.BroadcastReceiver() {
+        @Override public void onReceive(android.content.Context c, android.content.Intent i) {
+            android.media.AudioManager am = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
+            if (player != null && player.getPlayWhenReady() && am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) == 0) player.pause();
+        }
+    };
+
     @Override public void onDestroy() {
+        try { unregisterReceiver(volume); } catch (Exception ignored) {}
         savePlace();
         main.removeCallbacksAndMessages(null);
         session.release();

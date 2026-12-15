@@ -27,6 +27,7 @@ final class Library {
     static final class Book {
         String id, title, author, cover, coverBook;   // cover file lives in folder coverBook (the book, or its series)
         int order;
+        String seriesId, seriesTitle; int seriesNum;
         final List<Voice> voices = new ArrayList<>();
         List<Chapter> chapters = new ArrayList<>();   // the chosen voice's chapters that are ready to play
         double duration() { double d = 0; for (Chapter c : chapters) d += c.duration; return d; }
@@ -65,6 +66,7 @@ final class Library {
             k.cover = b.isNull("cover") ? null : b.optString("cover", null);
             k.coverBook = k.id;
             JSONObject ser = b.optJSONObject("series");
+            if (ser != null && ser.optString("id", "").length() > 0) { k.seriesId = ser.getString("id"); k.seriesTitle = ser.optString("title", k.seriesId); k.seriesNum = ser.optInt("number", 0); }
             if ((k.cover == null || k.cover.isEmpty()) && ser != null && !ser.isNull("cover")) { k.cover = ser.optString("cover", null); k.coverBook = ser.optString("id", k.id); }
             if (k.cover != null && k.cover.isEmpty()) k.cover = null;
             k.order = i;
