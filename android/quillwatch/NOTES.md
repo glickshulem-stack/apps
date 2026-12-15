@@ -18,3 +18,4 @@ A Wear OS app (Su's Galaxy Watch 8 Classic) that plays the books on the Quillson
 
 ## Status
 - 0.1.0 (2026-12-15): first build, waiting for Su's test.
+- Watch Installer 0.1 (Windows window, `watch-installer/`): remembers the watch IP, finds the port via adb mdns or asks for the port only, installs the newest quillwatch-v* release. Release watchinstaller-v<ver> (ZIP).
