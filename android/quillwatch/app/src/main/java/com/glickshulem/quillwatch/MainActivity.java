@@ -390,15 +390,6 @@ public class MainActivity extends Activity {
         f.addView(circle("\u2630", 30, v -> showChapters()), at(180, 316, 78, 78));
         f.addView(circle("\u2699", 34, v -> showSettings()), at(276, 316, 78, 78));
         updatePlayer();
-        });
-        f.addView(playBtn, at(164, 186, 110, 110));
-        f.addView(circle("↻" + skip, 22, v -> { s.skip(1); updatePlayer(); }), at(302, 196, 84, 84));
-        f.addView(circle("☾", 22, v -> showSleep()), at(94, 318, 64, 64));
-        pSleep = text("", 12, GOLD, true);
-        f.addView(pSleep, at(76, 384, 100, -2));
-        f.addView(circle("☰", 22, v -> showChapters()), at(187, 318, 64, 64));
-        f.addView(circle("⚙", 24, v -> showSettings()), at(280, 318, 64, 64));
-        updatePlayer();
     }
 
 
