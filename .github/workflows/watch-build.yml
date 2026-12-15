@@ -1,0 +1,38 @@
+name: Quillsong Watch test build
+# Builds the watch APK from the work branch and leaves it on a temporary branch for 30 minutes,
+# so it can be tried before the version goes to main (where build-apks.yml releases it).
+on:
+  push:
+    branches: ['claude/project-thread-vkaidv']
+    paths: ['android/quillwatch/**', '.github/workflows/watch-build.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.9' }
+      - name: Signing key
+        env: { KEYSTORE_B64: '${{ secrets.KEYSTORE_B64 }}' }
+        run: echo "$KEYSTORE_B64" | base64 -d > $RUNNER_TEMP/release.jks
+      - name: Build
+        env:
+          KEYSTORE_FILE: ${{ runner.temp }}/release.jks
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: apps
+        run: cd android/quillwatch && gradle --no-daemon assembleRelease 2>&1 | tee $RUNNER_TEMP/build.log
+      - name: Hand over on a temporary branch
+        if: always()
+        run: |
+          mkdir hand && cd hand && git init -q && git checkout -q -b tmp/quillwatch-apk
+          cp ../android/quillwatch/app/build/outputs/apk/release/app-release.apk quillwatch.apk 2>/dev/null || true
+          tail -c 20000 $RUNNER_TEMP/build.log > build.log || true
+          git add . && git -c user.name=bot -c user.email=bot@users.noreply.github.com commit -qm "watch build ${{ github.sha }}"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" tmp/quillwatch-apk
+          sleep 1800
+          git push "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" --delete tmp/quillwatch-apk || true
