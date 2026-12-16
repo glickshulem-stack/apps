@@ -27,7 +27,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import books
 import cloud
 
-VERSION = "0.15.4"
+VERSION = "0.15.7"
 
 HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "QuillsongRecorder")
 OUT = os.path.join(os.path.expanduser("~"), "Documents", "Quillsong Books")
@@ -1792,6 +1792,18 @@ def set_series_number(eid, n):
     log("series numbers:", sid, [(x[2]["series"]["number"], x[0]) for x in shown], "hidden" if n <= 0 else "")
 
 
+def push_revoked():
+    """Everyone not approved goes on _access/revoked.json; the website refuses their keys at once."""
+    items = CLOUD.list("readers")
+    ok = {x["id"] for x in items if x.get("status") == "approved"}
+    st = load_settings()
+    bad = sorted((set(st.get("revoked") or []) | {x["id"] for x in items}) - ok)  # "Forget" keeps them shut out
+    st["revoked"] = bad
+    save_settings(st)
+    CLOUD.put_file("_access", "revoked.json", json.dumps({"uids": bad, "at": int(time.time())}).encode(), "application/json")
+    log("revoked list sent:", len(bad))
+
+
 def set_cover(eid, folder, data):
     """0.9.0: Su picks a book's cover (a picture from the book or an own photo); it goes on the website too."""
     top = os.path.join(OUT, eid.split("/")[0])
@@ -2719,6 +2731,8 @@ class Handler(BaseHTTPRequestHandler):
                     CLOUD.delete_doc(coll, body["id"])
                 else:
                     CLOUD.set_status(coll, body["id"], body["status"])
+                if coll == "readers":  # 0.15.5: a removed reader (e.g. a watch) is shut out at once, not when its key runs out
+                    threading.Thread(target=safe, args=(push_revoked,), daemon=True).start()
                 return self.send(200, {"ok": True})
             except Exception as e:
                 return self.send(400, {"error": str(e)[:300]})

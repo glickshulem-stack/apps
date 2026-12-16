@@ -281,16 +281,28 @@ async function loadList(which){
   if (!r.ok){ listErr[which] = j.error; lists[which] = []; } else { listErr[which] = null; lists[which] = j; }
   drawLists();
 }
+function rowIds(id){ const x=(lists.readers||[]).find(y=>y.id===id); if(!x) return [id]; return lists.readers.filter(y=>(y.name||'')===(x.name||'')&&(y.device||'')===(x.device||'')).map(y=>y.id); }
+async function setAll(id, st){ for (const i of rowIds(id)) await setR(i, st); }
+function askBox(title, msg, okLabel, onOk){
+  const d=document.createElement('div'); d.style.cssText='position:fixed;inset:0;background:rgba(5,9,18,.7);display:flex;align-items:center;justify-content:center;z-index:9999';
+  d.innerHTML='<div style="background:#172136;border:2px solid #d4a64a;border-radius:14px;padding:24px 30px;text-align:center;max-width:420px"><div class="t" style="font-size:22px;margin-bottom:8px"></div><div class="muted mm" style="margin-bottom:20px"></div><button class="plain">Cancel</button> <button>'+esc(okLabel)+'</button></div>';
+  d.querySelector('.t').textContent=title; d.querySelector('.mm').textContent=msg;
+  const b=d.querySelectorAll('button'); b[0].onclick=()=>d.remove(); b[1].onclick=()=>{d.remove();onOk();};
+  d.onclick=e=>{ if(e.target===d) d.remove(); }; document.body.appendChild(d);
+}
+function askRemove(id){ const x=(lists.readers||[]).find(y=>y.id===id)||{}; askBox('Remove '+(x.name||'this reader')+'?', 'It can no longer read books.', 'Remove', ()=>{ for (const i of rowIds(id)) setR(i,'removed'); }); }
 function drawLists(){
   const R = lists.readers, Q = lists.requests;
   if (R){
     const order = {pending:0, approved:1, declined:2, removed:3};
-    const rs = R.slice().sort((a,b)=>(order[a.status]??9)-(order[b.status]??9));
+    const grp = {}; R.forEach(x=>{ const k=(x.name||'')+'|'+(x.device||''); (grp[k]=grp[k]||[]).push(x); });
+    const rs0 = Object.values(grp).map(g=>{ g.sort((a,b)=>(order[a.status]??9)-(order[b.status]??9)||(b.created||0)-(a.created||0)); return Object.assign({}, g[0], {ids:g.map(y=>y.id)}); });
+    const rs = rs0.sort((a,b)=>(order[a.status]??9)-(order[b.status]??9));
     $('rlist').innerHTML = (listErr.readers ? '<div class="err">'+esc(listErr.readers)+'</div>' : '') + (rs.length ? rs.map(x => {
       let acts = '';
       if (x.status==='pending') acts = '<button onclick="setR(\''+x.id+'\',\'approved\')">Approve</button><button class="plain" onclick="setR(\''+x.id+'\',\'declined\')">Decline</button>';
-      else if (x.status==='approved') acts = '<button class="plain" onclick="if(confirm(\'Remove '+esc(x.name)+'? They can no longer read.\'))setR(\''+x.id+'\',\'removed\')">Remove</button>';
-      else acts = '<button class="plain" onclick="setR(\''+x.id+'\',\'approved\')">Approve</button><button class="plain" onclick="setR(\''+x.id+'\',\'delete\')">Forget</button>';
+      else if (x.status==='approved') acts = '<button class="plain" onclick="askRemove(\''+x.id+'\')">Remove</button>';
+      else acts = '<button class="plain" onclick="setR(\''+x.id+'\',\'approved\')">Approve</button><button class="plain" onclick="setAll(\''+x.id+'\',\'delete\')">Forget</button>';
       const st = {pending:'Waiting for you', approved:'<span class="done">Approved</span>', declined:'Declined', removed:'Removed'}[x.status]||esc(x.status);
       return '<div class="item"><div><b>'+esc(x.name||'(no name)')+'</b><div class="m">'+(x.note?'"'+esc(x.note)+'" · ':'')+esc(x.device||'')+(x.created?' · asked '+ago(x.created):'')+' · '+st+'</div></div><div class="acts">'+acts+'</div></div>';
     }).join('') : (listErr.readers ? '' : '<div class="muted">Nobody yet.</div>'));
