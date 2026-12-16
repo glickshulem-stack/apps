@@ -164,9 +164,9 @@ public class MainActivity extends Activity implements InstallReceiver.Listener {
         subLine = null;
 
         // neighbours peeking at the sides
-        if (at > 0) peek(shown.get(at - 1), -46, -1);
-        if (at + 1 < shown.size()) peek(shown.get(at + 1), 388, 1);
-        else if (at < shown.size()) peekCheck(388);
+        if (at > 0) peek(shown.get(at - 1), 15, -1);
+        if (at + 1 < shown.size()) peek(shown.get(at + 1), 353, 1);
+        else if (at < shown.size()) peekCheck(353);
 
         if (at == shown.size()) { drawCheckPage(); return; }
         Store.App a = shown.get(at);
@@ -178,6 +178,7 @@ public class MainActivity extends Activity implements InstallReceiver.Listener {
         spot.setOnClickListener(v -> { if (have != null && !busy) openApp(a); });
         if (have != null && !a.pkg.equals(getPackageName()))
             spot.setOnLongClickListener(v -> { uninstall(a); return true; });
+        spot.setTag("spot");
         stage.addView(spot, at(104, 64, 230, 220));
 
         if (update && !busy) {
@@ -234,6 +235,7 @@ public class MainActivity extends Activity implements InstallReceiver.Listener {
         g.setStroke(px(5), GOLD_MID);
         big.setBackground(g);
         big.setOnClickListener(v -> check());
+        big.setTag("spot");
         stage.addView(big, at(129, 84, 180, 180));
         TextView t = text("Check for updates", 30, TEXT);
         t.setTypeface(SERIF_BOLD);
@@ -251,21 +253,23 @@ public class MainActivity extends Activity implements InstallReceiver.Listener {
 
     private void peek(Store.App a, int x, int dir) {
         Spot p = new Spot(this, icon(a), true);
-        p.setAlpha(.3f);
+        p.setAlpha(.5f);
+        p.setTag("peek");
         p.setOnClickListener(v -> move(dir));
-        stage.addView(p, at(x, 150, 96, 96));
+        stage.addView(p, at(x, 145, 70, 70));
     }
 
     private void peekCheck(int x) {
-        TextView p = text("↻", 48, GOLD_LIGHT);
+        TextView p = text("↻", 36, GOLD_LIGHT);
         GradientDrawable g = new GradientDrawable();
         g.setShape(GradientDrawable.OVAL);
         g.setColor(0xFF0F1626);
         g.setStroke(px(3), GOLD);
         p.setBackground(g);
-        p.setAlpha(.3f);
+        p.setAlpha(.5f);
+        p.setTag("peek");
         p.setOnClickListener(v -> move(1));
-        stage.addView(p, at(x, 150, 96, 96));
+        stage.addView(p, at(x, 145, 70, 70));
     }
 
     private void dots() {
@@ -276,16 +280,13 @@ public class MainActivity extends Activity implements InstallReceiver.Listener {
         stage.addView(text(sb.toString(), 12, GOLD_MID), at(0, 404, 438, -2));
     }
 
-    /** Glide to the next (+1) or previous (-1) page: the old page slides out while the new one slides in. */
+    /** Shrink and grow: the big app shrinks to the side, the next one grows into the middle, the rest crossfades. */
     private FrameLayout leaving;
     private void move(int dir) {
         if (!"stage".equals(screen)) return;
-        // a click during a glide: drop the old page and carry on from where the current one is
-        if (leaving != null) { leaving.animate().cancel(); root.removeView(leaving); leaving = null; }
-        stage.animate().cancel();
+        if (leaving != null) { finishAnim(leaving); root.removeView(leaving); leaving = null; finishAnim(stage); }
         int to = at + dir;
-        if (to < 0 || to > shown.size()) { settle(); return; }
-        float w = root.getWidth(), from = stage.getTranslationX();
+        if (to < 0 || to > shown.size()) return;
         FrameLayout old = stage;
         leaving = old;
         at = to;
@@ -293,12 +294,36 @@ public class MainActivity extends Activity implements InstallReceiver.Listener {
         stage = new FrameLayout(this);
         root.addView(stage, root.indexOfChild(old) + 1, new FrameLayout.LayoutParams(-1, -1));
         drawPage();
-        stage.setTranslationX(from + dir * w);
-        long ms = 260;
-        old.animate().translationX(-dir * w).setDuration(ms).setInterpolator(new DecelerateInterpolator(1.6f)).start();
-        stage.animate().translationX(0).setDuration(ms).setInterpolator(new DecelerateInterpolator(1.6f))
-                .withEndAction(() -> { if (leaving == old) { root.removeView(old); leaving = null; } }).start();
+        long ms = 300;
+        DecelerateInterpolator ease = new DecelerateInterpolator(1.5f);
+        float side = px(169), sc = .34f;     // middle → side peek: distance and size
+        for (int i = 0; i < old.getChildCount(); i++) {
+            View v = old.getChildAt(i);
+            if ("spot".equals(v.getTag())) v.animate().translationX(-dir * side).translationY(px(6)).scaleX(sc).scaleY(sc).alpha(.5f).setDuration(ms).setInterpolator(ease).start();
+            else v.animate().alpha(0f).setDuration(ms / 2).start();
+        }
+        for (int i = 0; i < stage.getChildCount(); i++) {
+            View v = stage.getChildAt(i);
+            float a = v.getAlpha();
+            if ("spot".equals(v.getTag())) {
+                v.setTranslationX(dir * side); v.setTranslationY(px(6)); v.setScaleX(sc); v.setScaleY(sc); v.setAlpha(.5f);
+                v.animate().translationX(0).translationY(0).scaleX(1).scaleY(1).alpha(a).setDuration(ms).setInterpolator(ease).start();
+            } else {
+                v.setAlpha(0f);
+                v.animate().alpha(a).setStartDelay(ms / 2).setDuration(ms / 2).start();
+            }
+        }
+        old.postDelayed(() -> { if (leaving == old) { root.removeView(old); leaving = null; } }, ms + 20);
         root.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+    }
+
+    private void finishAnim(FrameLayout f) {
+        for (int i = 0; i < f.getChildCount(); i++) {
+            View v = f.getChildAt(i);
+            v.animate().cancel();
+            v.setTranslationX(0); v.setTranslationY(0); v.setScaleX(1); v.setScaleY(1);
+            v.setAlpha("peek".equals(v.getTag()) ? .5f : 1f);
+        }
     }
 
     /** Back to the middle after a short drag (or at the first/last page). */
@@ -436,7 +461,6 @@ public class MainActivity extends Activity implements InstallReceiver.Listener {
             case MotionEvent.ACTION_MOVE:
                 float dx = e.getX() - downX, dy = Math.abs(e.getY() - downY);
                 if (!swiping && Math.abs(dx) > px(24) && dy < Math.abs(dx) / 2) {
-                    if (leaving != null) { root.removeView(leaving); leaving = null; stage.animate().cancel(); stage.setTranslationX(0); }
                     swiping = true;
                     MotionEvent c = MotionEvent.obtain(e);
                     c.setAction(MotionEvent.ACTION_CANCEL);
@@ -444,8 +468,6 @@ public class MainActivity extends Activity implements InstallReceiver.Listener {
                     c.recycle();
                 }
                 if (swiping) {
-                    boolean edge = (dx > 0 && at == 0) || (dx < 0 && at == shown.size());
-                    stage.setTranslationX(edge ? dx * .3f : dx);    // the page follows the finger
                     return true;
                 }
                 break;
