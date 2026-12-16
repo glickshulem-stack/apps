@@ -1,11 +1,19 @@
 package com.glickshulem.watchvault;
 
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
+import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
-import android.graphics.Color;
+import android.graphics.BitmapShader;
+import android.graphics.Canvas;
+import android.graphics.Matrix;
+import android.graphics.Paint;
+import android.graphics.RadialGradient;
+import android.graphics.RectF;
+import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
@@ -13,15 +21,14 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
-import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.InputDevice;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.animation.LinearInterpolator;
 import android.widget.FrameLayout;
-import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -32,28 +39,43 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Watch Vault: one round black page listing Su's watch apps with Install / Update / Open. */
+/**
+ * Watch Vault v0.2 "Spotlight": one big app at a time on a navy glow, gold ring around the screen
+ * that fills while an app downloads. Bezel or swipe glides to the next app; the last page checks for updates.
+ */
 public class MainActivity extends Activity implements InstallReceiver.Listener {
-    // Navy & Gold on black (no green anywhere)
-    static final int GOLD = 0xFFD4A64A, GOLD_LIGHT = 0xFFF3D58F, CARD = 0xFF172136, LINE = 0xFF2A3753,
-            INPUT = 0xFF1F2B43, TEXT = 0xFFF1F3F8, MUTED = 0xFFA8B2C7, BTN_TEXT = 0xFF2A1D10, RED = 0xFFE07070;
+    // Navy & Gold (no green anywhere)
+    static final int GOLD = 0xFFD4A64A, GOLD_MID = 0xFFE2BC6A, GOLD_LIGHT = 0xFFF3D58F, LINE = 0xFF2A3753,
+            INPUT = 0xFF1F2B43, TEXT = 0xFFF1F3F8, MUTED = 0xFFA8B2C7, VER = 0xFF8A93A8, BTN_TEXT = 0xFF2A1D10, RED = 0xFFE88080;
+    static final Typeface SERIF = Typeface.create(Typeface.SERIF, Typeface.NORMAL), SERIF_BOLD = Typeface.create(Typeface.SERIF, Typeface.BOLD);
+    static final int SUB_Y = 314;
 
     private final Handler main = new Handler(Looper.getMainLooper());
-    private FrameLayout root;
-    private ScrollView scroll;
-    private float u;                                   // 1/438 of the screen width
+    private FrameLayout root, stage;
+    private ScrollView scroll;                         // only on the "allow" page
+    private Ring ring;
+    private TextView subLine;                          // the small line under the name
+    private float u;                                   // 1/438 of the screen width (drawn for 438 px)
     private String screen = "";
     private boolean checking;
     private String checkError;
-    private final Map<String, String> status = new HashMap<>();   // per app: "Downloading 40%", "Installing…", error text
-    private final Map<String, Boolean> working = new HashMap<>();
-    private Store.App waitingForAllow;                 // install to resume after the "allow installs" screen
+    private final Map<String, String> status = new HashMap<>();   // per app: "Downloading 40%", "!error"…
+    private final Map<String, Integer> progress = new HashMap<>(); // per app: 0-100, or -1 = busy without a number
+    private Store.App waitingForAllow;
+    private List<Store.App> shown = new ArrayList<>();
+    private int at;                                    // which page: 0..shown.size() (last = Check for updates)
+    private String atId;                               // keeps the same app in view after a refresh
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         u = getResources().getDisplayMetrics().widthPixels / 438f;
         root = new FrameLayout(this);
-        root.setBackgroundColor(Color.BLACK);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setGradientType(GradientDrawable.RADIAL_GRADIENT);
+        bg.setColors(new int[]{0xFF3B4F80, 0xFF16213A, 0xFF05070D});
+        bg.setGradientCenter(.5f, .36f);
+        bg.setGradientRadius(px(372));
+        root.setBackground(bg);
         setContentView(root);
         InstallReceiver.listener = this;
         Store.loadCached(this);
@@ -64,11 +86,11 @@ public class MainActivity extends Activity implements InstallReceiver.Listener {
         if (waitingForAllow != null && getPackageManager().canRequestPackageInstalls()) {
             Store.App a = waitingForAllow;
             waitingForAllow = null;
-            showList();
-            start(a);
+            showStage();
+            start(a, true);
             return;
         }
-        if (!"allow".equals(screen)) showList();
+        if (!"allow".equals(screen)) showStage();
         if (System.currentTimeMillis() - Store.checkedAt > 15 * 60_000L) check();
     }
 
@@ -79,7 +101,7 @@ public class MainActivity extends Activity implements InstallReceiver.Listener {
     }
 
     @Override public void onBackPressed() {
-        if ("allow".equals(screen)) { waitingForAllow = null; showList(); } else finish();
+        if ("allow".equals(screen)) { waitingForAllow = null; showStage(); } else finish();
     }
 
     // ---------- checking GitHub ----------
@@ -87,130 +109,209 @@ public class MainActivity extends Activity implements InstallReceiver.Listener {
         if (checking) return;
         checking = true;
         checkError = null;
-        if ("list".equals(screen)) showList();
+        redraw();
         new Thread(() -> {
             String err = null;
             try { Store.check(this); } catch (Exception e) { err = message(e); }
             String fe = err;
-            main.post(() -> {
-                checking = false;
-                checkError = fe;
-                if (!isDestroyed() && "list".equals(screen)) showList();
-            });
+            main.post(() -> { checking = false; checkError = fe; redraw(); });
         }).start();
     }
 
-    // ---------- the list ----------
-    private void showList() {
-        int y = scroll != null && "list".equals(screen) ? scroll.getScrollY() : 0;
-        LinearLayout l = page("list", "Watch Vault");
-        List<Store.App> list;
-        synchronized (Store.apps) { list = new ArrayList<>(Store.apps); }
-        int shown = 0;
-        for (Store.App a : list) {
-            String have = Store.installed(this, a.pkg);
-            boolean self = a.pkg.equals(getPackageName());
-            boolean update = have != null && a.newest != null && Store.compare(a.newest, have) > 0;
-            if (self && !update && status.get(a.id) == null) continue;   // Watch Vault shows itself only when it has an update
-            l.addView(row(a, have, update, self), wrap(350, 0, shown == 0 ? 14 : 8));
-            shown++;
-        }
-        if (shown == 0) {
-            l.addView(text(checking ? "Looking for your apps…" : "No apps yet.", 16, MUTED, true), wrap(320, 0, 24));
-        }
-        TextView again = text(checking ? "Checking…" : "↻  Check for updates", 16, GOLD_LIGHT, true);
-        again.setPadding(px(10), px(12), px(10), px(4));
-        again.setOnClickListener(v -> check());
-        l.addView(again, wrap(320, 0, 14));
-        String sub;
-        if (checkError != null) sub = checkError;
-        else if (Store.checkedAt == 0) sub = "";
-        else sub = "Checked " + ago(Store.checkedAt);
-        TextView s = text(sub, 13, checkError != null ? RED : MUTED, true);
-        l.addView(s, wrap(300, 0, 2));
-        if (y > 0) scroll.post(() -> scroll.scrollTo(0, y));
+    private void redraw() { if (!isDestroyed() && "stage".equals(screen)) drawPage(); }
+
+    // ---------- the spotlight stage ----------
+    private void showStage() {
+        screen = "stage";
+        scroll = null;
+        root.removeAllViews();
+        stage = new FrameLayout(this);
+        root.addView(stage, new FrameLayout.LayoutParams(-1, -1));
+        ring = new Ring(this);
+        root.addView(ring, new FrameLayout.LayoutParams(-1, -1));
+        root.addView(text(version(), 15, VER), at(0, 20, 438, -2));
+        TextView t = text("WATCH VAULT", 19, GOLD_MID);
+        t.setTypeface(SERIF);
+        t.setLetterSpacing(.2f);
+        root.addView(t, at(0, 40, 438, -2));
+        drawPage();
     }
 
-    private View row(Store.App a, String have, boolean update, boolean self) {
-        LinearLayout r = new LinearLayout(this);
-        r.setOrientation(LinearLayout.HORIZONTAL);
-        r.setGravity(Gravity.CENTER_VERTICAL);
-        r.setPadding(px(12), px(10), px(12), px(10));
-        r.setBackground(round(CARD, 28, LINE));
+    /** Which apps get a page: all of them, except Watch Vault itself unless it has an update. */
+    private List<Store.App> appsToShow() {
+        List<Store.App> list;
+        synchronized (Store.apps) { list = new ArrayList<>(Store.apps); }
+        List<Store.App> out = new ArrayList<>();
+        for (Store.App a : list) {
+            if (a.pkg.equals(getPackageName())) {
+                String have = Store.installed(this, a.pkg);
+                boolean update = have != null && a.newest != null && Store.compare(a.newest, have) > 0;
+                if (!update && status.get(a.id) == null) continue;
+            }
+            out.add(a);
+        }
+        return out;
+    }
 
-        ImageView ic = new ImageView(this);
-        File f = Store.iconFile(this, a.id);
-        Bitmap bm = f.exists() ? BitmapFactory.decodeFile(f.getPath()) : null;
-        if (bm != null) ic.setImageBitmap(bm); else ic.setBackground(round(0xFF0F1626, 30, GOLD));
-        ic.setClipToOutline(true);
-        ic.setOutlineProvider(new android.view.ViewOutlineProvider() {
-            @Override public void getOutline(View v, android.graphics.Outline o) { o.setOval(0, 0, v.getWidth(), v.getHeight()); }
-        });
-        r.addView(ic, new LinearLayout.LayoutParams(px(60), px(60)));
+    private void drawPage() {
+        shown = appsToShow();
+        if (atId != null) for (int i = 0; i < shown.size(); i++) if (shown.get(i).id.equals(atId)) at = i;
+        at = Math.max(0, Math.min(at, shown.size()));
+        atId = at < shown.size() ? shown.get(at).id : null;
+        stage.removeAllViews();
+        subLine = null;
 
-        LinearLayout words = new LinearLayout(this);
-        words.setOrientation(LinearLayout.VERTICAL);
-        TextView name = text(a.name, 18, TEXT, false);
-        name.setTypeface(Typeface.DEFAULT_BOLD);
+        // neighbours peeking at the sides
+        if (at > 0) peek(shown.get(at - 1), -46, -1);
+        if (at + 1 < shown.size()) peek(shown.get(at + 1), 388, 1);
+        else if (at < shown.size()) peekCheck(388);
+
+        if (at == shown.size()) { drawCheckPage(); return; }
+        Store.App a = shown.get(at);
+        String have = Store.installed(this, a.pkg);
+        boolean update = have != null && a.newest != null && Store.compare(a.newest, have) > 0;
+        boolean busy = progress.containsKey(a.id);
+
+        Spot spot = new Spot(this, icon(a), false);
+        spot.setOnClickListener(v -> { if (have != null && !busy) openApp(a); });
+        if (have != null && !a.pkg.equals(getPackageName()))
+            spot.setOnLongClickListener(v -> { uninstall(a); return true; });
+        stage.addView(spot, at(104, 64, 230, 220));
+
+        if (update && !busy) {
+            TextView badge = text("NEW", 16, BTN_TEXT);
+            badge.setTypeface(Typeface.DEFAULT_BOLD);
+            badge.setBackground(goldFill(14));
+            badge.setPadding(px(12), px(3), px(12), px(3));
+            stage.addView(badge, at(272, 78, -2, -2));
+        }
+
+        TextView name = text(a.name, 36, TEXT);
+        name.setTypeface(SERIF_BOLD);
         name.setSingleLine(true);
-        name.setEllipsize(TextUtils.TruncateAt.END);
-        words.addView(name);
-        String st = status.get(a.id);
-        String line;
-        int color = MUTED;
-        if (st != null) { line = st; color = st.startsWith("!") ? RED : GOLD_LIGHT; if (st.startsWith("!")) line = st.substring(1); }
-        else if (a.newest == null) line = have != null ? "v" + have : "Not released yet";
-        else if (update) line = "v" + a.newest + " · new!";
-        else if (have != null) line = "v" + have;
-        else line = "v" + a.newest + " · " + a.about;
-        TextView sub = text(line, 13, color, false);
-        sub.setMaxLines(3);
-        words.addView(sub);
-        LinearLayout.LayoutParams wp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
-        wp.leftMargin = px(10);
-        wp.rightMargin = px(6);
-        r.addView(words, wp);
+        stage.addView(name, at(30, 268, 378, -2));
 
-        boolean busy = Boolean.TRUE.equals(working.get(a.id));
-        String label = busy ? "…" : have == null ? "Install" : update ? "Update" : "Open";
+        String st = status.get(a.id);
+        String sub;
+        int subColor = GOLD_LIGHT;
+        if (st != null && st.startsWith("!")) { sub = st.substring(1); subColor = RED; }
+        else if (st != null) sub = st;
+        else if (a.newest == null) { sub = have != null ? "v" + have : "Not released yet"; subColor = MUTED; }
+        else if (update) sub = "v" + have + " → v" + a.newest;
+        else if (have != null) { sub = "v" + have + " · up to date"; subColor = MUTED; }
+        else sub = "v" + a.newest + " · " + a.about;
+        subLine = text(sub, 18, subColor);
+        subLine.setMaxLines(2);
+        stage.addView(subLine, at(70, SUB_Y, 298, -2));
+
+        String label = busy ? (have == null ? "Installing…" : "Updating…") : have == null ? "⬇ Install" : update ? "⬇ Update" : "Open";
         boolean gold = !busy && (have == null || update);
-        TextView b = text(label, 15, gold ? BTN_TEXT : GOLD_LIGHT, true);
+        TextView b = text(label, 26, gold ? BTN_TEXT : GOLD_LIGHT);
         b.setTypeface(Typeface.DEFAULT_BOLD);
-        b.setPadding(px(14), px(8), px(14), px(8));
-        if (gold) {
-            GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xFFF6DC9C, 0xFFC9993F});
-            g.setCornerRadius(px(22));
-            b.setBackground(g);
-        } else b.setBackground(round(INPUT, 22, 0));
+        b.setBackground(gold ? goldFill(30) : outline(30));
+        if (gold) b.setElevation(px(6));
         if (a.newest == null && have == null) b.setAlpha(.4f);
         b.setOnClickListener(v -> {
-            if (busy) return;
+            if (progress.containsKey(a.id)) return;
             if (have != null && !update) openApp(a);
-            else if (a.newest != null) start(a);
+            else if (a.newest != null) start(a, false);
         });
-        r.addView(b);
+        stage.addView(b, at(104, 352, 230, 60));
+        dots();
 
-        // tap the row = open, hold = uninstall (the watch asks to confirm)
-        r.setOnClickListener(v -> { if (have != null) openApp(a); });
-        if (have != null && !self) r.setOnLongClickListener(v -> { uninstall(a); return true; });
-        return r;
+        Integer p = progress.get(a.id);
+        ring.show(p == null ? Ring.IDLE : p);
+    }
+
+    /** Last page: check GitHub for new versions. */
+    private void drawCheckPage() {
+        TextView big = text(checking ? "…" : "↻", 96, GOLD_LIGHT);
+        GradientDrawable g = new GradientDrawable();
+        g.setShape(GradientDrawable.OVAL);
+        g.setColor(0xFF0F1626);
+        g.setStroke(px(5), GOLD_MID);
+        big.setBackground(g);
+        big.setOnClickListener(v -> check());
+        stage.addView(big, at(129, 84, 180, 180));
+        TextView t = text("Check for updates", 30, TEXT);
+        t.setTypeface(SERIF_BOLD);
+        stage.addView(t, at(30, 274, 378, -2));
+        String sub = checking ? "Checking…" : checkError != null ? checkError
+                : Store.checkedAt == 0 ? "" : "Checked " + ago(Store.checkedAt);
+        TextView s = text(sub, 18, checkError != null ? RED : MUTED);
+        s.setMaxLines(2);
+        stage.addView(s, at(70, 318, 298, -2));
+        if (shown.isEmpty() && !checking && checkError == null && Store.checkedAt != 0)
+            stage.addView(text("No apps yet.", 18, MUTED), at(70, 364, 298, -2));
+        dots();
+        ring.show(checking ? -1 : Ring.IDLE);
+    }
+
+    private void peek(Store.App a, int x, int dir) {
+        Spot p = new Spot(this, icon(a), true);
+        p.setAlpha(.3f);
+        p.setOnClickListener(v -> move(dir));
+        stage.addView(p, at(x, 150, 96, 96));
+    }
+
+    private void peekCheck(int x) {
+        TextView p = text("↻", 48, GOLD_LIGHT);
+        GradientDrawable g = new GradientDrawable();
+        g.setShape(GradientDrawable.OVAL);
+        g.setColor(0xFF0F1626);
+        g.setStroke(px(3), GOLD);
+        p.setBackground(g);
+        p.setAlpha(.3f);
+        p.setOnClickListener(v -> move(1));
+        stage.addView(p, at(x, 150, 96, 96));
+    }
+
+    private void dots() {
+        int n = shown.size() + 1;
+        if (n < 2) return;
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < n; i++) sb.append(i == at ? "●" : "○").append(i < n - 1 ? "  " : "");
+        stage.addView(text(sb.toString(), 12, GOLD_MID), at(0, 404, 438, -2));
+    }
+
+    /** Glide to the next (+1) or previous (-1) page. */
+    private void move(int dir) {
+        int to = at + dir;
+        if (to < 0 || to > shown.size() || !"stage".equals(screen)) return;
+        float w = root.getWidth();
+        stage.animate().cancel();
+        stage.animate().translationX(-dir * w * .35f).alpha(0f).setDuration(110).withEndAction(() -> {
+            at = to;
+            atId = at < shown.size() ? shown.get(at).id : null;
+            drawPage();
+            stage.setTranslationX(dir * w * .35f);
+            stage.animate().translationX(0).alpha(1f).setDuration(160).start();
+        }).start();
+    }
+
+    private Bitmap icon(Store.App a) {
+        File f = Store.iconFile(this, a.id);
+        return f.exists() ? BitmapFactory.decodeFile(f.getPath()) : null;
     }
 
     // ---------- install / update ----------
-    private void start(Store.App a) { start(a, false); }
-
     private void start(Store.App a, boolean anyway) {
         if (!anyway && !getPackageManager().canRequestPackageInstalls()) { showAllow(a); return; }
-        working.put(a.id, true);
+        progress.put(a.id, 0);
         status.put(a.id, "Downloading…");
-        showList();
+        redraw();
         new Thread(() -> {
             try {
                 File apk = Store.download(this, a, pct -> main.post(() -> {
+                    progress.put(a.id, pct);
                     status.put(a.id, "Downloading " + pct + "%");
-                    if ("list".equals(screen)) showList();
+                    // only the ring and the small line change while downloading
+                    if (a.id.equals(atId) && "stage".equals(screen)) {
+                        ring.show(pct);
+                        if (subLine != null) { subLine.setText(status.get(a.id)); subLine.setTextColor(GOLD_LIGHT); }
+                    }
                 }));
-                main.post(() -> { status.put(a.id, "Installing…"); if ("list".equals(screen)) showList(); });
+                main.post(() -> { progress.put(a.id, -1); status.put(a.id, "Installing…"); redraw(); });
                 InstallReceiver.install(this, a.id, a.pkg, apk);
             } catch (Exception e) {
                 String m = message(e);
@@ -223,47 +324,61 @@ public class MainActivity extends Activity implements InstallReceiver.Listener {
         main.post(() -> {
             switch (what) {
                 case "confirm": status.put(id, "Tap Install on the watch"); break;
-                case "done": status.remove(id); working.remove(id); toast("Installed"); break;
-                case "cancelled": status.remove(id); working.remove(id); break;
+                case "done": status.remove(id); progress.remove(id); toast("Installed"); break;
+                case "cancelled": status.remove(id); progress.remove(id); break;
                 default: fail(id, message); return;
             }
-            if ("list".equals(screen)) showList();
+            redraw();
         });
     }
 
     private void fail(String id, String m) {
-        working.remove(id);
+        progress.remove(id);
         status.put(id, "!" + m);
-        if ("list".equals(screen)) showList();
-        // the error stays on the row for a while, then the row goes back to normal
+        redraw();
+        // the error stays a while, then the page goes back to normal
         main.postDelayed(() -> {
             String s = status.get(id);
-            if (s != null && s.startsWith("!") && !Boolean.TRUE.equals(working.get(id))) { status.remove(id); if ("list".equals(screen)) showList(); }
+            if (s != null && s.startsWith("!") && !progress.containsKey(id)) { status.remove(id); redraw(); }
         }, 20000);
     }
 
     /** First install only: the watch must allow Watch Vault to install apps. */
     private void showAllow(Store.App a) {
         waitingForAllow = a;
-        LinearLayout l = page("allow", "One time only");
-        l.addView(text("Let Watch Vault install apps. Tap Allow, then turn on Watch Vault.", 16, TEXT, true), wrap(320, 0, 12));
-        l.addView(goldButton("Allow", v -> {
+        screen = "allow";
+        root.removeAllViews();
+        scroll = new ScrollView(this);
+        scroll.setVerticalScrollBarEnabled(false);
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setGravity(Gravity.CENTER_HORIZONTAL);
+        l.setPadding(0, px(48), 0, px(110));
+        TextView t = text("One time only", 28, GOLD_MID);
+        t.setTypeface(SERIF_BOLD);
+        l.addView(t, wrap(340, 0, 0));
+        l.addView(text("Let Watch Vault install apps. Tap Allow, then turn on Watch Vault.", 20, TEXT), wrap(330, 0, 14));
+        TextView allow = text("Allow", 26, BTN_TEXT);
+        allow.setTypeface(Typeface.DEFAULT_BOLD);
+        allow.setBackground(goldFill(30));
+        allow.setOnClickListener(v -> {
             try {
                 startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName())));
             } catch (ActivityNotFoundException e) {
-                // this watch has no such screen: just try, the watch will ask
                 waitingForAllow = null;
-                showList();
-                startAnyway(a);
+                showStage();
+                start(a, true);       // this watch has no such screen: just try, the watch will ask
             }
-        }), wrap(260, 62, 18));
-        TextView skip = text("Try installing anyway", 14, GOLD_LIGHT, true);
-        skip.setPadding(0, px(14), 0, px(4));
-        skip.setOnClickListener(v -> { waitingForAllow = null; showList(); startAnyway(a); });
-        l.addView(skip, wrap(300, 0, 6));
+        });
+        l.addView(allow, wrap(230, 60, 20));
+        TextView skip = text("Try installing anyway", 18, GOLD_LIGHT);
+        skip.setPadding(0, px(16), 0, px(4));
+        skip.setOnClickListener(v -> { waitingForAllow = null; showStage(); start(a, true); });
+        l.addView(skip, wrap(320, 0, 6));
+        scroll.addView(l);
+        root.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
+        scroll.requestFocus();
     }
-
-    private void startAnyway(Store.App a) { start(a, true); }
 
     // ---------- open / uninstall ----------
     private void openApp(Store.App a) {
@@ -283,36 +398,51 @@ public class MainActivity extends Activity implements InstallReceiver.Listener {
         }
     }
 
-    // ---------- bezel scrolls ----------
+    // ---------- bezel + swipe glide between apps ----------
+    private float bezel;
     @Override public boolean dispatchGenericMotionEvent(MotionEvent e) {
-        if (e.getAction() == MotionEvent.ACTION_SCROLL && e.isFromSource(InputDevice.SOURCE_ROTARY_ENCODER) && scroll != null) {
-            scroll.smoothScrollBy(0, Math.round(-e.getAxisValue(MotionEvent.AXIS_SCROLL) * px(80)));
+        if (e.getAction() == MotionEvent.ACTION_SCROLL && e.isFromSource(InputDevice.SOURCE_ROTARY_ENCODER)) {
+            float d = -e.getAxisValue(MotionEvent.AXIS_SCROLL);
+            if ("stage".equals(screen)) {
+                bezel += d;
+                if (Math.abs(bezel) >= 1f) { move(bezel > 0 ? 1 : -1); bezel = 0; }
+            } else if (scroll != null) scroll.smoothScrollBy(0, Math.round(d * px(80)));
             return true;
         }
         return super.dispatchGenericMotionEvent(e);
     }
 
-    // ---------- building blocks ----------
-    private LinearLayout page(String name, String title) {
-        screen = name;
-        root.removeAllViews();
-        scroll = new ScrollView(this);
-        scroll.setVerticalScrollBarEnabled(false);
-        scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        LinearLayout l = new LinearLayout(this);
-        l.setOrientation(LinearLayout.VERTICAL);
-        l.setGravity(Gravity.CENTER_HORIZONTAL);
-        l.setPadding(0, px(26), 0, px(110));
-        l.addView(text(version(), 14, MUTED, true));
-        TextView t = text(title, 22, GOLD, true);
-        t.setTypeface(Typeface.DEFAULT_BOLD);
-        l.addView(t, wrap(320, 0, 2));
-        scroll.addView(l);
-        root.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
-        scroll.requestFocus();
-        return l;
+    private float downX, downY;
+    private boolean swiping;
+    @Override public boolean dispatchTouchEvent(MotionEvent e) {
+        if (!"stage".equals(screen)) return super.dispatchTouchEvent(e);
+        switch (e.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN: downX = e.getX(); downY = e.getY(); swiping = false; break;
+            case MotionEvent.ACTION_MOVE:
+                float dx = e.getX() - downX, dy = Math.abs(e.getY() - downY);
+                if (!swiping && Math.abs(dx) > px(60) && dy < Math.abs(dx) / 2) {
+                    swiping = true;
+                    MotionEvent c = MotionEvent.obtain(e);
+                    c.setAction(MotionEvent.ACTION_CANCEL);
+                    super.dispatchTouchEvent(c);
+                    c.recycle();
+                }
+                if (swiping) return true;
+                break;
+            case MotionEvent.ACTION_UP:
+                if (swiping) {
+                    swiping = false;
+                    float dx2 = e.getX() - downX;
+                    if (dx2 > 0 && at == 0) finish();       // swipe right on the first app = leave
+                    else move(dx2 < 0 ? 1 : -1);
+                    return true;
+                }
+                break;
+        }
+        return super.dispatchTouchEvent(e);
     }
 
+    // ---------- building blocks ----------
     private String version() {
         try {
             String v = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
@@ -320,31 +450,35 @@ public class MainActivity extends Activity implements InstallReceiver.Listener {
         } catch (Exception e) { return ""; }
     }
 
-    private TextView text(String s, float size, int color, boolean center) {
+    private TextView text(String s, float size, int color) {
         TextView t = new TextView(this);
         t.setText(s);
         t.setTextColor(color);
         t.setTextSize(TypedValue.COMPLEX_UNIT_PX, size * u);
-        if (center) t.setGravity(Gravity.CENTER);
+        t.setGravity(Gravity.CENTER);
         return t;
     }
 
-    private TextView goldButton(String s, View.OnClickListener click) {
-        TextView t = text(s, 18, BTN_TEXT, true);
-        t.setTypeface(Typeface.DEFAULT_BOLD);
+    private GradientDrawable goldFill(int radius) {
         GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xFFF6DC9C, 0xFFC9993F});
-        g.setCornerRadius(px(31));
-        t.setBackground(g);
-        t.setOnClickListener(click);
-        return t;
+        g.setCornerRadius(px(radius));
+        return g;
     }
 
-    private GradientDrawable round(int color, int radius, int stroke) {
+    private GradientDrawable outline(int radius) {
         GradientDrawable g = new GradientDrawable();
-        g.setColor(color);
+        g.setColor(INPUT);
         g.setCornerRadius(px(radius));
-        if (stroke != 0) g.setStroke(px(1.5f), stroke);
+        g.setStroke(px(2), GOLD);
         return g;
+    }
+
+    private FrameLayout.LayoutParams at(int x, int y, int w, int h) {
+        FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(w > 0 ? px(w) : ViewGroup.LayoutParams.WRAP_CONTENT,
+                h > 0 ? px(h) : ViewGroup.LayoutParams.WRAP_CONTENT);
+        p.leftMargin = px(x);
+        p.topMargin = px(y);
+        return p;
     }
 
     private LinearLayout.LayoutParams wrap(int w, int h, int top) {
@@ -370,5 +504,86 @@ public class MainActivity extends Activity implements InstallReceiver.Listener {
         if (e instanceof java.net.UnknownHostException || e instanceof java.net.SocketTimeoutException || e instanceof java.net.ConnectException)
             return "No internet. Check Wi-Fi or Bluetooth.";
         return e.getMessage() == null ? "Something went wrong" : e.getMessage();
+    }
+
+    // ---------- drawn parts ----------
+    /** The app's icon in a glowing gold ring (small = a peeking neighbour, no ring). */
+    static final class Spot extends View {
+        private final Bitmap bm;
+        private final boolean small;
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        Spot(Context c, Bitmap bm, boolean small) { super(c); this.bm = bm; this.small = small; }
+        @Override protected void onDraw(Canvas c) {
+            float w = getWidth(), h = getHeight(), cx = w / 2, cy = h / 2;
+            float r = small ? Math.min(w, h) / 2 : w * 92 / 230f;          // icon radius
+            if (!small) {
+                // soft gold glow, then the gold ring
+                p.setShader(new RadialGradient(cx, cy, w / 2, new int[]{0x66D4A64A, 0x33D4A64A, 0x00D4A64A}, new float[]{.6f, .8f, 1f}, Shader.TileMode.CLAMP));
+                c.drawCircle(cx, cy, w / 2, p);
+                p.setShader(null);
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(w * 5 / 230f);
+                p.setColor(GOLD_MID);
+                c.drawCircle(cx, cy, r + w * 4 / 230f, p);
+                p.setStyle(Paint.Style.FILL);
+            }
+            if (bm != null) {
+                BitmapShader s = new BitmapShader(bm, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+                Matrix m = new Matrix();
+                float sc = 2 * r / Math.min(bm.getWidth(), bm.getHeight());
+                m.setScale(sc, sc);
+                m.postTranslate(cx - bm.getWidth() * sc / 2, cy - bm.getHeight() * sc / 2);
+                s.setLocalMatrix(m);
+                p.setShader(s);
+                c.drawCircle(cx, cy, r, p);
+                p.setShader(null);
+            } else {
+                p.setColor(0xFF0F1626);
+                c.drawCircle(cx, cy, r, p);
+            }
+        }
+    }
+
+    /** Ring around the whole screen: thin gold rim when idle, gold arc filling while downloading, spinning while installing. */
+    static final class Ring extends View {
+        static final int IDLE = -2;
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private int value = IDLE;
+        private float spin;
+        private ValueAnimator anim;
+        Ring(Context c) { super(c); p.setStyle(Paint.Style.STROKE); p.setStrokeCap(Paint.Cap.ROUND); }
+
+        void show(int v) {
+            if (v == value) return;
+            value = v;
+            if (v == -1 && anim == null) {
+                anim = ValueAnimator.ofFloat(0, 360);
+                anim.setDuration(1400);
+                anim.setRepeatCount(ValueAnimator.INFINITE);
+                anim.setInterpolator(new LinearInterpolator());
+                anim.addUpdateListener(a -> { spin = (float) a.getAnimatedValue(); invalidate(); });
+                anim.start();
+            } else if (v != -1 && anim != null) { anim.cancel(); anim = null; }
+            invalidate();
+        }
+
+        @Override protected void onDetachedFromWindow() { if (anim != null) { anim.cancel(); anim = null; } super.onDetachedFromWindow(); }
+
+        @Override protected void onDraw(Canvas c) {
+            float w = getWidth(), k = w / 438f, in = 8 * k;
+            RectF r = new RectF(in, in, w - in, getHeight() - in);
+            if (value == IDLE) {
+                p.setStrokeWidth(2 * k);
+                p.setColor(0x55D4A64A);
+                c.drawOval(r, p);
+                return;
+            }
+            p.setStrokeWidth(9 * k);
+            p.setColor(LINE);
+            c.drawOval(r, p);
+            p.setColor(GOLD_MID);
+            if (value == -1) c.drawArc(r, spin - 90, 70, false, p);
+            else if (value > 0) c.drawArc(r, -90, 360 * value / 100f, false, p);
+        }
     }
 }
