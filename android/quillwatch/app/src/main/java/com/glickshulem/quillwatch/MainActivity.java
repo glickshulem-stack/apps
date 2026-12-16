@@ -289,7 +289,7 @@ public class MainActivity extends Activity {
 
     /** Every frame while gliding: side bar follows, the name fades out between books. */
     private void wheelMoved(float pos) {
-        if (wheel == null || wheel.isEmpty()) return;
+        if (wheel == null || wheel.isEmpty() || wheelBar == null || wTitle == null) return;   // still being built
         wheelBar.setFraction(wheel.size() <= 1 ? 0 : Math.max(0, Math.min(1, pos / (wheel.size() - 1))), 1f / wheel.size());
         int i = Math.max(0, Math.min(wheel.size() - 1, Math.round(pos)));
         float a = 1f - Math.min(1f, Math.abs(pos - i) * 2.2f);
@@ -298,6 +298,7 @@ public class MainActivity extends Activity {
     }
 
     private void wheelSettled() {
+        if (wTitle == null || wheel == null || wheel.isEmpty()) return;
         fillName();
         wTitle.setSelected(true);   // starts the sideways scroll of a long name
         setGlow(wheel.get(sel).book);
@@ -713,7 +714,7 @@ public class MainActivity extends Activity {
     // ---------- building blocks ----------
     private void clear(String name) {
         screen = name;
-        wheel = null; wheelView = null; Downloads.onChange = null;
+        wheel = null; wheelView = null; wheelBar = null; wTitle = null; Downloads.onChange = null;
         scroll = null;
         pChapter = null;
         main.removeCallbacks(tick);
