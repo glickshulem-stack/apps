@@ -289,7 +289,7 @@ public class MainActivity extends Activity {
 
     /** Every frame while gliding: side bar follows, the name fades out between books. */
     private void wheelMoved(float pos) {
-        if (wheel == null || wheel.isEmpty()) return;
+        if (wheel == null || wheel.isEmpty() || wheelBar == null || wTitle == null) return;   // still being built
         wheelBar.setFraction(wheel.size() <= 1 ? 0 : Math.max(0, Math.min(1, pos / (wheel.size() - 1))), 1f / wheel.size());
         int i = Math.max(0, Math.min(wheel.size() - 1, Math.round(pos)));
         float a = 1f - Math.min(1f, Math.abs(pos - i) * 2.2f);
@@ -298,6 +298,7 @@ public class MainActivity extends Activity {
     }
 
     private void wheelSettled() {
+        if (wTitle == null || wheel == null || wheel.isEmpty()) return;
         fillName();
         wTitle.setSelected(true);   // starts the sideways scroll of a long name
         setGlow(wheel.get(sel).book);
@@ -672,7 +673,7 @@ public class MainActivity extends Activity {
         if (e.getAction() == MotionEvent.ACTION_SCROLL && e.isFromSource(InputDevice.SOURCE_ROTARY_ENCODER)) {
             float d = -e.getAxisValue(MotionEvent.AXIS_SCROLL);
             if (("books".equals(screen) || "series".equals(screen)) && wheelView != null) {
-                wheelView.nudge(d * 0.3f);   // follows the bezel smoothly, settles on a book when you stop
+                if (d != 0) wheelView.step(d > 0 ? 1 : -1);   // one bezel click = one book
             } else if ("player".equals(screen)) {
                 AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
                 am.adjustStreamVolume(AudioManager.STREAM_MUSIC, d < 0 ? AudioManager.ADJUST_RAISE : AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI);
@@ -713,7 +714,7 @@ public class MainActivity extends Activity {
     // ---------- building blocks ----------
     private void clear(String name) {
         screen = name;
-        wheel = null; wheelView = null; Downloads.onChange = null;
+        wheel = null; wheelView = null; wheelBar = null; wTitle = null; Downloads.onChange = null;
         scroll = null;
         pChapter = null;
         main.removeCallbacks(tick);
