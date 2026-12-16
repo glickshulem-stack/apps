@@ -8,7 +8,7 @@ Su's own app store ON the watch (Galaxy Watch 8 Classic, Wear OS). Separate from
 - The list = `watch/apps.json` in the repo (id, name, package, about, icon URL). To add a watch app: add it there; its releases must be `<id>-v<ver>` with `<id>.apk` (build-apks.yml does this for every `android/<id>/`).
 - Newest version per app = highest tag from `api.github.com/repos/.../git/matching-refs/tags/<id>-v` (one call per app, no sign-in). Checked when the app opens (if 15+ min since last check) or with "Check for updates". Cached in prefs.
 - Install / Update: downloads the APK to cache, PackageInstaller session (USER_ACTION_NOT_REQUIRED on 12+, so apps Watch Vault installed itself update without a tap; others get one confirm tap). Result → InstallReceiver.
-- Tap a row = open the app. Hold a row = uninstall (system dialog asks to confirm). Watch Vault shows itself only when it has an update.
+- Look (0.2, Su picked "Spotlight + ring"): one big app per page on a navy radial glow; real icon in a glowing gold ring, NEW badge, serif name, "old → new" version, big gold Install/Update (outlined Open when up to date). Gold ring around the screen: thin rim when idle, fills 0-100% while downloading, spins while installing. Bezel or swipe glides to the next app; neighbours peek at the sides; last page = Check for updates. Tap icon = open, hold icon = uninstall. Watch Vault shows itself only when it has an update.
 - Permission "install unknown apps": the Watch Installer (PC) runs `adb shell appops set com.glickshulem.watchvault REQUEST_INSTALL_PACKAGES allow` right after installing Watch Vault. If it's still off, Watch Vault shows a "One time only" screen with Allow (opens the setting) or Try installing anyway.
 
 ## Build + install
@@ -16,4 +16,6 @@ Su's own app store ON the watch (Galaxy Watch 8 Classic, Wear OS). Separate from
 - First install: Watch Installer 0.2 (`watch-installer/`, shared with Quillsong Watch) has an "Install Watch Vault" button.
 
 ## Status
-- 0.1.0 (2026-12-15): first build. Waiting for Su's test.
+- 0.2.1 (2026-12-16): smoother pages (Su: "transition is very bad"). One bezel click = one app; old page slides out while the new slides in (260 ms ease-out, no fade), clicks during a glide carry on smoothly; haptic tick; swipe drags the page with the finger.
+- 0.2.0 (2026-12-15): full redesign, everything much bigger (Su said 0.1 looked too small). Pictures: /mnt/project-files/watch-vault/combo-confirm.png.
+- 0.1.0 (2026-12-15): first build (small list).
