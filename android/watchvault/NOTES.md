@@ -16,6 +16,8 @@ Su's own app store ON the watch (Galaxy Watch 8 Classic, Wear OS). Separate from
 - First install: Watch Installer 0.2 (`watch-installer/`, shared with Quillsong Watch) has an "Install Watch Vault" button.
 
 ## Status
+- 0.2.3 (2026-12-16): swipe follows the finger live (one copy of each icon in a carousel, `pos` float); on release it glides to the nearer app; bezel clicks add up. Picture swipe-finger.png.
+- 0.2.2 (2026-12-16): swipe = shrink and grow (Su, picture swipe-steps.png): big icon shrinks to a small side icon, next one grows into the middle, text crossfades; side icons are whole small circles (no cut-off pages).
 - 0.2.1 (2026-12-16): smoother pages (Su: "transition is very bad"). One bezel click = one app; old page slides out while the new slides in (260 ms ease-out, no fade), clicks during a glide carry on smoothly; haptic tick; swipe drags the page with the finger.
 - 0.2.0 (2026-12-15): full redesign, everything much bigger (Su said 0.1 looked too small). Pictures: /mnt/project-files/watch-vault/combo-confirm.png.
 - 0.1.0 (2026-12-15): first build (small list).
