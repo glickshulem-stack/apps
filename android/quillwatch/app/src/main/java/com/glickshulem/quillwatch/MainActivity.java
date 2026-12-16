@@ -110,7 +110,8 @@ public class MainActivity extends Activity {
             case "settings": if ("player".equals(settingsFrom)) showPlayer(); else if ("series".equals(settingsFrom) && openSeries != null) showSeries(openSeries); else showBooks(); break;
             case "player": showBooks(); break;
             case "series": showBooks(); break;
-            default: finish();
+            case "downloads": showSettings(); break;
+            default: moveTaskToBack(true);   // stays in the watch's recent apps
         }
     }
 
@@ -166,12 +167,11 @@ public class MainActivity extends Activity {
 
     // ---------- wheel list: middle book in a gold card with its cover, the others names only ----------
     static final class Entry {
-        Library.Book book; String title, sub; Runnable open;
+        Library.Book book; String title, sub; Runnable open; boolean isSeries;
         Entry(Library.Book b, String t, String s, Runnable o) { book = b; title = t; sub = s; open = o; }
     }
     private List<Entry> wheel;
     private int sel;
-    private FrameLayout wheelBox;
     private ArcBar wheelBar;
 
     private void showBooks() {
@@ -190,7 +190,9 @@ public class MainActivity extends Activity {
                     for (Library.Book x : parts) if (x.id.equals(current)) here = true;
                     if (here) at = list.size();
                     final String sid = b.seriesId;
-                    list.add(new Entry(parts.get(0), b.seriesTitle, (here ? "\u25B6 " : "") + "Series \u00B7 " + parts.size() + " books", () -> showSeries(sid)));
+                    Entry se = new Entry(parts.get(0), b.seriesTitle, (here ? "\u25B6 " : "") + "Series \u00B7 " + parts.size() + " books", () -> showSeries(sid));
+                    se.isSeries = true;
+                    list.add(se);
                     continue;
                 }
             }
@@ -227,97 +229,177 @@ public class MainActivity extends Activity {
         showWheel("series", parts.isEmpty() ? "Series" : parts.get(0).seriesTitle, list, again ? sel : at);
     }
 
+    private Wheel wheelView;
+    private TextView wTitle, wSub, wBadge;
+    private View glow;
+
     private void showWheel(String name, String title, List<Entry> list, int start) {
         clear(name);
         wheel = list;
         sel = Math.max(0, Math.min(start, list.size() - 1));
         FrameLayout f = new FrameLayout(this);
         root.addView(f, new FrameLayout.LayoutParams(-1, -1));
-        f.addView(text(version(), 20, 0xFF8A8A8A, true), at(0, 14, 438, -2));
-        TextView t = text(title, 28, GOLD, true);
-        t.setTypeface(Typeface.DEFAULT_BOLD);
-        t.setSingleLine(true);
-        t.setEllipsize(TextUtils.TruncateAt.END);
-        f.addView(t, at(64, 40, 310, -2));
-        wheelBox = new FrameLayout(this);
-        wheelBox.setClipChildren(false);
-        f.addView(wheelBox, at(0, 0, 438, 438));
+        glow = new View(this);
+        f.addView(glow, new FrameLayout.LayoutParams(-1, -1));
+        if (list.isEmpty()) {
+            f.addView(text("No books yet.", 26, TEXT, true), at(0, 190, 438, -2));
+        } else {
+            wheelView = new Wheel(this, u);
+            List<View> views = new java.util.ArrayList<>();
+            for (Entry e : list) { View c = coverView(e.book, false); c.setTag("cover:" + e.book.id); views.add(c); }
+            f.addView(wheelView, new FrameLayout.LayoutParams(-1, -1));
+            wheelView.setListener(new Wheel.Listener() {
+                @Override public void moved(float pos) { wheelMoved(pos); }
+                @Override public void settled(int i) { sel = i; wheelSettled(); }
+                @Override public void tapped(int i) { if (i >= 0 && i < wheel.size()) wheel.get(i).open.run(); }
+                @Override public void held(int i) { holdMenu(i); }
+            });
+            wheelView.setCovers(views, sel);
+        }
+        f.addView(text(version(), 18, 0xFFBBBBBB, true), at(0, 14, 438, -2));
+        if (!"My books".equals(title)) {
+            TextView t = text(title, 20, GOLD, true);
+            t.setSingleLine(true); t.setEllipsize(TextUtils.TruncateAt.END);
+            f.addView(t, at(110, 34, 218, -2));
+        }
+        wBadge = text("", 20, 0xFF2A1D10, true);
+        GradientDrawable bd = new GradientDrawable(); bd.setShape(GradientDrawable.OVAL); bd.setColor(GOLD);
+        wBadge.setBackground(bd);
+        wBadge.setVisibility(View.GONE);
+        f.addView(wBadge, at(262, 222, 40, 40));
+        wTitle = text("", 28, TEXT, true);
+        wTitle.setSingleLine(true);
+        wTitle.setEllipsize(TextUtils.TruncateAt.MARQUEE);
+        wTitle.setMarqueeRepeatLimit(-1);
+        wTitle.setHorizontallyScrolling(true);
+        f.addView(wTitle, at(60, 264, 318, -2));
+        wSub = text("", 20, GOLD, true);
+        wSub.setSingleLine(true);
+        wSub.setEllipsize(TextUtils.TruncateAt.END);
+        f.addView(wSub, at(70, 302, 298, -2));
+        View gear = circle("\u2699", 30, v -> showSettings());
+        ((GradientDrawable) gear.getBackground()).setColor(0x99000000);
+        f.addView(gear, at(191, 350, 56, 56));
         wheelBar = new ArcBar(this);
         f.addView(wheelBar, new FrameLayout.LayoutParams(-1, -1));
-        if (list.isEmpty()) f.addView(text("No books yet.", 24, MUTED, true), at(0, 200, 438, -2));
-        f.addView(circle("\u2699", 34, v -> showSettings()), at(181, 362, 76, 76));
-        drawWheel(0);
+        Downloads.onChange = () -> { if (wheel != null) wheelSettled(); };
+        if (!list.isEmpty()) { wheelMoved(sel); wheelSettled(); }
         loadCovers();
     }
 
-    /** dir = the way the list just moved (for the glide): 1 = to the next book, -1 = back, 0 = none. */
-    private void drawWheel(int dir) {
-        if (wheelBox == null || wheel == null) return;
-        wheelBox.removeAllViews();
-        if (wheel.isEmpty()) return;
-        // names above and below
-        int[][] slots = {{-2, 96, 20}, {-1, 106, 24}, {1, 318, 24}, {2, 352, 20}};
-        for (int[] sl : slots) {
-            int i = sel + sl[0];
-            if (i < 0 || i >= wheel.size()) continue;
-            if (sl[0] == -2 && sel - 1 >= 0) continue;   // keep the top clear unless it's the only one above
-            if (sl[0] == 2) continue;                    // the settings button sits there
-            TextView n = text(wheel.get(i).title, sl[2], 0xFF8F8F8F, true);
-            n.setSingleLine(true);
-            n.setEllipsize(TextUtils.TruncateAt.END);
-            final int to = i;
-            n.setOnClickListener(v -> moveWheel(to - sel));
-            int y = sl[0] < 0 ? 92 : 312;
-            wheelBox.addView(n, at(70, y, 298, 46));
-            n.setGravity(Gravity.CENTER);
-        }
-        // the middle book: gold card with cover, title and where you are
-        Entry e = wheel.get(sel);
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.HORIZONTAL);
-        card.setGravity(Gravity.CENTER_VERTICAL);
-        card.setPadding(px(18), px(12), px(18), px(12));
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(0xFF141414);
-        g.setCornerRadius(px(24));
-        g.setStroke(px(3), GOLD);
-        card.setBackground(g);
-        View c = coverView(e.book, false);
-        c.setTag("cover:" + e.book.id);
-        card.addView(c, new LinearLayout.LayoutParams(px(88), px(130)));
-        LinearLayout tx = new LinearLayout(this);
-        tx.setOrientation(LinearLayout.VERTICAL);
-        TextView tt = text(e.title, 28, TEXT, false);
-        tt.setMaxLines(3);
-        tt.setEllipsize(TextUtils.TruncateAt.END);
-        tt.setLineSpacing(0, .92f);
-        tx.addView(tt);
-        TextView st = text(e.sub, 20, GOLD, false);
-        st.setMaxLines(2);
-        st.setEllipsize(TextUtils.TruncateAt.END);
-        tx.addView(st);
-        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, -2, 1);
-        tp.leftMargin = px(18);
-        card.addView(tx, tp);
-        card.setOnClickListener(v -> e.open.run());
-        wheelBox.addView(card, at(34, 148, 370, 160));
-        // glide in from where it came
-        if (dir != 0) {
-            wheelBox.setTranslationY(dir * px(60));
-            wheelBox.setAlpha(.4f);
-            wheelBox.animate().translationY(0).alpha(1f).setDuration(180).start();
-        }
-        wheelBar.setFraction(wheel.size() <= 1 ? -1 : sel / (float) (wheel.size() - 1), 1f / Math.max(1, wheel.size()));
+    /** Every frame while gliding: side bar follows, the name fades out between books. */
+    private void wheelMoved(float pos) {
+        if (wheel == null || wheel.isEmpty()) return;
+        wheelBar.setFraction(wheel.size() <= 1 ? 0 : Math.max(0, Math.min(1, pos / (wheel.size() - 1))), 1f / wheel.size());
+        int i = Math.max(0, Math.min(wheel.size() - 1, Math.round(pos)));
+        float a = 1f - Math.min(1f, Math.abs(pos - i) * 2.2f);
+        if (i != sel) { sel = i; fillName(); }
+        wTitle.setAlpha(a); wSub.setAlpha(a); wBadge.setAlpha(a);
     }
 
-    private void moveWheel(int by) {
-        if (wheel == null || wheel.isEmpty()) return;
-        int to = Math.max(0, Math.min(wheel.size() - 1, sel + by));
-        if (to == sel) return;
-        int dir = to > sel ? 1 : -1;
-        sel = to;
-        drawWheel(dir);
+    private void wheelSettled() {
+        fillName();
+        wTitle.setSelected(true);   // starts the sideways scroll of a long name
+        setGlow(wheel.get(sel).book);
     }
+
+    private void fillName() {
+        if (wheel == null || sel >= wheel.size()) return;
+        Entry e = wheel.get(sel);
+        wTitle.setText(e.title);
+        String sub = e.sub;
+        if (e.book != null && Downloads.isWaiting(e.book.id))
+            sub = e.book.id.equals(Downloads.current) ? "Saving " + Math.round(Downloads.progress * 100) + "%" : "Waiting to save";
+        wSub.setText(sub);
+        boolean saved = e.book != null && !e.isSeries && Downloads.isDownloaded(this, e.book);
+        wBadge.setText("\u2B07");
+        wBadge.setVisibility(saved ? View.VISIBLE : View.GONE);
+    }
+
+    /** Background glows in the colours of the middle book's cover; the edges stay dark. */
+    private void setGlow(Library.Book b) {
+        int c = 0xFF6A4A22;
+        Bitmap bm = b == null ? null : coverBitmap(b.coverBook != null && coverFile(b.id).exists() ? b.id : b.id);
+        if (bm != null) {
+            Bitmap one = Bitmap.createScaledBitmap(bm, 1, 1, true);
+            c = one.getPixel(0, 0);
+        }
+        float[] hsv = new float[3];
+        Color.colorToHSV(c, hsv);
+        hsv[1] = Math.min(1f, hsv[1] * 1.1f);
+        hsv[2] = Math.min(0.55f, Math.max(0.3f, hsv[2] * 0.75f));
+        int mid = Color.HSVToColor(hsv);
+        hsv[2] *= 0.25f;
+        int edge = Color.HSVToColor(hsv);
+        GradientDrawable g = new GradientDrawable();
+        g.setGradientType(GradientDrawable.RADIAL_GRADIENT);
+        g.setGradientRadius(getResources().getDisplayMetrics().widthPixels * .62f);
+        g.setGradientCenter(.5f, .42f);
+        g.setColors(new int[]{mid, edge, 0xFF000000});
+        android.graphics.drawable.Drawable old = glow.getBackground();
+        if (old == null) glow.setBackground(g);
+        else {
+            android.graphics.drawable.TransitionDrawable t = new android.graphics.drawable.TransitionDrawable(new android.graphics.drawable.Drawable[]{old, g});
+            t.setCrossFadeEnabled(true);
+            glow.setBackground(t);
+            t.startTransition(350);
+        }
+    }
+
+    /** Press and hold a cover: save the book on the watch, or remove it. */
+    private void holdMenu(int i) {
+        if (wheel == null || i >= wheel.size()) return;
+        Entry e = wheel.get(i);
+        if (e.isSeries || e.book == null) return;
+        Library.Book b = e.book;
+        boolean saved = Downloads.isDownloaded(this, b) || Downloads.isWaiting(b.id);
+        FrameLayout over = new FrameLayout(this);
+        over.setBackgroundColor(0xCC000000);
+        over.setClickable(true);
+        over.setOnClickListener(v -> root.removeView(over));
+        TextView t = text(b.title, 24, TEXT, true);
+        t.setMaxLines(2); t.setEllipsize(TextUtils.TruncateAt.END);
+        over.addView(t, at(60, 120, 318, -2));
+        TextView go = button(saved ? "Remove from watch" : "\u2B07 Save on watch", true, v -> {
+            root.removeView(over);
+            if (saved) Downloads.remove(this, b.id); else Downloads.add(this, b.id);
+            fillName();
+        });
+        over.addView(go, at(44, 200, 350, 80));
+        TextView size = text(saved ? Math.round(Downloads.size(this, b.id) / 1048576.0) + " MB on the watch" : "About " + Math.round(b.duration() / 3600.0 * 43) + " MB", 20, MUTED, true);
+        over.addView(size, at(60, 292, 318, -2));
+        root.addView(over, new FrameLayout.LayoutParams(-1, -1));
+    }
+
+    // ---------- Downloads list (Settings) ----------
+    private void showDownloads() {
+        LinearLayout l = page("downloads", "Downloads");
+        Downloads.onChange = () -> { if ("downloads".equals(screen)) { int y = scroll.getScrollY(); showDownloads(); scroll.post(() -> scroll.scrollTo(0, y)); } };
+        boolean wifiOnly = Net.prefs(this).getBoolean("wifiOnly", false);
+        l.addView(setting("Wi-Fi only", wifiOnly ? "On" : "Off", v -> {
+            Net.prefs(this).edit().putBoolean("wifiOnly", !wifiOnly).apply(); showDownloads();
+        }), wrap(370, 76, 10));
+        if (Downloads.note.length() > 0) l.addView(text(Downloads.note, 18, 0xFFE0A070, true), wrap(330, 0, 6));
+        for (Library.Book b : Library.sorted(this)) {
+            String val;
+            View.OnClickListener click;
+            if (b.id.equals(Downloads.current)) { val = Math.round(Downloads.progress * 100) + "%"; click = v -> Downloads.remove(this, b.id); }
+            else if (Downloads.isWaiting(b.id)) { val = "Waiting"; click = v -> Downloads.remove(this, b.id); }
+            else if (Downloads.isDownloaded(this, b)) {
+                val = "\u2713 " + Math.round(Downloads.size(this, b.id) / 1048576.0) + " MB";
+                click = v -> { if (!b.id.equals(armed)) { armed = b.id; showDownloads(); return; } armed = null; Downloads.remove(this, b.id); };
+                if (b.id.equals(armed)) val = "Tap to remove";
+            } else { val = "\u2B07 Get"; click = v -> Downloads.add(this, b.id); }
+            View r = setting(b.title, val, click);
+            ((TextView) ((LinearLayout) r).getChildAt(0)).setSingleLine(true);
+            ((TextView) ((LinearLayout) r).getChildAt(0)).setEllipsize(TextUtils.TruncateAt.END);
+            ((TextView) ((LinearLayout) r).getChildAt(0)).setTextSize(TypedValue.COMPLEX_UNIT_PX, 20 * u);
+            ((TextView) ((LinearLayout) r).getChildAt(1)).setTextSize(TypedValue.COMPLEX_UNIT_PX, 19 * u);
+            l.addView(r, wrap(370, 76, 8));
+        }
+        l.addView(text("Saved books play without internet.", 18, MUTED, true), wrap(300, 0, 12));
+    }
+    private String armed;
 
     /** A book cover: the photo when we have it, else a leather-coloured cover with the title on it. */
     private View coverView(Library.Book b, boolean gold) {
@@ -409,7 +491,8 @@ public class MainActivity extends Activity {
             final boolean redraw = any;
             main.post(() -> {
                 coversRunning = false;
-                if (redraw && ("books".equals(screen) || "series".equals(screen))) drawWheel(0);
+                if (redraw && "books".equals(screen)) showBooks();
+                if (redraw && "series".equals(screen) && openSeries != null) showSeries(openSeries);
                 if (redraw && "player".equals(screen)) showPlayer();
             });
         }).start();
@@ -564,6 +647,7 @@ public class MainActivity extends Activity {
             PlaybackService.clearCache(this);
             showSettings();
         }), wrap(370, 76, 8));
+        l.addView(setting("Downloads", "\u2B07", v -> showDownloads()), wrap(370, 76, 8));
         l.addView(button("Check for new books", false, v -> { v.setAlpha(.5f); refreshBooks(false); ((TextView) v).setText("Checking\u2026"); }), wrap(370, 76, 8));
         l.addView(text("Saved chapters play without downloading again.", 18, MUTED, true), wrap(300, 0, 12));
     }
@@ -587,9 +671,8 @@ public class MainActivity extends Activity {
     @Override public boolean dispatchGenericMotionEvent(MotionEvent e) {
         if (e.getAction() == MotionEvent.ACTION_SCROLL && e.isFromSource(InputDevice.SOURCE_ROTARY_ENCODER)) {
             float d = -e.getAxisValue(MotionEvent.AXIS_SCROLL);
-            if (("books".equals(screen) || "series".equals(screen)) && wheel != null) {
-                bezel += d;
-                if (Math.abs(bezel) >= 1f) { moveWheel(bezel > 0 ? 1 : -1); bezel = 0; }
+            if (("books".equals(screen) || "series".equals(screen)) && wheelView != null) {
+                wheelView.nudge(d * 0.3f);   // follows the bezel smoothly, settles on a book when you stop
             } else if ("player".equals(screen)) {
                 AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
                 am.adjustStreamVolume(AudioManager.STREAM_MUSIC, d < 0 ? AudioManager.ADJUST_RAISE : AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI);
@@ -610,14 +693,6 @@ public class MainActivity extends Activity {
             case MotionEvent.ACTION_DOWN: downX = e.getX(); downY = e.getY(); swiping = false; break;
             case MotionEvent.ACTION_MOVE:
                 float dx = e.getX() - downX, dy = Math.abs(e.getY() - downY);
-                float vy = e.getY() - downY;
-                if (!swiping && wheel != null && ("books".equals(screen) || "series".equals(screen)) && Math.abs(vy) > px(50) && Math.abs(dx) < Math.abs(vy)) {
-                    swiping = true; swipeDir = vy < 0 ? 1 : -1;
-                    MotionEvent c = MotionEvent.obtain(e);
-                    c.setAction(MotionEvent.ACTION_CANCEL);
-                    super.dispatchTouchEvent(c);
-                    c.recycle();
-                }
                 if (!swiping && dx > px(90) && dy < dx / 2) {
                     swipeDir = 0;
                     swiping = true;
@@ -629,7 +704,7 @@ public class MainActivity extends Activity {
                 if (swiping) return true;
                 break;
             case MotionEvent.ACTION_UP:
-                if (swiping) { swiping = false; if (swipeDir != 0) { moveWheel(swipeDir); swipeDir = 0; } else goBack(); return true; }
+                if (swiping) { swiping = false; goBack(); return true; }
                 break;
         }
         return super.dispatchTouchEvent(e);
@@ -638,7 +713,7 @@ public class MainActivity extends Activity {
     // ---------- building blocks ----------
     private void clear(String name) {
         screen = name;
-        wheel = null; wheelBox = null;
+        wheel = null; wheelView = null; Downloads.onChange = null;
         scroll = null;
         pChapter = null;
         main.removeCallbacks(tick);
@@ -783,7 +858,7 @@ public class MainActivity extends Activity {
         }
         void setFraction(float pos, float frac) {
             show = pos >= 0;
-            if (show) { sweep = Math.max(8, 40 * frac); start = -20 + (40 - sweep) * pos; }
+            if (show) { sweep = Math.max(10, 70 * frac); start = -35 + (70 - sweep) * pos; }
             invalidate();
         }
         void set(ScrollView sv) {
@@ -792,17 +867,17 @@ public class MainActivity extends Activity {
             show = total > seen + 2;
             if (show) {
                 float frac = seen / (float) total, pos = sv.getScrollY() / (float) (total - seen);
-                sweep = Math.max(8, 40 * frac);
-                start = -20 + (40 - sweep) * pos;
+                sweep = Math.max(10, 70 * frac);
+                start = -35 + (70 - sweep) * pos;
             }
             invalidate();
         }
         @Override protected void onDraw(Canvas c) {
             if (!show) return;
-            float w = getWidth(), sw = w * 7 / 438f, in = w * 10 / 438f;
+            float w = getWidth(), sw = w * 8 / 438f, in = w * 10 / 438f;
             track.setStrokeWidth(sw); gold.setStrokeWidth(sw);
             RectF r = new RectF(in, in, w - in, getHeight() - in);
-            c.drawArc(r, -20, 40, false, track);
+            c.drawArc(r, -35, 70, false, track);
             c.drawArc(r, start, sweep, false, gold);
         }
     }
