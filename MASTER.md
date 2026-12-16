@@ -37,7 +37,7 @@ Each app folder has a `NOTES.md` with more detail. Read it before starting work 
 | Aurum Studio (video/audio editor) | `apps/studio/` + `android/studio/` | 0.2.0 | paused | Removed from App Vault; nothing to do unless Su asks |
 | YT Family Pay | `apps/ytfamilypay/` + `android/ytfamilypay/` | 0.2.2 | testing | Separate APK (not App Vault). Su tests 0.2.2 (fix: setup Start, Settings Save, Remove did nothing in the app); next 0.3 notifications |
 | Quillsong Watch (Wear OS app for the Quillsong website) | `android/quillwatch/` + `watch-installer/` | app 0.4.1, Watch Installer 0.2 | testing | Su installs 0.3.0 with the Watch Installer and tests the gliding covers, glow, downloads |
-| Watch Vault (app store on the watch) | `android/watchvault/` + `watch/apps.json` | 0.1.0, Watch Installer 0.2 | testing | Su installs Watch Vault with the Watch Installer, then updates Quillsong from the watch |
+| Watch Vault (app store on the watch) | `android/watchvault/` + `watch/apps.json` | 0.2.0 (big Spotlight redesign), Watch Installer 0.2 | testing | Su installs/updates Watch Vault and tests the new look |
 
 ## How releases work
 New app versions AND App Vault page changes (edit `hub-next/` and `get-next/`, never `hub/` or `get/`) go to App Vault Studio only. Su tries them there and presses Publish, which is the only thing that puts them in the public App Vault. See `README.md`.
