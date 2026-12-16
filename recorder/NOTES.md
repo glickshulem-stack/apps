@@ -104,3 +104,4 @@ A Windows program for Su's PC. Su drops in a book (EPUB, PDF or Word) and it rec
 - 0.15.4: EPUB: tiny front pages joined to the next chapter now keep that chapter's spine place (si), so a series' Part 1 Chapter 1 is no longer treated as front matter and dropped (American Revolution EPUB). Contents (nav) page skipped. Upload also sends the book file as <bookId>/source.<ext> (website download, Worker support by website thread).
 - 0.15.5: Remove/Decline/Forget a reader now also writes _access/revoked.json (uids not approved, kept in settings 'revoked' so Forget stays shut out). Website Worker must refuse keys of those uids (asked the website thread). Cause: Remove only set status; the 14-day key kept working (Su's watch).
 - 0.15.6: Remove works for names with ' (in-app gold confirm box, askBox), readers with same name+device shown once; Remove/Forget act on all.
+- 0.15.7: fix 0.15.6 regression: askBox selector wiped the box so no Remove worked; tested in Chromium.
