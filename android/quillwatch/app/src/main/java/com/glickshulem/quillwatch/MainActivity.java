@@ -673,7 +673,7 @@ public class MainActivity extends Activity {
         if (e.getAction() == MotionEvent.ACTION_SCROLL && e.isFromSource(InputDevice.SOURCE_ROTARY_ENCODER)) {
             float d = -e.getAxisValue(MotionEvent.AXIS_SCROLL);
             if (("books".equals(screen) || "series".equals(screen)) && wheelView != null) {
-                wheelView.nudge(d * 0.3f);   // follows the bezel smoothly, settles on a book when you stop
+                if (d != 0) wheelView.step(d > 0 ? 1 : -1);   // one bezel click = one book
             } else if ("player".equals(screen)) {
                 AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
                 am.adjustStreamVolume(AudioManager.STREAM_MUSIC, d < 0 ? AudioManager.ADJUST_RAISE : AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI);

@@ -77,7 +77,22 @@ final class Wheel extends FrameLayout {
         place();
     }
 
-    /** Bezel: move by a bit, then settle once the turning stops. */
+    /** Bezel: every click (stop) = exactly one book, glides there; fast turns chain on. */
+    private int stepTarget = -1;
+    private long lastStep;
+    void step(int dir) {
+        long now = android.os.SystemClock.uptimeMillis();
+        int from = (anim != null && stepTarget >= 0 && now - lastStep < 400) ? stepTarget : Math.round(pos);
+        int t = Math.max(0, Math.min(covers.size() - 1, from + dir));
+        lastStep = now;
+        if (t == from && anim == null) return;
+        stepTarget = t;
+        removeCallbacks(settler);
+        performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
+        glideTo(t);
+    }
+
+    /** Kept for old callers: a small move that settles. */
     void nudge(float books) {
         stopAnim();
         setPos(pos + books);
@@ -95,7 +110,7 @@ final class Wheel extends FrameLayout {
     void glideTo(int target) {
         stopAnim();
         anim = ValueAnimator.ofFloat(pos, target);
-        anim.setDuration((long) (160 + 140 * Math.min(1f, Math.abs(target - pos))));
+        anim.setDuration((long) (180 + 60 * Math.min(3f, Math.abs(target - pos))));
         anim.setInterpolator(new DecelerateInterpolator(1.6f));
         anim.addUpdateListener(a -> setPos((float) a.getAnimatedValue()));
         anim.addListener(new android.animation.AnimatorListenerAdapter() {
