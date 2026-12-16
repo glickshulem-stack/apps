@@ -285,8 +285,8 @@ function rowIds(id){ const x=(lists.readers||[]).find(y=>y.id===id); if(!x) retu
 async function setAll(id, st){ for (const i of rowIds(id)) await setR(i, st); }
 function askBox(title, msg, okLabel, onOk){
   const d=document.createElement('div'); d.style.cssText='position:fixed;inset:0;background:rgba(5,9,18,.7);display:flex;align-items:center;justify-content:center;z-index:9999';
-  d.innerHTML='<div style="background:#172136;border:2px solid #d4a64a;border-radius:14px;padding:24px 30px;text-align:center;max-width:420px"><div style="font-size:22px;margin-bottom:8px"></div><div class="muted" style="margin-bottom:20px"></div><button class="plain">Cancel</button> <button>'+esc(okLabel)+'</button></div>';
-  d.querySelector('div>div').textContent=title; d.querySelectorAll('div>div')[1].textContent=msg;
+  d.innerHTML='<div style="background:#172136;border:2px solid #d4a64a;border-radius:14px;padding:24px 30px;text-align:center;max-width:420px"><div class="t" style="font-size:22px;margin-bottom:8px"></div><div class="muted mm" style="margin-bottom:20px"></div><button class="plain">Cancel</button> <button>'+esc(okLabel)+'</button></div>';
+  d.querySelector('.t').textContent=title; d.querySelector('.mm').textContent=msg;
   const b=d.querySelectorAll('button'); b[0].onclick=()=>d.remove(); b[1].onclick=()=>{d.remove();onOk();};
   d.onclick=e=>{ if(e.target===d) d.remove(); }; document.body.appendChild(d);
 }
