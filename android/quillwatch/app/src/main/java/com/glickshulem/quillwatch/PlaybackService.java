@@ -63,7 +63,8 @@ public class PlaybackService extends MediaSessionService {
         DefaultLoadControl load = new DefaultLoadControl.Builder()
                 .setBufferDurationsMs(60_000, 120_000, 2_500, 5_000).build();
         player = new ExoPlayer.Builder(this)
-                .setMediaSourceFactory(new DefaultMediaSourceFactory(data))
+                // saved books play from files on the watch (file://), the rest streams through the cache
+                .setMediaSourceFactory(new DefaultMediaSourceFactory(new androidx.media3.datasource.DefaultDataSource.Factory(this, data)))
                 .setLoadControl(load)
                 .setAudioAttributes(new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
                         .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH).build(), true)
@@ -152,7 +153,8 @@ public class PlaybackService extends MediaSessionService {
     private List<MediaItem> items(Library.Book b, String key) {
         List<MediaItem> l = new ArrayList<>();
         for (Library.Chapter c : b.chapters) {
-            l.add(new MediaItem.Builder().setUri(Uri.parse(Net.fileUrl(key, b.id, c.audio))).setCustomCacheKey(b.id + "/" + c.audio)
+            java.io.File local = Downloads.file(this, b.id, c.audio);
+            l.add(new MediaItem.Builder().setUri(local.exists() ? Uri.fromFile(local) : Uri.parse(Net.fileUrl(key, b.id, c.audio))).setCustomCacheKey(b.id + "/" + c.audio)
                     .setMediaId(b.id + "/" + c.index)
                     .setMediaMetadata(new MediaMetadata.Builder().setTitle(c.title).setArtist(b.title)
                             .setAlbumTitle(b.title).build())
