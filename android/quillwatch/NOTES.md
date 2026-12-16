@@ -24,3 +24,4 @@ A Wear OS app (Su's Galaxy Watch 8 Classic) that plays the books on the Quillson
 - 0.1.0 (2026-12-15): first build, waiting for Su's test.
 - Watch Installer 0.1 (Windows window, `watch-installer/`): remembers the watch IP, finds the port via adb mdns or asks for the port only, installs the newest quillwatch-v* release. Release watchinstaller-v<ver> (ZIP).
 - Watch Installer 0.2 (2026-12-15, from the Watch Vault thread): also has an "Install Watch Vault" button (installs it + turns on its install permission with appops).
+- 0.5.0: My books has pause/play next to ⚙ (Su picked B); app opens on My books; back swipe stays in the app (OnBackInvokedCallback); "Play on" sheet on every play: watch speaker / connected Bluetooth / Connect a device (Wear BT settings; speaker-while-BT opens the system output switcher).

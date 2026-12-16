@@ -13,6 +13,7 @@ import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.media.AudioManager;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -64,6 +65,9 @@ public class MainActivity extends Activity {
         root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
         setContentView(root);
+        // newer watches send the back swipe here instead of onBackPressed: keep it inside the app
+        if (Build.VERSION.SDK_INT >= 33)
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::goBack);
     }
 
     @Override protected void onStart() {
@@ -89,8 +93,8 @@ public class MainActivity extends Activity {
     private void startScreen() {
         if (Net.prefs(this).getString("key", null) != null) {
             PlaybackService s = PlaybackService.inst;
-            if ("player".equals(screen) || (s != null && s.book != null && s.player.isPlaying())) showPlayer();
-            else showBooks();
+            if ("player".equals(screen)) showPlayer();
+            else showBooks();   // opening the app = My books, with pause/play next to the gear
             if (System.currentTimeMillis() - Library.fetchedAt > 15 * 60_000L) refreshBooks(false);
         } else if (Net.prefs(this).getBoolean("asked", false)) {
             showWaiting(null);
@@ -100,11 +104,13 @@ public class MainActivity extends Activity {
 
     private void refreshScreen() {
         if ("player".equals(screen)) updatePlayer();
+        else updateHomePlay();
     }
 
     @Override public void onBackPressed() { goBack(); }
 
     private void goBack() {
+        if (outputOver != null && outputOver.getParent() != null) { root.removeView(outputOver); outputOver = null; return; }
         switch (screen) {
             case "chapters": case "sleep": showPlayer(); break;
             case "settings": if ("player".equals(settingsFrom)) showPlayer(); else if ("series".equals(settingsFrom) && openSeries != null) showSeries(openSeries); else showBooks(); break;
@@ -279,12 +285,94 @@ public class MainActivity extends Activity {
         f.addView(wSub, at(70, 302, 298, -2));
         View gear = circle("\u2699", 30, v -> showSettings());
         ((GradientDrawable) gear.getBackground()).setColor(0x99000000);
-        f.addView(gear, at(191, 350, 56, 56));
+        String lastId = Net.prefs(this).getString("last", null);
+        PlaybackService ps = PlaybackService.inst;
+        if ((ps != null && ps.book != null) || lastId != null) {
+            homePlay = new PlayButton(this);
+            homePlay.setOnClickListener(v -> homeToggle());
+            f.addView(homePlay, at(155, 350, 56, 56));
+            f.addView(gear, at(227, 350, 56, 56));
+            updateHomePlay();
+        } else f.addView(gear, at(191, 350, 56, 56));
         wheelBar = new ArcBar(this);
         f.addView(wheelBar, new FrameLayout.LayoutParams(-1, -1));
         Downloads.onChange = () -> { if (wheel != null) wheelSettled(); };
         if (!list.isEmpty()) { wheelMoved(sel); wheelSettled(); }
         loadCovers();
+    }
+
+    private PlayButton homePlay;
+
+    private void updateHomePlay() {
+        if (homePlay == null) return;
+        PlaybackService s = PlaybackService.inst;
+        homePlay.setPlaying(s != null && s.book != null && s.player.getPlayWhenReady() && s.player.getPlaybackState() != Player.STATE_ENDED);
+    }
+
+    /** Pause/play on My books: the book that was playing, without opening the player. */
+    private void homeToggle() {
+        PlaybackService s = PlaybackService.inst;
+        if (s != null && s.book != null) {
+            Player p = s.player;
+            if (p.getPlayWhenReady()) { p.pause(); updateHomePlay(); }
+            else askOutput(() -> { if (p.getPlaybackState() == Player.STATE_IDLE) p.prepare(); p.play(); updateHomePlay(); main.postDelayed(this::updateHomePlay, 800); });
+            return;
+        }
+        String lastId = Net.prefs(this).getString("last", null);
+        Library.Book b = lastId == null ? null : Library.find(lastId);
+        if (b == null || s == null) return;
+        askOutput(() -> {
+            s.open(b, Net.prefs(this).getString("key", ""), -1, true);
+            main.postDelayed(this::updateHomePlay, 800);
+        });
+    }
+
+    // ---------- "Play on": watch speaker, headphones, or connect a new one ----------
+    private void askOutput(Runnable play) {
+        android.media.AudioManager am = (android.media.AudioManager) getSystemService(Context.AUDIO_SERVICE);
+        java.util.List<String> bt = new java.util.ArrayList<>();
+        for (android.media.AudioDeviceInfo d : am.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS)) {
+            int t = d.getType();
+            if (t == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || t == 26 /* BLE headset */ || t == 27 /* BLE speaker */) {
+                String n = String.valueOf(d.getProductName());
+                if (!bt.contains(n)) bt.add(n);
+            }
+        }
+        FrameLayout over = new FrameLayout(this);
+        over.setBackgroundColor(0xF00F1626);
+        over.setClickable(true);
+        over.addView(text("Play on", 26, GOLD, true), at(0, 44, 438, -2));
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        ScrollView sv = new ScrollView(this);
+        sv.setVerticalScrollBarEnabled(false);
+        sv.addView(list);
+        over.addView(sv, at(54, 92, 330, 300));
+        list.addView(button("\u231A Watch speaker", bt.isEmpty(), v -> {
+            root.removeView(over);
+            if (bt.isEmpty()) play.run(); else { openOutputSwitcher(); play.run(); }
+        }), wrap(330, 76, 10));
+        for (String n : bt) list.addView(button("\uD83C\uDFA7 " + n, true, v -> { root.removeView(over); play.run(); }), wrap(330, 76, 10));
+        list.addView(button("\uFF0B Connect a device", false, v -> { root.removeView(over); openBluetooth(); }), wrap(330, 76, 10));
+        root.addView(over, new FrameLayout.LayoutParams(-1, -1));
+        outputOver = over;
+    }
+    private View outputOver;
+
+    private void openBluetooth() {
+        String[] acts = { "com.google.android.clockwork.settings.connectivity.bluetooth.ACTION_BLUETOOTH_SETTINGS", android.provider.Settings.ACTION_BLUETOOTH_SETTINGS };
+        for (String a : acts) {
+            try { startActivity(new android.content.Intent(a).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)); return; } catch (Exception ignored) {}
+        }
+    }
+
+    /** The watch's own "where to play" switcher (used to move sound back to the speaker). */
+    private void openOutputSwitcher() {
+        try {
+            startActivity(new android.content.Intent("com.android.settings.panel.action.MEDIA_OUTPUT")
+                    .putExtra("com.android.settings.panel.extra.PACKAGE_NAME", getPackageName())
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (Exception e) { openBluetooth(); }
     }
 
     /** Every frame while gliding: side bar follows, the name fades out between books. */
@@ -445,6 +533,13 @@ public class MainActivity extends Activity {
         PlaybackService s = PlaybackService.inst;
         if (s == null) { main.postDelayed(() -> openBook(b, chapter), 300); return; }
         String k = Net.prefs(this).getString("key", "");
+        askOutput(() -> openNow(b, chapter));
+    }
+
+    private void openNow(Library.Book b, int chapter) {
+        PlaybackService s = PlaybackService.inst;
+        if (s == null) return;
+        String k = Net.prefs(this).getString("key", "");
         s.open(b, k, chapter, true);
         // a website key older than 10 days is renewed quietly for next time
         bg(() -> Net.key(this, false), r -> {}, e -> {});
@@ -523,9 +618,8 @@ public class MainActivity extends Activity {
         playBtn = new PlayButton(this);
         playBtn.setOnClickListener(v -> {
             Player p = s.player;
-            if (p.getPlayWhenReady()) p.pause();
-            else { if (p.getPlaybackState() == Player.STATE_ENDED) p.seekTo(0, 0); if (p.getPlaybackState() == Player.STATE_IDLE) p.prepare(); p.play(); }
-            updatePlayer();
+            if (p.getPlayWhenReady()) { p.pause(); updatePlayer(); }
+            else askOutput(() -> { if (p.getPlaybackState() == Player.STATE_ENDED) p.seekTo(0, 0); if (p.getPlaybackState() == Player.STATE_IDLE) p.prepare(); p.play(); updatePlayer(); });
         });
         f.addView(playBtn, at(157, 180, 124, 124));
         f.addView(circle("\u21BB" + skip, 28, v -> { s.skip(1); updatePlayer(); }), at(302, 190, 96, 96));
@@ -714,6 +808,7 @@ public class MainActivity extends Activity {
     // ---------- building blocks ----------
     private void clear(String name) {
         screen = name;
+        homePlay = null; outputOver = null;
         wheel = null; wheelView = null; wheelBar = null; wTitle = null; Downloads.onChange = null;
         scroll = null;
         pChapter = null;
