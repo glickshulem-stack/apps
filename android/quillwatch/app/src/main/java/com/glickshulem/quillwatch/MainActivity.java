@@ -290,10 +290,20 @@ public class MainActivity extends Activity {
         if ((ps != null && ps.book != null) || lastId != null) {
             homePlay = new PlayButton(this);
             homePlay.setOnClickListener(v -> homeToggle());
-            f.addView(homePlay, at(155, 350, 56, 56));
-            f.addView(gear, at(227, 350, 56, 56));
+            f.addView(homePlay, at(119, 350, 56, 56));
             updateHomePlay();
-        } else f.addView(gear, at(191, 350, 56, 56));
+        }
+        boolean three = homePlay != null;
+        wDl = circle("\u2B07", 26, v -> dlTap());
+        f.addView(wDl, at(three ? 191 : 155, 350, 56, 56));
+        f.addView(gear, at(three ? 263 : 227, 350, 56, 56));
+        wBar = new View(this);
+        wBarFill = new View(this);
+        GradientDrawable bb = new GradientDrawable(); bb.setCornerRadius(px(4)); bb.setColor(0xFF333333); wBar.setBackground(bb);
+        GradientDrawable bf = new GradientDrawable(); bf.setCornerRadius(px(4)); bf.setColor(GOLD); wBarFill.setBackground(bf);
+        f.addView(wBar, at(69, 334, 300, 8));
+        f.addView(wBarFill, at(69, 334, 0, 8));
+        wBar.setVisibility(View.GONE); wBarFill.setVisibility(View.GONE);
         wheelBar = new ArcBar(this);
         f.addView(wheelBar, new FrameLayout.LayoutParams(-1, -1));
         Downloads.onChange = () -> { if (wheel != null) wheelSettled(); };
@@ -302,6 +312,78 @@ public class MainActivity extends Activity {
     }
 
     private PlayButton homePlay;
+    private View wDl, wBar, wBarFill;
+
+    /** The books the ⬇ button acts on: a series row = all its books; a book = just that book. */
+    private List<Library.Book> seriesOf(Library.Book b) {
+        List<Library.Book> l = new java.util.ArrayList<>();
+        if (b == null) return l;
+        if (b.seriesId == null) { l.add(b); return l; }
+        for (Library.Book x : Library.books) if (b.seriesId.equals(x.seriesId)) l.add(x);
+        java.util.Collections.sort(l, (a, c) -> a.seriesNum - c.seriesNum);
+        return l;
+    }
+
+    private boolean allSaved(List<Library.Book> l) { for (Library.Book b : l) if (!Downloads.isDownloaded(this, b)) return false; return !l.isEmpty(); }
+    private boolean anyWaiting(List<Library.Book> l) { for (Library.Book b : l) if (Downloads.isWaiting(b.id)) return true; return false; }
+    private long mb(List<Library.Book> l) { double d = 0; for (Library.Book b : l) d += b.duration(); return Math.round(d / 3600.0 * 43); }
+    private String sizeText(long m) { return m >= 1000 ? String.format(java.util.Locale.US, "%.1f GB", m / 1000.0) : m + " MB"; }
+
+    private void dlTap() {
+        if (wheel == null || sel >= wheel.size()) return;
+        Entry e = wheel.get(sel);
+        List<Library.Book> series = seriesOf(e.book);
+        List<Library.Book> one = new java.util.ArrayList<>();
+        if (e.book != null) one.add(e.book);
+        List<Library.Book> mine = e.isSeries ? series : one;
+        if (anyWaiting(mine)) {   // ✕ = stop saving (books already finished stay)
+            for (Library.Book b : mine) if (Downloads.isWaiting(b.id)) Downloads.remove(this, b.id);
+            fillName(); return;
+        }
+        FrameLayout over = new FrameLayout(this);
+        over.setBackgroundColor(0xF00F1626);
+        over.setClickable(true);
+        over.setOnClickListener(v -> root.removeView(over));
+        over.addView(text("Save on watch", 26, GOLD, true), at(0, 48, 438, -2));
+        int y = 100;
+        if (series.size() > 1) {
+            boolean saved = allSaved(series);
+            over.addView(dlRow(saved ? "Remove whole series" : "Whole series", series.size() + " books \u00B7 about " + sizeText(mb(series)), true, v -> {
+                root.removeView(over);
+                for (Library.Book b : series) if (saved) Downloads.remove(this, b.id); else if (!Downloads.isDownloaded(this, b)) Downloads.add(this, b.id);
+                fillName();
+            }), at(54, y, 330, 76));
+            y += 88;
+        }
+        if (!e.isSeries && e.book != null) {
+            Library.Book b = e.book;
+            boolean saved = Downloads.isDownloaded(this, b);
+            over.addView(dlRow(saved ? "Remove this book" : "Just this book", (b.seriesNum > 0 ? "Book " + b.seriesNum + " \u00B7 " : "") + "about " + sizeText(mb(one)), series.size() <= 1, v -> {
+                root.removeView(over);
+                if (saved) Downloads.remove(this, b.id); else Downloads.add(this, b.id);
+                fillName();
+            }), at(54, y, 330, 76));
+            y += 88;
+        }
+        over.addView(text("Saves the audio, then plays\nwithout internet", 18, MUTED, true), at(0, y + 8, 438, -2));
+        root.addView(over, new FrameLayout.LayoutParams(-1, -1));
+        outputOver = over;
+    }
+
+    private View dlRow(String title, String sub, boolean gold, View.OnClickListener click) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.VERTICAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(px(24), 0, px(24), 0);
+        GradientDrawable g = new GradientDrawable(); g.setCornerRadius(px(38)); g.setColor(0xFF172136);
+        if (gold) g.setStroke(px(2), GOLD);
+        row.setBackground(g);
+        TextView t = text(title, 22, TEXT, false); t.setTypeface(null, android.graphics.Typeface.BOLD);
+        row.addView(t);
+        row.addView(text(sub, 17, MUTED, false));
+        row.setOnClickListener(click);
+        return row;
+    }
 
     private void updateHomePlay() {
         if (homePlay == null) return;
@@ -397,9 +479,28 @@ public class MainActivity extends Activity {
         Entry e = wheel.get(sel);
         wTitle.setText(e.title);
         String sub = e.sub;
-        if (e.book != null && Downloads.isWaiting(e.book.id))
-            sub = e.book.id.equals(Downloads.current) ? "Saving " + Math.round(Downloads.progress * 100) + "%" : "Waiting to save";
+        List<Library.Book> mine = new java.util.ArrayList<>();
+        if (e.isSeries) mine = seriesOf(e.book); else if (e.book != null) mine.add(e.book);
+        boolean saving = anyWaiting(mine);
+        float frac = 0;
+        if (saving) {
+            int k = 0, n = mine.size(); Library.Book cur = null;
+            for (int j = 0; j < n; j++) { Library.Book b = mine.get(j); if (b.id.equals(Downloads.current)) { cur = b; k = j + 1; } }
+            float done = 0; for (Library.Book b : mine) if (Downloads.isDownloaded(this, b) && !Downloads.isWaiting(b.id)) done++;
+            if (cur != null) {
+                frac = (done + Downloads.progress) / n;
+                sub = "\u2B07 Saving " + (n > 1 ? "book " + k + " of " + n + " \u00B7 " : "") + Math.round((n > 1 ? Downloads.progress : frac) * 100) + "%";
+                if (Downloads.note != null && Downloads.note.length() > 0) sub = Downloads.note;
+            } else { sub = "Waiting to save"; frac = done / n; }
+        }
         wSub.setText(sub);
+        if (wBar != null) {
+            wBar.setVisibility(saving ? View.VISIBLE : View.GONE);
+            wBarFill.setVisibility(saving ? View.VISIBLE : View.GONE);
+            ViewGroup.LayoutParams lp = wBarFill.getLayoutParams();
+            lp.width = Math.max(1, Math.round(px(300) * frac)); wBarFill.setLayoutParams(lp);
+        }
+        if (wDl != null) ((TextView) wDl).setText(saving ? "\u2715" : "\u2B07");
         boolean saved = e.book != null && !e.isSeries && Downloads.isDownloaded(this, e.book);
         wBadge.setText("\u2B07");
         wBadge.setVisibility(saved ? View.VISIBLE : View.GONE);
@@ -808,7 +909,7 @@ public class MainActivity extends Activity {
     // ---------- building blocks ----------
     private void clear(String name) {
         screen = name;
-        homePlay = null; outputOver = null;
+        homePlay = null; outputOver = null; wDl = null; wBar = null; wBarFill = null;
         wheel = null; wheelView = null; wheelBar = null; wTitle = null; Downloads.onChange = null;
         scroll = null;
         pChapter = null;
