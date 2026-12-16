@@ -27,6 +27,8 @@ import android.view.InputDevice;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.HapticFeedbackConstants;
+import android.view.animation.DecelerateInterpolator;
 import android.view.animation.LinearInterpolator;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -274,19 +276,34 @@ public class MainActivity extends Activity implements InstallReceiver.Listener {
         stage.addView(text(sb.toString(), 12, GOLD_MID), at(0, 404, 438, -2));
     }
 
-    /** Glide to the next (+1) or previous (-1) page. */
+    /** Glide to the next (+1) or previous (-1) page: the old page slides out while the new one slides in. */
+    private FrameLayout leaving;
     private void move(int dir) {
-        int to = at + dir;
-        if (to < 0 || to > shown.size() || !"stage".equals(screen)) return;
-        float w = root.getWidth();
+        if (!"stage".equals(screen)) return;
+        // a click during a glide: drop the old page and carry on from where the current one is
+        if (leaving != null) { leaving.animate().cancel(); root.removeView(leaving); leaving = null; }
         stage.animate().cancel();
-        stage.animate().translationX(-dir * w * .35f).alpha(0f).setDuration(110).withEndAction(() -> {
-            at = to;
-            atId = at < shown.size() ? shown.get(at).id : null;
-            drawPage();
-            stage.setTranslationX(dir * w * .35f);
-            stage.animate().translationX(0).alpha(1f).setDuration(160).start();
-        }).start();
+        int to = at + dir;
+        if (to < 0 || to > shown.size()) { settle(); return; }
+        float w = root.getWidth(), from = stage.getTranslationX();
+        FrameLayout old = stage;
+        leaving = old;
+        at = to;
+        atId = at < shown.size() ? shown.get(at).id : null;
+        stage = new FrameLayout(this);
+        root.addView(stage, root.indexOfChild(old) + 1, new FrameLayout.LayoutParams(-1, -1));
+        drawPage();
+        stage.setTranslationX(from + dir * w);
+        long ms = 260;
+        old.animate().translationX(-dir * w).setDuration(ms).setInterpolator(new DecelerateInterpolator(1.6f)).start();
+        stage.animate().translationX(0).setDuration(ms).setInterpolator(new DecelerateInterpolator(1.6f))
+                .withEndAction(() -> { if (leaving == old) { root.removeView(old); leaving = null; } }).start();
+        root.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+    }
+
+    /** Back to the middle after a short drag (or at the first/last page). */
+    private void settle() {
+        stage.animate().translationX(0).setDuration(200).setInterpolator(new DecelerateInterpolator(1.6f)).start();
     }
 
     private Bitmap icon(Store.App a) {
@@ -399,13 +416,11 @@ public class MainActivity extends Activity implements InstallReceiver.Listener {
     }
 
     // ---------- bezel + swipe glide between apps ----------
-    private float bezel;
     @Override public boolean dispatchGenericMotionEvent(MotionEvent e) {
         if (e.getAction() == MotionEvent.ACTION_SCROLL && e.isFromSource(InputDevice.SOURCE_ROTARY_ENCODER)) {
             float d = -e.getAxisValue(MotionEvent.AXIS_SCROLL);
             if ("stage".equals(screen)) {
-                bezel += d;
-                if (Math.abs(bezel) >= 1f) { move(bezel > 0 ? 1 : -1); bezel = 0; }
+                if (d != 0) move(d > 0 ? 1 : -1);       // one bezel click = one app
             } else if (scroll != null) scroll.smoothScrollBy(0, Math.round(d * px(80)));
             return true;
         }
@@ -420,21 +435,28 @@ public class MainActivity extends Activity implements InstallReceiver.Listener {
             case MotionEvent.ACTION_DOWN: downX = e.getX(); downY = e.getY(); swiping = false; break;
             case MotionEvent.ACTION_MOVE:
                 float dx = e.getX() - downX, dy = Math.abs(e.getY() - downY);
-                if (!swiping && Math.abs(dx) > px(60) && dy < Math.abs(dx) / 2) {
+                if (!swiping && Math.abs(dx) > px(24) && dy < Math.abs(dx) / 2) {
+                    if (leaving != null) { root.removeView(leaving); leaving = null; stage.animate().cancel(); stage.setTranslationX(0); }
                     swiping = true;
                     MotionEvent c = MotionEvent.obtain(e);
                     c.setAction(MotionEvent.ACTION_CANCEL);
                     super.dispatchTouchEvent(c);
                     c.recycle();
                 }
-                if (swiping) return true;
+                if (swiping) {
+                    boolean edge = (dx > 0 && at == 0) || (dx < 0 && at == shown.size());
+                    stage.setTranslationX(edge ? dx * .3f : dx);    // the page follows the finger
+                    return true;
+                }
                 break;
             case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
                 if (swiping) {
                     swiping = false;
-                    float dx2 = e.getX() - downX;
-                    if (dx2 > 0 && at == 0) finish();       // swipe right on the first app = leave
-                    else move(dx2 < 0 ? 1 : -1);
+                    float dx2 = e.getX() - downX, w = root.getWidth();
+                    if (dx2 > w * .3f && at == 0) finish();                  // swipe right on the first app = leave
+                    else if (Math.abs(dx2) > w * .18f) move(dx2 < 0 ? 1 : -1);
+                    else settle();
                     return true;
                 }
                 break;
