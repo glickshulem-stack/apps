@@ -393,7 +393,7 @@ input,textarea{font:inherit}
 
 <script src="/page-flip.browser.js"></script>
 <script type="module">
-const VERSION = '0.15.1';
+const VERSION = '0.15.3';
 const FB_CONFIG = { apiKey:'AIzaSyC9HRHjPw7WebTY-6OaRipAcC5rtNMH8dA', authDomain:'app-vault-962b9.firebaseapp.com', projectId:'app-vault-962b9' };
 const FB_SDK = 'https://www.gstatic.com/firebasejs/10.14.1/';
 const DEV = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && new URLSearchParams(location.search).has('dev');
@@ -1035,7 +1035,7 @@ function highlight(i, force) {
   if (cur.ch !== cur.ach) return;
   if (i === cur.idx && !force) return;
   (cur.els[cur.idx] || []).forEach(e => e.classList.remove('cur'));
-  cur.idx = i;
+  cur.idx = i; cur.partPg = null;
   const els = cur.els[i]; if (!els) return;
   els.forEach(e => e.classList.add('cur'));
   if (force) pager.browsing = false;
@@ -1245,7 +1245,20 @@ function updBack() {
 $('backRead').onclick = async () => {
   if (cur.ach != null && cur.ch !== cur.ach) { await loadChapter(cur.ach, 0, false, false, null, true); const i = sentAt(audio.currentTime); pager.browsing = false; if (i >= 0) { cur.idx = -1; highlight(i, true); } updBack(); return; }
   pager.browsing = false; goPage(pageOfIdx(cur.idx), true); updBack(); };
-const pageOfIdx = i => { const el = (cur.els[i] || [])[0]; const pg = el && el.closest('.pg'); return pg ? +pg.dataset.n : pager.page; };
+// a sentence split over two pages: turn the page right after its last word on this page
+// (timed by the share of letters on each page, since word times are not always there)
+function followPart(t) {
+  const i = cur.idx, els = cur.els[i], sn = (cur.asents || [])[i];
+  if (!els || els.length < 2 || !sn || !(sn.e > sn.s) || cur.ch !== cur.ach) return;
+  const lens = els.map(e => e.textContent.length), tot = lens.reduce((a, b) => a + b, 0) || 1;
+  const f = (t - sn.s) / (sn.e - sn.s); let acc = 0, k = 0;
+  for (; k < els.length - 1; k++) { acc += lens[k]; if (f < acc / tot) break; }
+  const pg = els[k].closest('.pg'); const n = pg ? +pg.dataset.n : null;
+  if (n == null || n === cur.partPg) return;
+  cur.partPg = n;
+  if (!pager.browsing) goPage(n, true);
+}
+const pageOfIdx = i => { if (i === cur.idx && cur.partPg != null) return cur.partPg; const el = (cur.els[i] || [])[0]; const pg = el && el.closest('.pg'); return pg ? +pg.dataset.n : pager.page; };
 const spread = n => pager.land ? n >> 1 : n;
 function goPage(n, anim = true) {
   const pf = pager.pf; if (!pf) return;
@@ -1382,6 +1395,7 @@ function tick(force) {
     $('tNow').textContent = fmt(t); $('tLeft').textContent = '-' + fmt(d - t);
   }
   highlight(sentAt(t), force === true);
+  followPart(t);
   if (Date.now() - saveT > 3000 || force === true) { saveT = Date.now(); savePos(); }
 }
 function savePos() {
