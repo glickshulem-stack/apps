@@ -307,6 +307,10 @@ public class MainActivity extends Activity {
         else showHome();
     }
 
+    // Pause the web page while the app is hidden or the screen is off, to save battery.
+    @Override protected void onPause() { super.onPause(); if (session != null) session.setActive(false); }
+    @Override protected void onResume() { super.onResume(); if (session != null) session.setActive(true); }
+
     @Override public void onBackPressed() {
         if (web == null) super.onBackPressed();
         else if (menu.getVisibility() == View.VISIBLE) menu.setVisibility(View.GONE);

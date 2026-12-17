@@ -26,5 +26,5 @@ android {
 }
 
 repositories { google(); mavenCentral(); maven { url 'https://maven.mozilla.org/maven2/' } }
-// Firefox's web engine (watches have no WebView). '+' = newest stable release at build time.
-dependencies { implementation 'org.mozilla.geckoview:geckoview:+' }
+// Firefox's web engine (watches have no WebView). Pinned to 128 (newer needs compileSdk 37).
+dependencies { implementation 'org.mozilla.geckoview:geckoview:[128.0,129.0)' }
