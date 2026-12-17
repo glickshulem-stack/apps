@@ -1,2 +1,4 @@
 -dontwarn java.beans.**
 -keep class org.mozilla.** { *; }
+-dontwarn kotlin.**
+-ignorewarnings
