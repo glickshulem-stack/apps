@@ -80,11 +80,37 @@ public class MainActivity extends Activity implements InstallReceiver.Listener {
         root.setBackground(bg);
         setContentView(root);
         InstallReceiver.listener = this;
+        DownloadService.listener = dl;
         Store.loadCached(this);
+        pendingInstall = getIntent().getStringExtra("install");
+    }
+
+    static boolean visible;
+    private String pendingInstall;
+
+    @Override protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        if (i.getStringExtra("install") != null) pendingInstall = i.getStringExtra("install");
+    }
+
+    @Override protected void onStop() { visible = false; super.onStop(); }
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (pendingInstall != null) {
+            String id = pendingInstall;
+            pendingInstall = null;
+            synchronized (Store.apps) { for (Store.App x : Store.apps) if (x.id.equals(id)) { File f = readyFile(x); if (f != null) main.post(() -> installFile(id, f)); } }
+        }
     }
 
     @Override protected void onStart() {
         super.onStart();
+        visible = true;
+        DownloadService.listener = dl;
+        // a download still running in the background: show it as busy
+        String run = DownloadService.runningId;
+        if (run != null && !progress.containsKey(run)) { progress.put(run, 0); status.put(run, "Downloading…"); }
         if (waitingForAllow != null && getPackageManager().canRequestPackageInstalls()) {
             Store.App a = waitingForAllow;
             waitingForAllow = null;
@@ -99,6 +125,7 @@ public class MainActivity extends Activity implements InstallReceiver.Listener {
     // stays the listener while the watch's install question covers the screen
     @Override protected void onDestroy() {
         if (InstallReceiver.listener == this) InstallReceiver.listener = null;
+        if (DownloadService.listener == dl) DownloadService.listener = null;
         super.onDestroy();
     }
 
@@ -209,7 +236,7 @@ public class MainActivity extends Activity implements InstallReceiver.Listener {
         b.setOnClickListener(v -> {
             if (progress.containsKey(a.id)) return;
             if (have != null && !update) openApp(a);
-            else if (a.newest != null) start(a, false);
+            else if (a.newest != null) { File ready = readyFile(a); if (ready != null) installFile(a.id, ready); else start(a, false); }
         });
         stage.addView(b, at(104, 352, 230, 60));
         dots();
@@ -361,34 +388,63 @@ public class MainActivity extends Activity implements InstallReceiver.Listener {
     // ---------- install / update ----------
     private void start(Store.App a, boolean anyway) {
         if (!anyway && !getPackageManager().canRequestPackageInstalls()) { showAllow(a); return; }
+        if (DownloadService.runningId != null && !DownloadService.runningId.equals(a.id)) { toast("One download at a time"); return; }
+        if (android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+            requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 1);
         progress.put(a.id, 0);
-        status.put(a.id, "Downloading…");
+        status.put(a.id, "Downloading… you can leave, it keeps going");
         redraw();
+        DownloadService.start(this, a);     // runs in the background, even when Watch Vault is closed
+    }
+
+    // ---------- background download news ----------
+    private final DownloadService.Listener dl = new DownloadService.Listener() {
+        @Override public void onProgress(String id, int pct, long done, long total) {
+            progress.put(id, pct);
+            status.put(id, "Downloading " + pct + "% · " + DownloadService.mb(done) + (total > 0 ? " of " + DownloadService.mb(total) : ""));
+            if (id.equals(atId) && "stage".equals(screen)) {
+                ring.show(pct);
+                if (subLine != null) { subLine.setText(status.get(id)); subLine.setTextColor(GOLD_LIGHT); }
+            } else redraw();
+        }
+        @Override public void onReady(String id, File apk) {
+            if (apk == null) { progress.remove(id); status.put(id, "Ready · tap Install"); redraw(); return; }
+            installFile(id, apk);
+        }
+        @Override public void onFailed(String id, String msg) { fail(id, msg); }
+    };
+
+    /** Install an APK the background download finished. */
+    private void installFile(String id, File apk) {
+        Store.App a = null;
+        synchronized (Store.apps) { for (Store.App x : Store.apps) if (x.id.equals(id)) a = x; }
+        if (a == null || apk == null || !apk.exists()) { status.remove(id); progress.remove(id); redraw(); return; }
+        progress.put(id, -1);
+        status.put(id, "Installing…");
+        redraw();
+        Store.App fa = a;
         new Thread(() -> {
             try {
-                File apk = Store.download(this, a, pct -> main.post(() -> {
-                    progress.put(a.id, pct);
-                    status.put(a.id, "Downloading " + pct + "%");
-                    // only the ring and the small line change while downloading
-                    if (a.id.equals(atId) && "stage".equals(screen)) {
-                        ring.show(pct);
-                        if (subLine != null) { subLine.setText(status.get(a.id)); subLine.setTextColor(GOLD_LIGHT); }
-                    }
-                }));
-                main.post(() -> { progress.put(a.id, -1); status.put(a.id, "Installing…"); redraw(); });
-                InstallReceiver.install(this, a.id, a.pkg, apk);
-            } catch (Exception e) {
-                String m = message(e);
-                main.post(() -> fail(a.id, m));
-            }
+                InstallReceiver.install(this, fa.id, fa.pkg, apk);
+            } catch (Exception e) { String m = message(e); main.post(() -> fail(fa.id, m)); }
         }).start();
+    }
+
+    /** A finished download waiting on the watch? Then Install uses it straight away. */
+    private File readyFile(Store.App a) {
+        if (a.newest == null) return null;
+        File f = DownloadService.apkFile(this, a.id, a.newest);
+        return f.exists() ? f : null;
     }
 
     @Override public void onInstall(String id, String what, String message) {
         main.post(() -> {
             switch (what) {
                 case "confirm": status.put(id, "Tap Install on the watch"); break;
-                case "done": status.remove(id); progress.remove(id); toast("Installed"); break;
+                case "done": status.remove(id); progress.remove(id); toast("Installed");
+                    java.io.File[] kept = new File(getFilesDir(), "apks").listFiles();
+                    if (kept != null) for (File k : kept) if (k.getName().startsWith(id + "-")) k.delete();
+                    break;
                 case "cancelled": status.remove(id); progress.remove(id); break;
                 default: fail(id, message); return;
             }
