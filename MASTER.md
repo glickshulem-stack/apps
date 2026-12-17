@@ -38,7 +38,7 @@ Each app folder has a `NOTES.md` with more detail. Read it before starting work 
 | YT Family Pay | `apps/ytfamilypay/` + `android/ytfamilypay/` | 0.2.2 | testing | Separate APK (not App Vault). Su tests 0.2.2 (fix: setup Start, Settings Save, Remove did nothing in the app); next 0.3 notifications |
 | Quillsong Watch (Wear OS app for the Quillsong website) | `android/quillwatch/` + `watch-installer/` | app 0.4.1, Watch Installer 0.2 | testing | Su installs 0.3.0 with the Watch Installer and tests the gliding covers, glow, downloads |
 | Watch Vault (app store on the watch) | `android/watchvault/` + `watch/apps.json` | 0.2.3 (finger-follow swipe), Watch Installer 0.2 | testing | Su updates Watch Vault and tests the glide |
-| Watch Browser (tiny web browser on the watch) | `android/watchbrowser/` | 0.2.0 (Firefox engine) | testing | Su installs it from Watch Vault and tries search, saved sites, ☰ menu |
+| Watch Browser (tiny web browser on the watch) | `android/watchbrowser/` | 0.2.1 (Firefox engine, smaller) | testing | Su installs it from Watch Vault and tries search, saved sites, ☰ menu |
 
 ## How releases work
 New app versions AND App Vault page changes (edit `hub-next/` and `get-next/`, never `hub/` or `get/`) go to App Vault Studio only. Su tries them there and presses Publish, which is the only thing that puts them in the public App Vault. See `README.md`.
