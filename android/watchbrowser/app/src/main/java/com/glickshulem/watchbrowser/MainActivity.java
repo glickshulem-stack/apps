@@ -45,6 +45,7 @@ public class MainActivity extends Activity {
     GeckoSession session;
     String curUrl, curTitle;
     boolean canBack;
+    TextView status;
     View menuBtn;
     FrameLayout menu;
     SharedPreferences prefs;
@@ -202,11 +203,16 @@ public class MainActivity extends Activity {
 
     // ---------- page ----------
     void buildWeb() {
-        if (runtime == null) runtime = GeckoRuntime.create(getApplicationContext());
+        if (runtime == null) {
+            org.mozilla.geckoview.GeckoRuntimeSettings rs = new org.mozilla.geckoview.GeckoRuntimeSettings.Builder()
+                    .consoleOutput(true).build();
+            runtime = GeckoRuntime.create(getApplicationContext(), rs);
+        }
         session = new GeckoSession();
         session.setProgressDelegate(new GeckoSession.ProgressDelegate() {
-            @Override public void onPageStart(GeckoSession s, String url) { curUrl = url; menuBtn.setAlpha(0.5f); }
-            @Override public void onPageStop(GeckoSession s, boolean ok) { menuBtn.setAlpha(1f); }
+            @Override public void onPageStart(GeckoSession s, String url) { curUrl = url; menuBtn.setAlpha(0.5f); say("Loading…"); }
+            @Override public void onProgressChange(GeckoSession s, int p) { if (p < 100) say("Loading " + p + "%"); }
+            @Override public void onPageStop(GeckoSession s, boolean ok) { menuBtn.setAlpha(1f); say(ok ? null : "Couldn't load this page"); }
         });
         session.setContentDelegate(new GeckoSession.ContentDelegate() {
             @Override public void onTitleChange(GeckoSession s, String title) { curTitle = title; }
@@ -216,6 +222,8 @@ public class MainActivity extends Activity {
         });
         session.open(runtime);
         web = new GeckoView(this);
+        // Draw into a normal view (more reliable on watch graphics chips than a separate surface).
+        web.setViewBackend(GeckoView.BACKEND_TEXTURE_VIEW);
         web.setSession(session);
         root.addView(web, new FrameLayout.LayoutParams(-1, -1));
 
@@ -231,6 +239,15 @@ public class MainActivity extends Activity {
         lp.bottomMargin = px(8);
         menuBtn = b;
         root.addView(b, lp);
+        status = new TextView(this);
+        status.setTextColor(GOLD_LT);
+        status.setTextSize(11);
+        status.setBackground(round(BG, 0, 12));
+        status.setPadding(px(10), px(3), px(10), px(3));
+        status.setVisibility(View.GONE);
+        FrameLayout.LayoutParams sl = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        sl.topMargin = px(14);
+        root.addView(status, sl);
     }
 
     void buildMenu() {
@@ -295,6 +312,7 @@ public class MainActivity extends Activity {
         menu.setVisibility(View.GONE);
         web.setVisibility(View.GONE);
         menuBtn.setVisibility(View.GONE);
+        say(null);
         session.stop();
         session.loadUri("about:blank");
         canBack = false;
@@ -332,6 +350,13 @@ public class MainActivity extends Activity {
 
     void hideKeyboard(View v) {
         ((InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(v.getWindowToken(), 0);
+    }
+
+    /** Small gold line at the top of a page while it loads, or when it fails. null hides it. */
+    void say(String t) {
+        if (status == null) return;
+        status.setText(t == null ? "" : t);
+        status.setVisibility(t == null ? View.GONE : View.VISIBLE);
     }
 
     void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
