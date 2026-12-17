@@ -1,0 +1,16 @@
+# Watch Browser — notes
+
+## What it is
+A tiny web browser for Su's Galaxy Watch 8 Classic (Wear OS). Shows in Watch Vault as "Browser". Navy & Gold, no green, version label at the top of the start screen.
+
+## How it works
+- Native Java, `android/watchbrowser/`, package `com.glickshulem.watchbrowser`, minSdk 30, one file `MainActivity.java` (views made in code).
+- Start screen (Su picked "Simple list" + "Both"): search bar (watch keyboard or voice; text with a dot = address, else Google search) and a list of saved sites (prefs "sites" JSON; first run: Google, Weather, News, Wikipedia). Tap = open, hold = Remove.
+- Page: WebView fills the screen; one small gold ☰ at the bottom (Su picked) opens Back / Home / Save site / Reload. Back swipe = page back, then start screen. Bezel scrolls page and list.
+- Releases: build-apks.yml makes `watchbrowser-v<ver>` / `watchbrowser.apk`; listed in `watch/apps.json` for Watch Vault.
+
+## Status
+- 0.1.0 (2026-12-17): first build (picture /mnt/project-files/watch-browser/confirm-0.1.png). Waiting for Su's test.
+
+## To-do / ideas
+- None yet.

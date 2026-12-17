@@ -1,0 +1,25 @@
+plugins { id 'com.android.application' }
+// Watch Browser: a tiny web browser for Su's watch (Wear OS). Saved sites list + search bar,
+// pages in a WebView with one small gold ☰ button (Back / Home / Save site / Reload).
+// To release a new version: change versionName (and versionCode); the label in the app reads versionName.
+android {
+    namespace 'com.glickshulem.watchbrowser'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'com.glickshulem.watchbrowser'
+        minSdk 30
+        targetSdk 34
+        versionCode 100
+        versionName '0.1.0'
+    }
+    signingConfigs {
+        release {
+            storeFile file(System.getenv('KEYSTORE_FILE') ?: 'none')
+            storePassword System.getenv('KEYSTORE_PASSWORD')
+            keyAlias System.getenv('KEY_ALIAS')
+            keyPassword System.getenv('KEYSTORE_PASSWORD')
+        }
+    }
+    buildTypes { release { minifyEnabled true; shrinkResources true; proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'); signingConfig signingConfigs.release } }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}

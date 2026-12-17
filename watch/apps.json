@@ -9,6 +9,13 @@
       "icon": "https://raw.githubusercontent.com/glickshulem-stack/apps/main/android/quillwatch/app/src/main/res/mipmap-xxhdpi/ic_launcher.png"
     },
     {
+      "id": "watchbrowser",
+      "name": "Browser",
+      "package": "com.glickshulem.watchbrowser",
+      "about": "A tiny web browser",
+      "icon": "https://raw.githubusercontent.com/glickshulem-stack/apps/main/android/watchbrowser/app/src/main/res/mipmap-xxhdpi/ic_launcher.png"
+    },
+    {
       "id": "watchvault",
       "name": "Watch Vault",
       "package": "com.glickshulem.watchvault",
