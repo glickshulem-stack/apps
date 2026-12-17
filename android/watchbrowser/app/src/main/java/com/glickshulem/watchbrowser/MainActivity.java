@@ -18,10 +18,10 @@ import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
-import android.webkit.WebChromeClient;
-import android.webkit.WebSettings;
-import android.webkit.WebView;
-import android.webkit.WebViewClient;
+import org.mozilla.geckoview.GeckoRuntime;
+import org.mozilla.geckoview.GeckoSession;
+import org.mozilla.geckoview.GeckoView;
+import org.mozilla.geckoview.ScreenLength;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -40,7 +40,11 @@ public class MainActivity extends Activity {
     FrameLayout root;
     ScrollView home;
     LinearLayout list;
-    WebView web;
+    static GeckoRuntime runtime;
+    GeckoView web;
+    GeckoSession session;
+    String curUrl, curTitle;
+    boolean canBack;
     View menuBtn;
     FrameLayout menu;
     SharedPreferences prefs;
@@ -178,9 +182,9 @@ public class MainActivity extends Activity {
     void removeSite(int idx) { JSONArray a = sites(); a.remove(idx); saveSites(a); }
 
     void saveCurrent() {
-        String url = web == null ? null : web.getUrl();
-        if (url == null) return;
-        String name = web.getTitle();
+        String url = web == null ? null : curUrl;
+        if (url == null || url.startsWith("about:")) return;
+        String name = curTitle;
         if (name == null || name.isEmpty()) name = Uri.parse(url).getHost();
         JSONArray a = sites();
         for (int i = 0; i < a.length(); i++)
@@ -198,19 +202,21 @@ public class MainActivity extends Activity {
 
     // ---------- page ----------
     void buildWeb() {
-        web = new WebView(this);
-        WebSettings ws = web.getSettings();
-        ws.setJavaScriptEnabled(true);
-        ws.setDomStorageEnabled(true);
-        ws.setLoadWithOverviewMode(true);
-        ws.setUseWideViewPort(true);
-        ws.setBuiltInZoomControls(true);
-        ws.setDisplayZoomControls(false);
-        web.setWebViewClient(new WebViewClient() {
-            @Override public void onPageStarted(WebView v, String url, Bitmap f) { menuBtn.setAlpha(0.5f); }
-            @Override public void onPageFinished(WebView v, String url) { menuBtn.setAlpha(1f); }
+        if (runtime == null) runtime = GeckoRuntime.create(getApplicationContext());
+        session = new GeckoSession();
+        session.setProgressDelegate(new GeckoSession.ProgressDelegate() {
+            @Override public void onPageStart(GeckoSession s, String url) { curUrl = url; menuBtn.setAlpha(0.5f); }
+            @Override public void onPageStop(GeckoSession s, boolean ok) { menuBtn.setAlpha(1f); }
         });
-        web.setWebChromeClient(new WebChromeClient());
+        session.setContentDelegate(new GeckoSession.ContentDelegate() {
+            @Override public void onTitleChange(GeckoSession s, String title) { curTitle = title; }
+        });
+        session.setNavigationDelegate(new GeckoSession.NavigationDelegate() {
+            @Override public void onCanGoBack(GeckoSession s, boolean b) { canBack = b; }
+        });
+        session.open(runtime);
+        web = new GeckoView(this);
+        web.setSession(session);
         root.addView(web, new FrameLayout.LayoutParams(-1, -1));
 
         TextView b = new TextView(this);
@@ -238,7 +244,7 @@ public class MainActivity extends Activity {
         r1.addView(circle("←", "Back", () -> back()));
         r1.addView(circle("⌂", "Home", () -> showHome()));
         r2.addView(circle("⭐", "Save site", () -> saveCurrent()));
-        r2.addView(circle("⟳", "Reload", () -> web.reload()));
+        r2.addView(circle("⟳", "Reload", () -> session.reload()));
         grid.addView(r1);
         grid.addView(r2);
         menu.addView(grid, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
@@ -269,7 +275,7 @@ public class MainActivity extends Activity {
             return true;
         } catch (Throwable t) {
             web = null;
-            new AlertDialog.Builder(this).setMessage("This watch has no web engine yet.\n(" + t.getClass().getSimpleName() + ")")
+            new AlertDialog.Builder(this).setMessage("The web engine could not start.\n(" + t.getClass().getSimpleName() + ")")
                     .setPositiveButton("OK", null).show();
             return false;
         }
@@ -280,7 +286,7 @@ public class MainActivity extends Activity {
         home.setVisibility(View.GONE);
         web.setVisibility(View.VISIBLE);
         menuBtn.setVisibility(View.VISIBLE);
-        web.loadUrl(url);
+        session.loadUri(url);
         web.requestFocus();
     }
 
@@ -289,15 +295,15 @@ public class MainActivity extends Activity {
         menu.setVisibility(View.GONE);
         web.setVisibility(View.GONE);
         menuBtn.setVisibility(View.GONE);
-        web.stopLoading();
-        web.loadUrl("about:blank");
-        web.clearHistory();
+        session.stop();
+        session.loadUri("about:blank");
+        canBack = false;
         home.setVisibility(View.VISIBLE);
         home.requestFocus();
     }
 
     void back() {
-        if (web.canGoBack() && !"about:blank".equals(web.getUrl())) web.goBack();
+        if (canBack) session.goBack();
         else showHome();
     }
 
@@ -313,7 +319,7 @@ public class MainActivity extends Activity {
         if (e.getAction() == MotionEvent.ACTION_SCROLL && e.isFromSource(InputDevice.SOURCE_ROTARY_ENCODER)) {
             float d = -e.getAxisValue(MotionEvent.AXIS_SCROLL)
                     * ViewConfiguration.get(this).getScaledVerticalScrollFactor() * 1.5f;
-            if (web != null && web.getVisibility() == View.VISIBLE) web.scrollBy(0, Math.round(d));
+            if (web != null && web.getVisibility() == View.VISIBLE) session.getPanZoomController().scrollBy(ScreenLength.zero(), ScreenLength.fromPixels(d));
             else home.smoothScrollBy(0, Math.round(d));
             return true;
         }
