@@ -16,6 +16,7 @@ Su's own app store ON the watch (Galaxy Watch 8 Classic, Wear OS). Separate from
 - First install: Watch Installer 0.2 (`watch-installer/`, shared with Quillsong Watch) has an "Install Watch Vault" button.
 
 ## Status
+- 0.3.1 (2026-12-17): apps over 25 MB (HEAD size; unknown = also) request Wi-Fi via ConnectivityManager.requestNetwork(TRANSPORT_WIFI) and download over that Network until done, then release. Cancel button (in app, on the button, and in the notification). Line says "Wi-Fi on · 30% · …" (no symbol, Su).
 - 0.3.0 (2026-12-17): downloads run in DownloadService (foreground dataSync + notification with gold bar, wake lock), keep going when the app is closed, resume with HTTP Range, retry when the internet drops; kept in files/apks/<id>-<ver>.apk; done: installs if open, else "ready, tap to install" notification. For Browser (~290 MB). Picture background-download.png.
 - 0.2.3 (2026-12-16): swipe follows the finger live (one copy of each icon in a carousel, `pos` float); on release it glides to the nearer app; bezel clicks add up. Picture swipe-finger.png.
 - 0.2.2 (2026-12-16): swipe = shrink and grow (Su, picture swipe-steps.png): big icon shrinks to a small side icon, next one grows into the middle, text crossfades; side icons are whole small circles (no cut-off pages).
