@@ -53,10 +53,8 @@ public class MainActivity extends Activity {
         root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
         buildHome();
-        buildWeb();
-        buildMenu();
         setContentView(root);
-        showHome();
+        home.requestFocus();
     }
 
     int px(float d) { return Math.round(d * dp); }
@@ -180,7 +178,7 @@ public class MainActivity extends Activity {
     void removeSite(int idx) { JSONArray a = sites(); a.remove(idx); saveSites(a); }
 
     void saveCurrent() {
-        String url = web.getUrl();
+        String url = web == null ? null : web.getUrl();
         if (url == null) return;
         String name = web.getTitle();
         if (name == null || name.isEmpty()) name = Uri.parse(url).getHost();
@@ -262,7 +260,23 @@ public class MainActivity extends Activity {
         return t;
     }
 
+    /** Makes the web page part on first use. Some watches have no web engine: then say so instead of crashing. */
+    boolean ensureWeb() {
+        if (web != null) return true;
+        try {
+            buildWeb();
+            buildMenu();
+            return true;
+        } catch (Throwable t) {
+            web = null;
+            new AlertDialog.Builder(this).setMessage("This watch has no web engine yet.\n(" + t.getClass().getSimpleName() + ")")
+                    .setPositiveButton("OK", null).show();
+            return false;
+        }
+    }
+
     void open(String url) {
+        if (!ensureWeb()) return;
         home.setVisibility(View.GONE);
         web.setVisibility(View.VISIBLE);
         menuBtn.setVisibility(View.VISIBLE);
@@ -271,6 +285,7 @@ public class MainActivity extends Activity {
     }
 
     void showHome() {
+        if (web == null) { home.setVisibility(View.VISIBLE); return; }
         menu.setVisibility(View.GONE);
         web.setVisibility(View.GONE);
         menuBtn.setVisibility(View.GONE);
@@ -287,7 +302,8 @@ public class MainActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
-        if (menu.getVisibility() == View.VISIBLE) menu.setVisibility(View.GONE);
+        if (web == null) super.onBackPressed();
+        else if (menu.getVisibility() == View.VISIBLE) menu.setVisibility(View.GONE);
         else if (web.getVisibility() == View.VISIBLE) back();
         else super.onBackPressed();
     }
@@ -297,7 +313,7 @@ public class MainActivity extends Activity {
         if (e.getAction() == MotionEvent.ACTION_SCROLL && e.isFromSource(InputDevice.SOURCE_ROTARY_ENCODER)) {
             float d = -e.getAxisValue(MotionEvent.AXIS_SCROLL)
                     * ViewConfiguration.get(this).getScaledVerticalScrollFactor() * 1.5f;
-            if (web.getVisibility() == View.VISIBLE) web.scrollBy(0, Math.round(d));
+            if (web != null && web.getVisibility() == View.VISIBLE) web.scrollBy(0, Math.round(d));
             else home.smoothScrollBy(0, Math.round(d));
             return true;
         }
