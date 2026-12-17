@@ -154,6 +154,23 @@ public class MainActivity extends Activity {
     // ---------- My books: one big cover at a time ----------
     private List<Library.Book> shelf;
 
+    private boolean reloading, forceCovers;
+
+    /** ⟳ on My books: fresh book list + every cover again from the website. */
+    private void reloadAll() {
+        if (reloading) return;
+        reloading = true; forceCovers = true;
+        if (wSub != null) wSub.setText("Updating books and covers\u2026");
+        bg(() -> { Library.fetch(this); return null; }, r -> {
+            reloading = false;
+            if ("books".equals(screen)) showBooks();
+            loadCovers();
+        }, e -> {
+            reloading = false;
+            if ("books".equals(screen)) { showBooks(); if (wSub != null) wSub.setText("No internet \u2013 try again"); }
+        });
+    }
+
     private void refreshBooks(boolean show) {
         if (show) { LinearLayout l = page("books", "My books"); l.addView(text("Loading…", 22, MUTED, true), wrap(300, 0, 20)); }
         bg(() -> { Library.fetch(this); return null; }, r -> {
@@ -263,6 +280,11 @@ public class MainActivity extends Activity {
             wheelView.setCovers(views, sel);
         }
         f.addView(text(version(), 18, 0xFFBBBBBB, true), at(0, 14, 438, -2));
+        if ("books".equals(name)) {
+            TextView rl = circle("\u27F3", 24, v -> reloadAll());
+            if (reloading) rl.setAlpha(.5f);
+            f.addView(rl, at(197, 36, 44, 44));
+        }
         if (!"My books".equals(title)) {
             TextView t = text(title, 20, GOLD, true);
             t.setSingleLine(true); t.setEllipsize(TextUtils.TruncateAt.END);
@@ -661,6 +683,7 @@ public class MainActivity extends Activity {
         final String k = Net.prefs(this).getString("key", null);
         if (k == null) return;
         coversRunning = true;
+        final boolean force = forceCovers; forceCovers = false;
         final List<Library.Book> list = Library.sorted(this);
         new Thread(() -> {
             boolean any = false;
@@ -668,11 +691,18 @@ public class MainActivity extends Activity {
                 File f = coverFile(b.id);
                 if (b.cover == null) continue;
                 // got it already; an empty file = the website had none, asked again after a day
-                if (f.exists() && (f.length() > 0 || System.currentTimeMillis() - f.lastModified() < 86400000L)) continue;
+                // the cover's name on the website; a new name = the cover was changed there
+                File src = new File(f.getPath() + ".src");
+                String want = b.coverBook + "/" + b.cover;
+                String had = null;
+                try { if (src.exists()) had = new String(java.nio.file.Files.readAllBytes(src.toPath()), "UTF-8"); } catch (Exception ignored) {}
+                boolean same = want.equals(had);
+                if (!force && same && f.exists() && (f.length() > 0 || System.currentTimeMillis() - f.lastModified() < 3600000L)) continue;
+                try (FileOutputStream o2 = new FileOutputStream(src)) { o2.write(want.getBytes("UTF-8")); } catch (Exception ignored) {}
                 try {
                     f.getParentFile().mkdirs();
                     byte[] data = Net.bytes(Net.fileUrl(k, b.coverBook, b.cover));
-                    if (data == null) { new FileOutputStream(f).close(); continue; }
+                    if (data == null) { if (!f.exists() || f.length() == 0) new FileOutputStream(f).close(); continue; }
                     BitmapFactory.Options o = new BitmapFactory.Options();
                     o.inJustDecodeBounds = true;
                     BitmapFactory.decodeByteArray(data, 0, data.length, o);
@@ -688,7 +718,7 @@ public class MainActivity extends Activity {
             final boolean redraw = any;
             main.post(() -> {
                 coversRunning = false;
-                if (redraw && "books".equals(screen)) showBooks();
+                if ((redraw || force) && "books".equals(screen)) showBooks();
                 if (redraw && "series".equals(screen) && openSeries != null) showSeries(openSeries);
                 if (redraw && "player".equals(screen)) showPlayer();
             });

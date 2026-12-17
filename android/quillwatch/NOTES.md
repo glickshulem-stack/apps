@@ -26,3 +26,4 @@ A Wear OS app (Su's Galaxy Watch 8 Classic) that plays the books on the Quillson
 - Watch Installer 0.2 (2026-12-15, from the Watch Vault thread): also has an "Install Watch Vault" button (installs it + turns on its install permission with appops).
 - 0.5.0: My books has pause/play next to ⚙ (Su picked B); app opens on My books; back swipe stays in the app (OnBackInvokedCallback); "Play on" sheet on every play: watch speaker / connected Bluetooth / Connect a device (Wear BT settings; speaker-while-BT opens the system output switcher).
 - 0.6.0: ⬇ button on My books (between pause and ⚙): Whole series / Just this book with sizes; saving shows 'Saving book k of n · p%' + gold bar; ⬇ becomes ✕ to stop.
+- 0.7.0: ⟳ on My books (top) = fresh book list + re-download every cover. Covers remember their website name (<cover>.src) and re-download when it changes; empty covers retried hourly.
