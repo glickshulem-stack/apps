@@ -198,7 +198,8 @@ public class MainActivity extends Activity {
     static String toUrl(String q) {
         if (q.matches("(?i)^https?://.*")) return q;
         if (!q.contains(" ") && q.matches(".+\\.[a-zA-Z]{2,}(/.*)?")) return "https://" + q;
-        return "https://www.google.com/search?q=" + Uri.encode(q);
+        // Google results often stay white on the watch, so searches use the light DuckDuckGo page.
+        return "https://html.duckduckgo.com/html/?q=" + Uri.encode(q);
     }
 
     // ---------- page ----------
