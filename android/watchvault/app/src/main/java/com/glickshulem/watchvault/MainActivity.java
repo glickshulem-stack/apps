@@ -226,7 +226,8 @@ public class MainActivity extends Activity implements InstallReceiver.Listener {
         subLine.setMaxLines(2);
         stage.addView(subLine, at(70, SUB_Y, 298, -2));
 
-        String label = busy ? (have == null ? "Installing…" : "Updating…") : have == null ? "⬇ Install" : update ? "⬇ Update" : "Open";
+        boolean downloading = busy && a.id.equals(DownloadService.runningId);
+        String label = downloading ? "✕ Cancel" : busy ? (have == null ? "Installing…" : "Updating…") : have == null ? "⬇ Install" : update ? "⬇ Update" : "Open";
         boolean gold = !busy && (have == null || update);
         TextView b = text(label, 26, gold ? BTN_TEXT : GOLD_LIGHT);
         b.setTypeface(Typeface.DEFAULT_BOLD);
@@ -234,6 +235,7 @@ public class MainActivity extends Activity implements InstallReceiver.Listener {
         if (gold) b.setElevation(px(6));
         if (a.newest == null && have == null) b.setAlpha(.4f);
         b.setOnClickListener(v -> {
+            if (a.id.equals(DownloadService.runningId)) { DownloadService.cancel(this); return; }
             if (progress.containsKey(a.id)) return;
             if (have != null && !update) openApp(a);
             else if (a.newest != null) { File ready = readyFile(a); if (ready != null) installFile(a.id, ready); else start(a, false); }
@@ -401,7 +403,7 @@ public class MainActivity extends Activity implements InstallReceiver.Listener {
     private final DownloadService.Listener dl = new DownloadService.Listener() {
         @Override public void onProgress(String id, int pct, long done, long total) {
             progress.put(id, pct);
-            status.put(id, "Downloading " + pct + "% · " + DownloadService.mb(done) + (total > 0 ? " of " + DownloadService.mb(total) : ""));
+            status.put(id, (DownloadService.onWifi ? "Wi-Fi on · " : "Downloading ") + pct + "% · " + DownloadService.mb(done) + (total > 0 ? " of " + DownloadService.mb(total) : ""));
             if (id.equals(atId) && "stage".equals(screen)) {
                 ring.show(pct);
                 if (subLine != null) { subLine.setText(status.get(id)); subLine.setTextColor(GOLD_LIGHT); }
@@ -411,7 +413,10 @@ public class MainActivity extends Activity implements InstallReceiver.Listener {
             if (apk == null) { progress.remove(id); status.put(id, "Ready · tap Install"); redraw(); return; }
             installFile(id, apk);
         }
-        @Override public void onFailed(String id, String msg) { fail(id, msg); }
+        @Override public void onFailed(String id, String msg) {
+            if ("Cancelled".equals(msg)) { progress.remove(id); status.remove(id); ring.show(Ring.IDLE); redraw(); toast("Cancelled"); }
+            else fail(id, msg);
+        }
     };
 
     /** Install an APK the background download finished. */

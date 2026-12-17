@@ -13,6 +13,10 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.NetworkRequest;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -32,6 +36,10 @@ public class DownloadService extends Service {
     interface Listener { void onProgress(String id, int pct, long done, long total); void onReady(String id, File apk); void onFailed(String id, String msg); }
     static Listener listener;
     static volatile String runningId;
+    static volatile boolean cancelled, onWifi;
+    static final long WIFI_OVER = 25L * 1048576;     // bigger apps force Wi-Fi on until done (Su, 2026-12-17)
+    private Network wifi;
+    private ConnectivityManager.NetworkCallback wifiCb;
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private PowerManager.WakeLock wake;
@@ -45,13 +53,25 @@ public class DownloadService extends Service {
 
     static File apkFile(Context c, String id, String ver) { return new File(new File(c.getFilesDir(), "apks"), id + "-" + ver + ".apk"); }
 
+    static void cancel(Context c) {
+        if (runningId == null) return;
+        cancelled = true;
+        c.startService(new Intent(c, DownloadService.class).setAction("cancel"));
+    }
+
     @Override public int onStartCommand(Intent in, int flags, int startId) {
+        if (in != null && "cancel".equals(in.getAction())) {
+            cancelled = true;
+            if (worker != null) worker.interrupt();
+            return START_NOT_STICKY;
+        }
         if (in == null || runningId != null) {
             if (runningId == null) stopSelf();
             return START_NOT_STICKY;
         }
         String id = in.getStringExtra("id"), name = in.getStringExtra("name"), url = in.getStringExtra("url"), ver = in.getStringExtra("ver");
         runningId = id;
+        cancelled = false;
         channel();
         Notification n = progressNote(name, 0, 0, 0);
         if (Build.VERSION.SDK_INT >= 29) startForeground(NOTE, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
@@ -73,10 +93,14 @@ public class DownloadService extends Service {
         if (old != null) for (File o : old) if (!o.getName().startsWith(id + "-" + ver)) o.delete();
         String error = null;
         if (!f.exists()) {
+            long size = 0;
+            try { size = sizeOf(url); } catch (Exception ignored) { }
+            if (size == 0 || size > WIFI_OVER) holdWifi(name);
             int tries = 0;
             while (true) {
                 try { fetch(url, part, name, id); part.renameTo(f); break; }
                 catch (Exception e) {
+                    if (cancelled) { error = "Cancelled"; break; }
                     tries++;
                     String m = e.getMessage();
                     if (m != null && m.startsWith("!")) { error = m.substring(1); break; }
@@ -86,12 +110,16 @@ public class DownloadService extends Service {
                 }
             }
         }
+        releaseWifi();
+        if (cancelled) { part.delete(); f.delete(); }
         String fe = error;
         main.post(() -> {
             runningId = null;
             Listener l = listener;
             NotificationManager nm = getSystemService(NotificationManager.class);
-            if (fe != null) {
+            if (cancelled) {
+                if (l != null) l.onFailed(id, "Cancelled");
+            } else if (fe != null) {
                 if (l != null) l.onFailed(id, fe);
                 else nm.notify(READY, simple("Couldn't download " + name, fe, null));
             } else if (l != null && MainActivity.visible) {
@@ -112,7 +140,7 @@ public class DownloadService extends Service {
     private long lastNote;
     private void fetch(String url, File part, String name, String id) throws Exception {
         long have = part.exists() ? part.length() : 0;
-        HttpURLConnection h = Store.open(url);
+        HttpURLConnection h = open(url);
         h.setReadTimeout(45_000);
         if (have > 0) h.setRequestProperty("Range", "bytes=" + have + "-");
         int code = h.getResponseCode();
@@ -126,6 +154,7 @@ public class DownloadService extends Service {
             int n;
             long done = have;
             while ((n = in.read(buf)) > 0) {
+                if (cancelled) throw new IOException("cancelled");
                 o.write(buf, 0, n);
                 done += n;
                 long now = System.currentTimeMillis();
@@ -141,6 +170,61 @@ public class DownloadService extends Service {
         }
     }
 
+    private HttpURLConnection open(String url) throws IOException {
+        Network w = wifi;
+        if (w == null) return Store.open(url);
+        HttpURLConnection h = (HttpURLConnection) w.openConnection(new java.net.URL(url));
+        h.setConnectTimeout(15000);
+        h.setReadTimeout(30000);
+        h.setInstanceFollowRedirects(true);
+        h.setRequestProperty("User-Agent", "WatchVault");
+        // GitHub sends a redirect to another host; follow it on Wi-Fi too
+        int code = h.getResponseCode();
+        if (code >= 300 && code < 400 && h.getHeaderField("Location") != null) {
+            String to = h.getHeaderField("Location");
+            h.disconnect();
+            HttpURLConnection h2 = (HttpURLConnection) w.openConnection(new java.net.URL(to));
+            h2.setConnectTimeout(15000); h2.setReadTimeout(30000); h2.setRequestProperty("User-Agent", "WatchVault");
+            return h2;
+        }
+        h.disconnect();
+        h = (HttpURLConnection) w.openConnection(new java.net.URL(url));
+        h.setConnectTimeout(15000); h.setReadTimeout(30000); h.setInstanceFollowRedirects(true); h.setRequestProperty("User-Agent", "WatchVault");
+        return h;
+    }
+
+    private long sizeOf(String url) throws IOException {
+        HttpURLConnection h = Store.open(url);
+        h.setRequestMethod("HEAD");
+        long n = h.getContentLengthLong();
+        h.disconnect();
+        return Math.max(0, n);
+    }
+
+    /** Ask the watch for Wi-Fi and keep it on (Wear OS turns Wi-Fi on for us), waiting up to 30 s. */
+    private void holdWifi(String name) {
+        ConnectivityManager cm = getSystemService(ConnectivityManager.class);
+        java.util.concurrent.CountDownLatch got = new java.util.concurrent.CountDownLatch(1);
+        wifiCb = new ConnectivityManager.NetworkCallback() {
+            @Override public void onAvailable(Network n) { wifi = n; onWifi = true; got.countDown(); }
+            @Override public void onLost(Network n) { if (n.equals(wifi)) wifi = null; }
+        };
+        note(progressNote(name, -2, 0, 0));
+        try {
+            cm.requestNetwork(new NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                    .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build(), wifiCb);
+            got.await(30, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (Exception ignored) { }
+    }
+
+    private void releaseWifi() {
+        if (wifiCb == null) return;
+        try { getSystemService(ConnectivityManager.class).unregisterNetworkCallback(wifiCb); } catch (Exception ignored) { }
+        wifiCb = null;
+        wifi = null;
+        onWifi = false;
+    }
+
     private void channel() {
         NotificationManager nm = getSystemService(NotificationManager.class);
         if (nm.getNotificationChannel(CH) == null)
@@ -152,10 +236,13 @@ public class DownloadService extends Service {
     private Notification progressNote(String name, int pct, long done, long total) {
         Notification.Builder b = new Notification.Builder(this, CH).setSmallIcon(android.R.drawable.stat_sys_download)
                 .setContentTitle("Downloading " + name).setOngoing(true).setOnlyAlertOnce(true).setColor(MainActivity.GOLD);
-        if (pct < 0) b.setContentText("Waiting for internet…").setProgress(0, 0, true);
-        else b.setContentText(pct + "% · " + mb(done) + (total > 0 ? " of " + mb(total) : "")).setProgress(100, pct, false);
+        if (pct == -2) b.setContentText("Turning on Wi-Fi…").setProgress(0, 0, true);
+        else if (pct < 0) b.setContentText("Waiting for internet…").setProgress(0, 0, true);
+        else b.setContentText((wifi != null ? "Wi-Fi · " : "") + pct + "% · " + mb(done) + (total > 0 ? " of " + mb(total) : "")).setProgress(100, pct, false);
         Intent open = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         b.setContentIntent(PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
+        PendingIntent stop = PendingIntent.getService(this, 2, new Intent(this, DownloadService.class).setAction("cancel"), PendingIntent.FLAG_IMMUTABLE);
+        b.addAction(new Notification.Action.Builder(null, "✕ Cancel", stop).build());
         return b.build();
     }
 
@@ -170,6 +257,7 @@ public class DownloadService extends Service {
     static String mb(long b) { return (b / 1048576) + " MB"; }
 
     @Override public void onDestroy() {
+        releaseWifi();
         if (wake != null && wake.isHeld()) wake.release();
         super.onDestroy();
     }
