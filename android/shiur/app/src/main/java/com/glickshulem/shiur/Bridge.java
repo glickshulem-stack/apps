@@ -31,6 +31,11 @@ final class Bridge {
         else if (PlayerService.live != null) a.startService(i);
     }
 
+    /** Video playing or not: screen stays on and dims after 5 s (MainActivity). */
+    @JavascriptInterface public void vidPlaying(boolean on) {
+        a.runOnUiThread(() -> { if (a instanceof MainActivity) ((MainActivity) a).setVideoPlaying(on); });
+    }
+
     /** Downloads the podcast feed, then calls onFeed(xml) or onFeedError(msg). */
     @JavascriptInterface public void loadFeed() {
         new Thread(() -> {
@@ -65,6 +70,30 @@ final class Bridge {
             try { t = new JSONObject(get("https://www.youtube.com/oembed?format=json&url=" + Uri.encode("https://www.youtube.com/watch?v=" + id))).optString("title", ""); }
             catch (Exception ignored) {}
             js("onYtTitle(" + JSONObject.quote(id) + "," + JSONObject.quote(t) + ")");
+        }).start();
+    }
+
+    /** YouTube search (fallback for old shiurim past the playlist's first 200): calls onYtSearch(key, [{id,title,ago}]). */
+    @JavascriptInterface public void ytSearch(String key, String q) {
+        new Thread(() -> {
+            org.json.JSONArray out = new org.json.JSONArray();
+            try {
+                String html = get("https://www.youtube.com/results?hl=en&search_query=" + Uri.encode(q));
+                java.util.regex.Matcher m = java.util.regex.Pattern.compile("\"videoRenderer\":\\{\"videoId\":\"([\\w-]{11})\"").matcher(html);
+                while (m.find() && out.length() < 20) {
+                    int from = m.end(), to = Math.min(html.length(), from + 4000);
+                    String part = html.substring(from, to);
+                    java.util.regex.Matcher t = java.util.regex.Pattern.compile("\"title\":\\{\"runs\":\\[\\{\"text\":\"((?:[^\"\\\\]|\\\\.)*)\"").matcher(part);
+                    java.util.regex.Matcher a = java.util.regex.Pattern.compile("\"publishedTimeText\":\\{\"simpleText\":\"([^\"]*)\"").matcher(part);
+                    if (!t.find()) continue;
+                    JSONObject o = new JSONObject();
+                    o.put("id", m.group(1));
+                    o.put("title", new JSONObject("{\"t\":\"" + t.group(1) + "\"}").getString("t"));
+                    o.put("ago", a.find() ? a.group(1) : "");
+                    out.put(o);
+                }
+            } catch (Exception ignored) {}
+            js("onYtSearch(" + JSONObject.quote(key) + "," + out + ")");
         }).start();
     }
 

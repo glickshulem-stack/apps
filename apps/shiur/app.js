@@ -2,7 +2,7 @@
 // Shiurim come from the public podcast feed (the same one YouTube Music uses).
 // In the APK, audio plays in the app's own player service (keeps going with the screen off);
 // the window.Shiur bridge is in android/shiur/.../Bridge.java.
-const VERSION = '0.8.9';
+const VERSION = '0.9.0';
 const FEED = 'https://anchor.fm/s/10b182c00/podcast/rss';
 const SPEEDS = [1, 1.25, 1.5, 2];
 const SPEED_LIST = [0.75, 1, 1.25, 1.5, 1.75, 2];   // tablet: speed button opens this list
@@ -686,18 +686,36 @@ async function ytList() {
     setTimeout(() => fin(null), 20000);
   });
 }
+// YouTube search on the device: old shiurim are past the 200 videos the playlist player gives (0.9.0)
+const ytSWait = {};
+window.onYtSearch = (k, list) => { (ytSWait[k] || []).forEach(f => f(list || [])); delete ytSWait[k]; };
+const ytSearch = q => new Promise(res => { if (!S.ytSearch) return res([]); const k = 'q' + Math.random(); ytSWait[k] = [res]; S.ytSearch(k, q); setTimeout(() => window.onYtSearch(k, []), 20000); });
+const isOld = e => Date.now() - new Date(e.date) > 200 * DAY;
+async function searchEp(n) {
+  const r = await ytSearch('Reb Yoel Lebovits Chok Ep. ' + n);
+  const hit = r.find(v => epOf(v.title) === n); if (hit) { ytMap[n] = hit.id; store.set('shiur-ytmap', ytMap); }
+  return hit ? hit.id : null;
+}
+async function searchName(e, w) {
+  const r = await ytSearch([...w].join(' ') + ' Reb Yoel Lebovits'), en = isEn(e), old = isOld(e);
+  const ok = r.filter(v => /english/i.test(v.title) === en && (v.title.match(/[\u05d0-\u05ea]{3,}/g) || []).some(x => w.has(x)));
+  const hit = ok.find(v => /year/i.test(v.ago) === old) || null;
+  if (hit) { ytMap['n:' + e.id] = hit.id; store.set('shiur-ytmap', ytMap); }
+  return hit ? hit.id : null;
+}
 // A shiur's video, found by its episode number: guess its place in the playlist, read that video's title, step until the number matches.
 const finding = {};
 // A special shiur has no number: look for a recent playlist video sharing a Hebrew word of its title (0.8.6).
 async function findByName(e) {
   if (ytMap['n:' + e.id]) return ytMap['n:' + e.id];
   const w = heWords(e); if (!w.size) return null;
+  if (isOld(e)) return searchName(e, w);
   const ids = await ytList(); const en = isEn(e);
   for (let i = 0; i < Math.min(10, ids.length); i++) {
     const t = await ytTitle(ids[i]); if (!t || /english/i.test(t) !== en) continue;
     if ((t.match(/[\u05d0-\u05ea]{3,}/g) || []).some(x => w.has(x))) { ytMap['n:' + e.id] = ids[i]; store.set('shiur-ytmap', ytMap); return ids[i]; }
   }
-  return null;
+  return searchName(e, w);
 }
 function findVideo(e) {
   if (e && !e.ep) return findByName(e).catch(() => null);
@@ -706,7 +724,7 @@ function findVideo(e) {
   if (finding[e.ep]) return finding[e.ep];
   return finding[e.ep] = (async () => {
     try {
-      const ids = await ytList(); if (!ids.length) return null;
+      const ids = await ytList(); if (!ids.length) return await searchEp(e.ep);
       const num = async i => { const n = epOf(await ytTitle(ids[i])); if (n && !ytMap[n]) { ytMap[n] = ids[i]; store.set('shiur-ytmap', ytMap); } return n; };
       // The ends of the playlist can be special videos with no "(Ep. N)" (0.8.5 fix): step inward to a numbered one.
       let ia = 0, ib = ids.length - 1, a = null, b = null;
@@ -722,7 +740,7 @@ function findVideo(e) {
         if (n === e.ep) break;
         const next = i + (up ? e.ep - n : n - e.ep); if (next === i) break; i = next;
       }
-      return ytMap[e.ep] || null;
+      return ytMap[e.ep] || await searchEp(e.ep);
     } catch (err) { return null; } finally { delete finding[e.ep]; }
   })();
 }
@@ -764,7 +782,7 @@ async function startVideo() {
   ytPlayer = new YT.Player('yt', { videoId: id, playerVars: { start: Math.floor(from / 1000), autoplay: 1, playsinline: 1, rel: 0, iv_load_policy: 3, origin: location.origin }, events: {
     onReady: ev => { vidQuiet = Date.now() + 4000; vidSpeed(); ev.target.playVideo(); },
     onPlaybackRateChange: ev => vidRate(ev.data),
-    onStateChange: ev => { if (ev.data === 1 || ev.data === 3) vidQuiet = Math.max(vidQuiet, Date.now() + 3000); if (ev.data === 1) { vidSpeed(); setTimeout(vidSpeed, 1000); if (!vid.prepped) { vid.prepped = true; vidPrep(); } } poll(); if (ev.data === 0) { S.setDone(e.id, true); refreshMarks(); stopVideo(true); poll(); } },
+    onStateChange: ev => { if (S.vidPlaying && ev.data >= 0 && ev.data <= 3) S.vidPlaying(ev.data === 1 || ev.data === 3); if (ev.data === 1 || ev.data === 3) vidQuiet = Math.max(vidQuiet, Date.now() + 3000); if (ev.data === 1) { vidSpeed(); setTimeout(vidSpeed, 1000); if (!vid.prepped) { vid.prepped = true; vidPrep(); } } poll(); if (ev.data === 0) { S.setDone(e.id, true); refreshMarks(); stopVideo(true); poll(); } },
     onError: ev => {
       const t = Math.floor(from / 1000); stopVideo(false);
       if (ev.data === 101 || ev.data === 150 || ev.data >= 152) { toast('דער וידעא עפנט זיך אין YouTube'); if (S.openUrl) S.openUrl('https://www.youtube.com/watch?v=' + id + '&t=' + t + 's'); }
@@ -773,6 +791,7 @@ async function startVideo() {
   render(); return true;
 }
 function stopVideo(ended) {
+  if (S.vidPlaying) S.vidPlaying(false);
   if (!vid) return;
   if (!ended) { const t = vidTime(); if (t > 0) { savePos(vid.e.id, t); marks.pos[vid.e.id] = t; } }
   try { ytPlayer.destroy(); } catch (e) {}
@@ -858,29 +877,46 @@ function wheelVal(id) {
   [...kids].forEach((k, j) => k.classList.toggle('sel', j === i));
   return kids[i] ? kids[i].textContent : '';
 }
+// Day label of one shiur: "יום ב׳", "ליל שישי", or the special's own name
+function dayLabel(e) {
+  const h = hebrewTitle(e.title, e.full), r = h ? h.rest : '';
+  if (/ליל\s*שישי/.test(r)) return 'ליל שישי';
+  const m = r.match(/יום\s+([א-ז])/); if (m) return 'יום ' + m[1] + '׳';
+  return '★ ' + (r || plainTitle(e)).split(' - ')[0].slice(0, 22);
+}
+const dayRank = t => t === 'ליל שישי' ? 4.5 : t[0] === '★' ? 9 : 'אבגדהוז'.indexOf(t.split(' ')[1].charAt(0));
+let wheelCur = {};
+function setWheel(id, items, keep) {
+  const old = wheelCur[id]; fillWheel(id, items); wheelCur[id + 'list'] = items.join('|');
+  const i = Math.max(0, items.indexOf(keep !== undefined ? keep : old));
+  $(id).scrollTop = i * 46; wheelCur[id] = items[i] || '';
+}
+// Everything that really exists for the chosen year / parsha (Su 2026-12-20)
+const weekEps = (P, Y) => wheelData.ws.filter(w => w.name === P).flatMap(w => w.eps).filter(e => yearOf(e) === Y);
+function parshasOf(Y) {
+  const n = [...new Set(wheelData.ws.filter(w => /[\u0590-\u05ff]/.test(w.name) && w.eps.some(e => yearOf(e) === Y)).map(w => w.name))];
+  return n.sort((x, y) => (PARSHA_ORDER.indexOf(x) + 1 || 99) - (PARSHA_ORDER.indexOf(y) + 1 || 99));
+}
+const daysOf = (P, Y) => [...new Set(weekEps(P, Y).map(dayLabel))].sort((x, y) => dayRank(x) - dayRank(y));
 function openFind() {
-  const ws = weeksOf(eps), names = [...new Set(ws.map(w => w.name).filter(n => /[\u0590-\u05ff]/.test(n)))];
-  const days = ['א', 'ב', 'ג', 'ד', 'ה', 'ו', 'ז'].map(l => l === 'ז' ? 'שבת' : 'יום ' + l + '׳');
   const years = [...new Set(eps.map(yearOf).filter(Boolean))];
-  wheelData = { ws };
-  fillWheel('w-p', names); fillWheel('w-d', days); fillWheel('w-y', years);
+  wheelData = { ws: weeksOf(eps) }; wheelCur = {};
+  const t = eps[0], Y = t ? yearOf(t) : years[0], P = t ? parsha(t) : '';
   $('search').hidden = false;
-  // Start on today's shiur
-  const t = eps[0]; if (t) {
-    const wi = names.indexOf(parsha(t)), di = 'אבגדהוז'.indexOf(dayLetter(t)), yi = years.indexOf(yearOf(t));
-    $('w-p').scrollTop = Math.max(0, wi) * 46; $('w-d').scrollTop = Math.max(0, di) * 46; $('w-y').scrollTop = Math.max(0, yi) * 46;
-  }
+  setWheel('w-y', years, Y);
+  setWheel('w-p', parshasOf(Y), P);
+  setWheel('w-d', daysOf(wheelCur['w-p'], Y), t ? dayLabel(t) : undefined);
   setTimeout(findPick, 50);
 }
 function findPick() {
   if (!wheelData) return;
-  const P = wheelVal('w-p'), D = wheelVal('w-d'), Y = wheelVal('w-y');
-  const L = D === 'שבת' ? 'ז' : (D.split(' ')[1] || '').charAt(0);
-  const inWeek = wheelData.ws.filter(w => w.name === P).flatMap(w => w.eps);
-  const hits = inWeek.filter(e => dayLetter(e) === L && yearOf(e) === Y);
-  const near = hits.length ? hits : inWeek.filter(e => yearOf(e) === Y);
-  $('find-res').innerHTML = hits.length ? hits.map(libRow).join('') :
-    `<div class="muted" style="text-align:center;margin-top:14px">קיין שיעור פאר דעם טאג${near.length ? ' · אנדערע טעג פון דער וואך:' : ''}</div>` + near.slice(0, 3).map(libRow).join('');
+  const Y = wheelVal('w-y');
+  if (Y !== wheelCur['w-y']) { wheelCur['w-y'] = Y; const l = parshasOf(Y); if (l.join('|') !== wheelCur['w-plist']) setWheel('w-p', l); }
+  const P = wheelVal('w-p');
+  if (P !== wheelCur['w-p'] || Y !== wheelCur.lastY) { wheelCur['w-p'] = P; wheelCur.lastY = Y; const l = daysOf(P, Y); if (l.join('|') !== wheelCur['w-dlist']) setWheel('w-d', l); }
+  const D = wheelVal('w-d'); wheelCur['w-d'] = D;
+  const hits = weekEps(P, Y).filter(e => dayLabel(e) === D);
+  $('find-res').innerHTML = hits.length ? hits.map(libRow).join('') : '<div class="muted" style="text-align:center;margin-top:14px">קיין שיעור</div>';
 }
 $('find').onclick = $('find2').onclick = openFind;
 $('find-res').onclick = ev => {

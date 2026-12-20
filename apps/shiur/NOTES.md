@@ -40,6 +40,7 @@
 - 0.8.7: a special posted in a newer week (Sat night = Sunday) starts that week, named by the next parsha (PARSHA_ORDER).
 - 0.8.8: today card shows the new week's parsha on Sunday before its first shiur is out (todayParsha).
 - 0.8.9: 🔍 search (next to ⚙, phone + tablet): 3 scroll wheels פרשה/טאג/יאר, results play on tap. Video/audio = two-part gold switch like אידיש/English.
+- 0.9.0: video keeps screen on; 5 s after last touch screen dims to saved level (default 30%); touch = normal again. Full screen: swipe up/down on left third sets the level (gold bar). MainActivity.dispatchTouchEvent + S.vidPlaying. Search wheels follow year: parshas of that year only, days = what the week has (ליל שישי, extras ★, no שבת). Old videos: S.ytSearch fallback (playlist API gives only 200; untested here, YouTube blocked).
 
 Before:  0.3.0 = parsha names in Hebrew letters (day in English), Today's shiur + 'Up next' (oldest not finished) pinned on top, phone player choice in Settings (Small bar [default, ✕ closes] / Tap to open / On top), background fills the screen.
 
