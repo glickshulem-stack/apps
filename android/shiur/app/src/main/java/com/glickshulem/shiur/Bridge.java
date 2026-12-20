@@ -44,12 +44,13 @@ final class Bridge {
         }).start();
     }
 
-    static String get(String url) throws Exception {
+    static String get(String url) throws Exception { return get(url, "ChokLRebYoel-App"); }
+    static String get(String url, String ua) throws Exception {
         for (int hop = 0; hop < 5; hop++) {
             HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
             c.setConnectTimeout(15000); c.setReadTimeout(30000);
             c.setInstanceFollowRedirects(false);
-            c.setRequestProperty("User-Agent", "ChokLRebYoel-App");
+            c.setRequestProperty("User-Agent", ua); c.setRequestProperty("Accept-Language", "en-US,en;q=0.9"); c.setRequestProperty("Cookie", "CONSENT=YES+1; SOCS=CAI");
             int code = c.getResponseCode();
             if (code >= 300 && code < 400 && c.getHeaderField("Location") != null) { url = new URL(new URL(url), c.getHeaderField("Location")).toString(); c.disconnect(); continue; }
             if (code != 200) throw new Exception("HTTP " + code);
@@ -78,7 +79,7 @@ final class Bridge {
         new Thread(() -> {
             org.json.JSONArray out = new org.json.JSONArray();
             try {
-                String html = get("https://www.youtube.com/results?hl=en&search_query=" + Uri.encode(q));
+                String html = get("https://www.youtube.com/results?hl=en&gl=US&search_query=" + Uri.encode(q), "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36");
                 java.util.regex.Matcher m = java.util.regex.Pattern.compile("\"videoRenderer\":\\{\"videoId\":\"([\\w-]{11})\"").matcher(html);
                 while (m.find() && out.length() < 20) {
                     int from = m.end(), to = Math.min(html.length(), from + 4000);

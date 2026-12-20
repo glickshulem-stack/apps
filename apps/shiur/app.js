@@ -2,7 +2,7 @@
 // Shiurim come from the public podcast feed (the same one YouTube Music uses).
 // In the APK, audio plays in the app's own player service (keeps going with the screen off);
 // the window.Shiur bridge is in android/shiur/.../Bridge.java.
-const VERSION = '0.9.0';
+const VERSION = '0.9.1';
 const FEED = 'https://anchor.fm/s/10b182c00/podcast/rss';
 const SPEEDS = [1, 1.25, 1.5, 2];
 const SPEED_LIST = [0.75, 1, 1.25, 1.5, 1.75, 2];   // tablet: speed button opens this list
@@ -696,10 +696,16 @@ async function searchEp(n) {
   const hit = r.find(v => epOf(v.title) === n); if (hit) { ytMap[n] = hit.id; store.set('shiur-ytmap', ytMap); }
   return hit ? hit.id : null;
 }
-async function searchName(e, w) {
-  const r = await ytSearch([...w].join(' ') + ' Reb Yoel Lebovits'), en = isEn(e), old = isOld(e);
-  const ok = r.filter(v => /english/i.test(v.title) === en && (v.title.match(/[\u05d0-\u05ea]{3,}/g) || []).some(x => w.has(x)));
-  const hit = ok.find(v => /year/i.test(v.ago) === old) || null;
+// Words that say something about a special (Hebrew 3+ letters, English 4+), without the show's own name
+const COMMON = /^(chok|yisrael|yisroel|lyisrael|lyisroel|lebovits|yoel|english|subtitles|with|from|that|this|the|and|for|יואל|חק|לר|תשפ|לרבי)$/i;
+const keyWords = t => new Set((String(t).toLowerCase().replace(/['’]/g, '').match(/[\u05d0-\u05ea]{3,}|[a-z]{4,}/g) || []).filter(x => !COMMON.test(x)));
+async function searchName(e) {
+  const w = keyWords(e.full || e.title), en = isEn(e), old = isOld(e);
+  if (!w.size) return null;
+  const r = await ytSearch([...w].slice(0, 6).join(' ') + ' Reb Yoel Lebovits');
+  const score = v => [...keyWords(v.title)].filter(x => w.has(x)).length;
+  const ok = r.filter(v => score(v) >= Math.min(2, w.size)).sort((x, y) => score(y) - score(x));
+  const hit = ok.find(v => /year/i.test(v.ago) === old && /english/i.test(v.title) === en) || ok.find(v => /year/i.test(v.ago) === old) || ok[0] || null;
   if (hit) { ytMap['n:' + e.id] = hit.id; store.set('shiur-ytmap', ytMap); }
   return hit ? hit.id : null;
 }
@@ -708,14 +714,13 @@ const finding = {};
 // A special shiur has no number: look for a recent playlist video sharing a Hebrew word of its title (0.8.6).
 async function findByName(e) {
   if (ytMap['n:' + e.id]) return ytMap['n:' + e.id];
-  const w = heWords(e); if (!w.size) return null;
-  if (isOld(e)) return searchName(e, w);
+  const w = heWords(e); if (!w.size || isOld(e)) return searchName(e);
   const ids = await ytList(); const en = isEn(e);
   for (let i = 0; i < Math.min(10, ids.length); i++) {
     const t = await ytTitle(ids[i]); if (!t || /english/i.test(t) !== en) continue;
     if ((t.match(/[\u05d0-\u05ea]{3,}/g) || []).some(x => w.has(x))) { ytMap['n:' + e.id] = ids[i]; store.set('shiur-ytmap', ytMap); return ids[i]; }
   }
-  return searchName(e, w);
+  return searchName(e);
 }
 function findVideo(e) {
   if (e && !e.ep) return findByName(e).catch(() => null);
@@ -895,13 +900,13 @@ function setWheel(id, items, keep) {
 const weekEps = (P, Y) => wheelData.ws.filter(w => w.name === P).flatMap(w => w.eps).filter(e => yearOf(e) === Y);
 function parshasOf(Y) {
   const n = [...new Set(wheelData.ws.filter(w => /[\u0590-\u05ff]/.test(w.name) && w.eps.some(e => yearOf(e) === Y)).map(w => w.name))];
-  return n.sort((x, y) => (PARSHA_ORDER.indexOf(x) + 1 || 99) - (PARSHA_ORDER.indexOf(y) + 1 || 99));
+  return n.sort((x, y) => (PARSHA_ORDER.indexOf(y) + 1 || 99) - (PARSHA_ORDER.indexOf(x) + 1 || 99));   // newest on top (Su 2026-12-20)
 }
 const daysOf = (P, Y) => [...new Set(weekEps(P, Y).map(dayLabel))].sort((x, y) => dayRank(x) - dayRank(y));
 function openFind() {
   const years = [...new Set(eps.map(yearOf).filter(Boolean))];
   wheelData = { ws: weeksOf(eps) }; wheelCur = {};
-  const t = eps[0], Y = t ? yearOf(t) : years[0], P = t ? parsha(t) : '';
+  const t = eps[0], Y = t ? yearOf(t) : years[0], P = wheelData.ws[0] ? wheelData.ws[0].name : '';
   $('search').hidden = false;
   setWheel('w-y', years, Y);
   setWheel('w-p', parshasOf(Y), P);
@@ -925,4 +930,7 @@ $('find-res').onclick = ev => {
   if (b.dataset.act === 'check') { setDone(e, !isDone(e)); findPick(); return; }
   if (b.dataset.act === 'lang') store.set('shiur-lang', b.dataset.l);
   playEp(pickLang(e)); setTimeout(poll, 150); $('search').hidden = true;
+  // Show that shiur's week in the middle and on the weeks list (Su 2026-12-20)
+  const w = weeksOf(eps).find(x => x.eps.some(y => y.id === e.id || (y.alt && y.alt.id === e.id)));
+  if (w) { selWeek = wkKey(w); render(); $('list').scrollTop = 0; const r = document.querySelector('#wk-list .wk-row.on'); if (r) r.scrollIntoView({ block: 'center' }); }
 };
