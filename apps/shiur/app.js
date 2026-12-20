@@ -2,7 +2,7 @@
 // Shiurim come from the public podcast feed (the same one YouTube Music uses).
 // In the APK, audio plays in the app's own player service (keeps going with the screen off);
 // the window.Shiur bridge is in android/shiur/.../Bridge.java.
-const VERSION = '0.8.5';
+const VERSION = '0.8.6';
 const FEED = 'https://anchor.fm/s/10b182c00/podcast/rss';
 const SPEEDS = [1, 1.25, 1.5, 2];
 const SPEED_LIST = [0.75, 1, 1.25, 1.5, 1.75, 2];   // tablet: speed button opens this list
@@ -260,8 +260,12 @@ const parsha = e => { const t = splitTitle(e.title), h = hebrewTitle(e.title, e.
 function weeksOf(list) {
   const out = [];
   // A special shiur (no parsha in its title) stays in the week it came out in.
-  list.forEach(e => { const p = parsha(e), w = out[out.length - 1], he = /[\u0590-\u05ff]/.test(p);
-    if (w && (w.name === p || !he)) w.eps.push(e); else out.push({ name: p, eps: [e] }); });
+  // A title with no known parsha (e.g. "ואני אין איך יעקב") is special too, not a week name (0.8.6).
+  let wait = [];
+  list.forEach(e => { const h = hebrewTitle(e.title, e.full), p = parsha(e), w = out[out.length - 1];
+    if (!h) { if (w) w.eps.push(e); else wait.push(e); return; }
+    if (w && w.name === p) w.eps.push(e); else { out.push({ name: p, eps: [...wait, e] }); wait = []; } });
+  if (wait.length) out.push({ name: parsha(wait[0]), eps: wait });
   return out;
 }
 function weekLabel(w) {
@@ -673,8 +677,20 @@ async function ytList() {
 }
 // A shiur's video, found by its episode number: guess its place in the playlist, read that video's title, step until the number matches.
 const finding = {};
+// A special shiur has no number: look for a recent playlist video sharing a Hebrew word of its title (0.8.6).
+async function findByName(e) {
+  if (ytMap['n:' + e.id]) return ytMap['n:' + e.id];
+  const w = heWords(e); if (!w.size) return null;
+  const ids = await ytList(); const en = isEn(e);
+  for (let i = 0; i < Math.min(10, ids.length); i++) {
+    const t = await ytTitle(ids[i]); if (!t || /english/i.test(t) !== en) continue;
+    if ((t.match(/[\u05d0-\u05ea]{3,}/g) || []).some(x => w.has(x))) { ytMap['n:' + e.id] = ids[i]; store.set('shiur-ytmap', ytMap); return ids[i]; }
+  }
+  return null;
+}
 function findVideo(e) {
-  if (!e || !e.ep) return Promise.resolve(null);
+  if (e && !e.ep) return findByName(e).catch(() => null);
+  if (!e) return Promise.resolve(null);
   if (ytMap[e.ep]) return Promise.resolve(ytMap[e.ep]);
   if (finding[e.ep]) return finding[e.ep];
   return finding[e.ep] = (async () => {
