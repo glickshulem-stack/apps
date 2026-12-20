@@ -306,3 +306,8 @@ body.video-on .player .art, body.video-on .player .controls { display:none; }   
 .days button.on { background:linear-gradient(180deg,#f6dc9c,#c9993f); border-color:#c9993f; color:#2a1d10; }
 .days-new { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-top:12px; }
 .days-new b { font-size:15px; }
+
+/* Language buttons (0.8.4) */
+.lang { display:flex; gap:4px; margin-right:auto; }
+.lang button { padding:6px 10px; border-radius:10px; background:var(--input); border:1px solid var(--line); color:var(--muted); font-size:13px; }
+.lang button.on { background:linear-gradient(180deg,#f6dc9c,#c9993f); color:#2a1d10; font-weight:700; border-color:#c9993f; }

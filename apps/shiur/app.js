@@ -2,7 +2,7 @@
 // Shiurim come from the public podcast feed (the same one YouTube Music uses).
 // In the APK, audio plays in the app's own player service (keeps going with the screen off);
 // the window.Shiur bridge is in android/shiur/.../Bridge.java.
-const VERSION = '0.8.3';
+const VERSION = '0.8.4';
 const FEED = 'https://anchor.fm/s/10b182c00/podcast/rss';
 const SPEEDS = [1, 1.25, 1.5, 2];
 const SPEED_LIST = [0.75, 1, 1.25, 1.5, 1.75, 2];   // tablet: speed button opens this list
@@ -84,6 +84,22 @@ function parseFeed(xml) {
     };
   }).filter(e => e.url).sort((a, b) => b.date - a.date);
 }
+// Same shiur in Yiddish and English (Su 2026-12-20): one row, the English one hangs on it as e.alt.
+const isEn = e => /english/i.test(e.full || e.title);
+const heWords = e => new Set(((e.full || e.title).match(/[\u05d0-\u05ea]{3,}/g) || []));
+function groupLangs(list) {
+  const out = list.filter(e => !isEn(e));
+  list.filter(isEn).forEach(en => {
+    const w = heWords(en);
+    const mate = out.find(o => !o.alt && Math.abs(o.date - en.date) < 1.5 * DAY && [...heWords(o)].some(x => w.has(x)));
+    if (mate) mate.alt = en; else out.push(en);
+  });
+  return out.sort((a, b) => b.date - a.date);
+}
+const pickLang = e => (e.alt && store.get('shiur-lang', 'yi') === 'en') ? e.alt : e;
+const isCur = e => st.id === e.id || (e.alt && st.id === e.alt.id);
+const langBtns = e => e.alt ? `<span class="lang">${[['yi', 'אידיש', e], ['en', 'English', e.alt]].map(([l, n, v]) =>
+  `<button data-act="lang" data-l="${l}" class="${pickLang(e) === v ? 'on' : ''}">${n}</button>`).join('')}</span>` : '';
 function parseDur(s) {
   if (!s) return 0; const p = s.split(':').map(Number);
   return p.reduce((t, n) => t * 60 + (n || 0), 0);
@@ -91,7 +107,7 @@ function parseDur(s) {
 window.onFeed = xml => {
   // The daily reminder (Android) reads the feed itself; it needs the parsha names in Hebrew letters.
   try { S.setNames && S.setNames(JSON.stringify(PARSHA_HE)); } catch (x) {}
-  const list = parseFeed(xml);
+  const list = groupLangs(parseFeed(xml));
   if (!list.length) return window.onFeedError('empty');
   const before = eps.length && eps[0].id;
   eps = list; store.set('shiur-eps', eps);
@@ -169,7 +185,7 @@ const showTitle = e => { const h = hebrewTitle(e.title, e.full), sp = !h && spec
 const plainTitle = e => { const h = hebrewTitle(e.title, e.full); return h ? h.he + (h.rest ? ' · ' + h.rest : '') : specialHe(e.full || e.title) || e.title; };
 const weekName = w => /[\u0590-\u05ff]/.test(w.name) ? `<span class="he" dir="rtl">${esc(w.name)}</span>` : esc(w.name);
 // ---- Helpers ----
-const byId = id => eps.find(e => e.id === id);
+const byId = id => eps.find(e => e.id === id) || eps.map(e => e.alt).find(a => a && a.id === id);
 const isDone = e => !!marks.done[e.id];
 const posOf = e => (st.id === e.id ? st.pos : marks.pos[e.id]) || 0;
 const durOf = e => (st.id === e.id && st.dur ? st.dur : marks.dur[e.id] || e.dur) || 0;
@@ -255,7 +271,7 @@ function weekLabel(w) {
 }
 let openWeeks = new Set(store.get('shiur-open', []));
 function epCard(e, pick) {
-  const fin = isDone(e), pos = posOf(e), dur = durOf(e), cur = st.id === e.id;
+  const fin = isDone(e), pos = posOf(e), dur = durOf(e), cur = isCur(e);
   const p = !fin && dur ? Math.min(1, pos / dur) : fin ? 1 : 0;
   let sub = [day(e.date), e.ep ? 'שיעור ' + e.ep : ''].filter(Boolean).join(' · ');
   sub += !fin && pos > 30000 && dur ? ` · <span class="left">נאך ${long(dur - pos)}</span>` : dur ? ' · ' + long(dur) : '';
@@ -263,7 +279,7 @@ function epCard(e, pick) {
   return `<div class="ep${fin ? ' finished' : ''}${cur ? ' current' : ''}${pick ? ' pick' : ''}" data-id="${esc(e.id)}">
     <button class="ring" data-act="play" style="--p:${Math.round(p * 360)}deg" aria-label="שפילן"><span>${cur && st.playing ? '❚❚' : '▶'}</span></button>
     <button class="ep-main" data-act="play">${tag}<div class="ep-title">${showTitle(e)}</div><div class="ep-sub">${sub}</div></button>
-    <button class="check${fin ? ' on' : ''}" data-act="check" aria-label="${fin ? 'פארטיג' : 'צייכענען פארטיג'}">${fin ? '✓' : ''}</button>
+    ${langBtns(e)}<button class="check${fin ? ' on' : ''}" data-act="check" aria-label="${fin ? 'פארטיג' : 'צייכענען פארטיג'}">${fin ? '✓' : ''}</button>
   </div>`;
 }
 let showPrev = false, prevCount = 6;   // older weeks: hidden until asked for, then a few more each time you scroll down
@@ -375,7 +391,7 @@ function dayLetter(e) {
   return '★';
 }
 function libRow(e) {
-  const fin = isDone(e), pos = posOf(e), dur = durOf(e), cur = vid ? vid.e.id === e.id : st.id === e.id;
+  const fin = isDone(e), pos = posOf(e), dur = durOf(e), cur = vid ? (vid.e.id === e.id || (e.alt && vid.e.id === e.alt.id)) : isCur(e);
   const h = hebrewTitle(e.title, e.full), di = dayIdx(e), wd = YI_DAYS[di === null ? new Date(e.date).getDay() : di];
   const title = h && h.rest ? `<span class="he" dir="rtl">${esc(h.rest)}</span> · ${wd}` : showTitle(e);
   let sub = [e.ep ? 'שיעור ' + e.ep : '', dur ? long(dur) : ''].filter(Boolean).join(' · ');
@@ -385,7 +401,7 @@ function libRow(e) {
     <button class="num" data-act="play" aria-label="שפילן">${dayLetter(e)}</button>
     <button class="ep-main" data-act="play"><div class="ep-title">${title}</div><div class="ep-sub">${sub}</div></button>
     ${isToday(e) ? '<span class="today-tag">היינט</span>' : ''}
-    <button class="check${fin ? ' on' : ''}" data-act="check" aria-label="${fin ? 'פארטיג' : 'צייכענען פארטיג'}">${fin ? '✓' : ''}</button>
+    ${langBtns(e)}<button class="check${fin ? ' on' : ''}" data-act="check" aria-label="${fin ? 'פארטיג' : 'צייכענען פארטיג'}">${fin ? '✓' : ''}</button>
     ${p > 0 ? `<i class="pline" style="width:${p}%"></i>` : ''}
   </div>`;
 }
@@ -487,10 +503,12 @@ $('rows').onclick = ev => {
   if (wk) { const k = wk.dataset.week; openWeeks.has(k) ? openWeeks.delete(k) : openWeeks.add(k); store.set('shiur-open', [...openWeeks]); renderList(); return; }
   const b = ev.target.closest('[data-act]'); if (!b) return;
   const e = byId(b.closest('.ep').dataset.id); if (!e) return;
-  if (b.dataset.act === 'check') setDone(e, !isDone(e));
-  else if (vid && vid.e.id === e.id) vidToggle();
-  else if (st.id === e.id) { if (playerMode === 'page' && phone() && b.classList.contains('ep-main')) openPlayer(true); else S.toggle(); setTimeout(poll, 150); }
-  else { playEp(e); setTimeout(poll, 150); }
+  if (b.dataset.act === 'check') { setDone(e, !isDone(e)); return; }
+  if (b.dataset.act === 'lang') { store.set('shiur-lang', b.dataset.l); const v = pickLang(e); if (st.id !== v.id) { playEp(v); setTimeout(poll, 150); } renderList(); return; }
+  const v = pickLang(e);
+  if (vid && (vid.e.id === e.id || vid.e.id === v.id)) vidToggle();
+  else if (st.id === v.id) { if (playerMode === 'page' && phone() && b.classList.contains('ep-main')) openPlayer(true); else S.toggle(); setTimeout(poll, 150); }
+  else { playEp(v); setTimeout(poll, 150); }
 };
 
 // ---- Where are you up to ----
