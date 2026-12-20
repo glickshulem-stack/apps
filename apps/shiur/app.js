@@ -2,7 +2,7 @@
 // Shiurim come from the public podcast feed (the same one YouTube Music uses).
 // In the APK, audio plays in the app's own player service (keeps going with the screen off);
 // the window.Shiur bridge is in android/shiur/.../Bridge.java.
-const VERSION = '0.8.8';
+const VERSION = '0.8.9';
 const FEED = 'https://anchor.fm/s/10b182c00/podcast/rss';
 const SPEEDS = [1, 1.25, 1.5, 2];
 const SPEED_LIST = [0.75, 1, 1.25, 1.5, 1.75, 2];   // tablet: speed button opens this list
@@ -730,7 +730,7 @@ function findVideo(e) {
 function checkVideo(e) {
   if (vid || !e || vidFor === e.id) return;
   vidFor = e.id; $('p-vid').hidden = true;
-  findVideo(e).then(id => { if (vidFor === e.id && !vid) $('p-vid').hidden = !id; });
+  findVideo(e).then(id => { if (vidFor === e.id && !vid) { $('p-vid').hidden = $('p-novid').hidden = !id; avMark(); } });
 }
 const vidTime = () => { try { return ytPlayer.getCurrentTime() * 1000; } catch (e) { return 0; } };
 const vidPlaying = () => { try { return ytPlayer.getPlayerState() === 1; } catch (e) { return false; } };
@@ -759,7 +759,7 @@ async function startVideo() {
   const from = (st.id === e.id ? st.pos : posOf(e)) || 0;
   vid = { e, id }; lastPlayed = e.id; store.set('shiur-mode', 'video'); store.set('shiur-last', e.id);
   document.body.classList.add('video-on'); $('p-video').hidden = false; $('p-video').innerHTML = '<div id="yt"></div>';   // YouTube's own look and buttons (Su prefers it)
-  $('p-vid').hidden = true; $('p-novid').hidden = false;
+  $('p-vid').hidden = false; $('p-novid').hidden = false; avMark();
   if (phone()) openPlayer(true);
   ytPlayer = new YT.Player('yt', { videoId: id, playerVars: { start: Math.floor(from / 1000), autoplay: 1, playsinline: 1, rel: 0, iv_load_policy: 3, origin: location.origin }, events: {
     onReady: ev => { vidQuiet = Date.now() + 4000; vidSpeed(); ev.target.playVideo(); },
@@ -777,12 +777,14 @@ function stopVideo(ended) {
   if (!ended) { const t = vidTime(); if (t > 0) { savePos(vid.e.id, t); marks.pos[vid.e.id] = t; } }
   try { ytPlayer.destroy(); } catch (e) {}
   ytPlayer = null; vid = null; vidResume = false; vidFor = null;
-  document.body.classList.remove('video-on'); $('p-video').hidden = true; $('p-video').innerHTML = ''; $('p-novid').hidden = true;
+  document.body.classList.remove('video-on'); $('p-video').hidden = true; $('p-video').innerHTML = ''; avMark();
   render();
 }
-$('p-vid').onclick = startVideo;
+// Video / audio as two buttons, gold = the one you're on (Su 2026-12-20).
+function avMark() { $('p-vid').classList.toggle('on', !!vid); $('p-novid').classList.toggle('on', !vid); }
+$('p-vid').onclick = () => { if (!vid) startVideo(); };
 // Audio only: the audio goes on from the same spot without stopping.
-$('p-novid').onclick = () => {
+$('p-novid').onclick = () => { if (!vid) return;
   if (!vid) return; const e = vid.e, t = vidTime(), on = vidPlaying(); store.set('shiur-mode', 'audio');
   stopVideo(false);
   if (on) { S.seekTo(Math.round(t)); playEp(e, true); }
@@ -843,3 +845,48 @@ const setTop = () => document.documentElement.style.setProperty('--hdr', documen
 setTop(); addEventListener('resize', () => { setTop(); render(); });
 $('ver').textContent = $('ver2').textContent = 'v' + VERSION.replace(/\.0$/, '');
 refreshMarks(); render(); checkFeed(true);
+
+// ---- Search with scroll wheels: parsha, day, year (Su 2026-12-20) ----
+const yearOf = e => { try { const y = +new Intl.DateTimeFormat('en-u-ca-hebrew', { year: 'numeric' }).formatToParts(new Date(e.date)).find(x => x.type === 'year').value; return gematria(y % 1000); } catch (x) { return ''; } };
+let wheelData = null;
+function fillWheel(id, items) {
+  const el = $(id); el.innerHTML = items.map(t => `<div>${esc(t)}</div>`).join('');
+  let tm; el.onscroll = () => { clearTimeout(tm); tm = setTimeout(findPick, 120); };
+}
+function wheelVal(id) {
+  const el = $(id), i = Math.round(el.scrollTop / 46), kids = el.children;
+  [...kids].forEach((k, j) => k.classList.toggle('sel', j === i));
+  return kids[i] ? kids[i].textContent : '';
+}
+function openFind() {
+  const ws = weeksOf(eps), names = [...new Set(ws.map(w => w.name).filter(n => /[\u0590-\u05ff]/.test(n)))];
+  const days = ['א', 'ב', 'ג', 'ד', 'ה', 'ו', 'ז'].map(l => l === 'ז' ? 'שבת' : 'יום ' + l + '׳');
+  const years = [...new Set(eps.map(yearOf).filter(Boolean))];
+  wheelData = { ws };
+  fillWheel('w-p', names); fillWheel('w-d', days); fillWheel('w-y', years);
+  $('search').hidden = false;
+  // Start on today's shiur
+  const t = eps[0]; if (t) {
+    const wi = names.indexOf(parsha(t)), di = 'אבגדהוז'.indexOf(dayLetter(t)), yi = years.indexOf(yearOf(t));
+    $('w-p').scrollTop = Math.max(0, wi) * 46; $('w-d').scrollTop = Math.max(0, di) * 46; $('w-y').scrollTop = Math.max(0, yi) * 46;
+  }
+  setTimeout(findPick, 50);
+}
+function findPick() {
+  if (!wheelData) return;
+  const P = wheelVal('w-p'), D = wheelVal('w-d'), Y = wheelVal('w-y');
+  const L = D === 'שבת' ? 'ז' : (D.split(' ')[1] || '').charAt(0);
+  const inWeek = wheelData.ws.filter(w => w.name === P).flatMap(w => w.eps);
+  const hits = inWeek.filter(e => dayLetter(e) === L && yearOf(e) === Y);
+  const near = hits.length ? hits : inWeek.filter(e => yearOf(e) === Y);
+  $('find-res').innerHTML = hits.length ? hits.map(libRow).join('') :
+    `<div class="muted" style="text-align:center;margin-top:14px">קיין שיעור פאר דעם טאג${near.length ? ' · אנדערע טעג פון דער וואך:' : ''}</div>` + near.slice(0, 3).map(libRow).join('');
+}
+$('find').onclick = $('find2').onclick = openFind;
+$('find-res').onclick = ev => {
+  const b = ev.target.closest('[data-act]'); if (!b) return;
+  const e = byId(b.closest('.ep').dataset.id); if (!e) return;
+  if (b.dataset.act === 'check') { setDone(e, !isDone(e)); findPick(); return; }
+  if (b.dataset.act === 'lang') store.set('shiur-lang', b.dataset.l);
+  playEp(pickLang(e)); setTimeout(poll, 150); $('search').hidden = true;
+};

@@ -19,14 +19,14 @@
   </div>
   <div class="topright">
     <span class="ver" id="ver"></span>
-    <button class="icon-btn" id="gear" aria-label="סעטינגס">⚙</button>
+    <button class="icon-btn" id="find" aria-label="זוכן">🔍</button><button class="icon-btn" id="gear" aria-label="סעטינגס">⚙</button>
   </div>
 </header>
 
 <main class="layout">
   <aside class="weeks" id="weeks">
     <div class="wk-list" id="wk-list"></div>
-    <div class="wk-foot"><button class="icon-btn" id="gear2" aria-label="סעטינגס">⚙</button><span class="ver" id="ver2"></span></div>
+    <div class="wk-foot"><button class="icon-btn" id="gear2" aria-label="סעטינגס">⚙</button><button class="icon-btn" id="find2" aria-label="זוכן">🔍</button><span class="ver" id="ver2"></span></div>
   </aside>
   <section class="list" id="list">
     <div class="today" id="today"></div>
@@ -61,8 +61,7 @@
     <div class="extra">
       <button class="speed-btn" id="p-speedbtn">▾ 1x</button>
       <div class="speed-pop" id="speed-pop" hidden></div>
-      <button class="ghost vid-btn" id="p-vid" hidden>🎬 וידעא</button>
-      <button class="ghost vid-btn" id="p-novid" hidden>🎧 נאר הערן</button>
+      <span class="lang av"><button id="p-vid" hidden>🎬 ווידעא</button><button id="p-novid" hidden>🎧 נאר הערן</button></span>
       <div class="speeds" id="speeds">
         <button data-s="1">1x</button><button data-s="1.25">1.25x</button><button data-s="1.5">1.5x</button><button data-s="2">2x</button>
       </div>
@@ -77,6 +76,15 @@
   <button class="mini-x" id="m-close" aria-label="פארמאכן">✕</button>
 </div>
 
+<!-- Search: three scroll wheels (Su 2026-12-20) -->
+<div class="sheet-bg" id="search" hidden>
+  <div class="sheet">
+    <div class="sheet-head"><h3 class="serif" style="color:#f3d58f">🔍 זוכן א שיעור</h3><button class="icon-btn" data-close>✕</button></div>
+    <div class="wheels"><div class="band"></div><div class="wheel" id="w-p"></div><div class="wheel" id="w-d"></div><div class="wheel" id="w-y"></div></div>
+    <div class="wheel-heads"><span>פרשה</span><span>טאג</span><span>יאר</span></div>
+    <div id="find-res"></div>
+  </div>
+</div>
 <!-- Settings -->
 <div class="sheet-bg" id="settings" hidden>
   <div class="sheet">
