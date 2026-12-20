@@ -31,6 +31,11 @@ final class Bridge {
         else if (PlayerService.live != null) a.startService(i);
     }
 
+    /** Video playing or not: screen stays on and dims after 5 s (MainActivity). */
+    @JavascriptInterface public void vidPlaying(boolean on) {
+        a.runOnUiThread(() -> { if (a instanceof MainActivity) ((MainActivity) a).setVideoPlaying(on); });
+    }
+
     /** Downloads the podcast feed, then calls onFeed(xml) or onFeedError(msg). */
     @JavascriptInterface public void loadFeed() {
         new Thread(() -> {

@@ -2,7 +2,7 @@
 // Shiurim come from the public podcast feed (the same one YouTube Music uses).
 // In the APK, audio plays in the app's own player service (keeps going with the screen off);
 // the window.Shiur bridge is in android/shiur/.../Bridge.java.
-const VERSION = '0.8.9';
+const VERSION = '0.9.0';
 const FEED = 'https://anchor.fm/s/10b182c00/podcast/rss';
 const SPEEDS = [1, 1.25, 1.5, 2];
 const SPEED_LIST = [0.75, 1, 1.25, 1.5, 1.75, 2];   // tablet: speed button opens this list
@@ -764,7 +764,7 @@ async function startVideo() {
   ytPlayer = new YT.Player('yt', { videoId: id, playerVars: { start: Math.floor(from / 1000), autoplay: 1, playsinline: 1, rel: 0, iv_load_policy: 3, origin: location.origin }, events: {
     onReady: ev => { vidQuiet = Date.now() + 4000; vidSpeed(); ev.target.playVideo(); },
     onPlaybackRateChange: ev => vidRate(ev.data),
-    onStateChange: ev => { if (ev.data === 1 || ev.data === 3) vidQuiet = Math.max(vidQuiet, Date.now() + 3000); if (ev.data === 1) { vidSpeed(); setTimeout(vidSpeed, 1000); if (!vid.prepped) { vid.prepped = true; vidPrep(); } } poll(); if (ev.data === 0) { S.setDone(e.id, true); refreshMarks(); stopVideo(true); poll(); } },
+    onStateChange: ev => { if (S.vidPlaying && ev.data >= 0 && ev.data <= 3) S.vidPlaying(ev.data === 1 || ev.data === 3); if (ev.data === 1 || ev.data === 3) vidQuiet = Math.max(vidQuiet, Date.now() + 3000); if (ev.data === 1) { vidSpeed(); setTimeout(vidSpeed, 1000); if (!vid.prepped) { vid.prepped = true; vidPrep(); } } poll(); if (ev.data === 0) { S.setDone(e.id, true); refreshMarks(); stopVideo(true); poll(); } },
     onError: ev => {
       const t = Math.floor(from / 1000); stopVideo(false);
       if (ev.data === 101 || ev.data === 150 || ev.data >= 152) { toast('דער וידעא עפנט זיך אין YouTube'); if (S.openUrl) S.openUrl('https://www.youtube.com/watch?v=' + id + '&t=' + t + 's'); }
@@ -773,6 +773,7 @@ async function startVideo() {
   render(); return true;
 }
 function stopVideo(ended) {
+  if (S.vidPlaying) S.vidPlaying(false);
   if (!vid) return;
   if (!ended) { const t = vidTime(); if (t > 0) { savePos(vid.e.id, t); marks.pos[vid.e.id] = t; } }
   try { ytPlayer.destroy(); } catch (e) {}
