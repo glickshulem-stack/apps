@@ -311,3 +311,18 @@ body.video-on .player .art, body.video-on .player .controls { display:none; }   
 .lang { display:flex; gap:4px; margin-right:auto; }
 .lang button { padding:6px 10px; border-radius:10px; background:var(--input); border:1px solid var(--line); color:var(--muted); font-size:13px; }
 .lang button.on { background:linear-gradient(180deg,#f6dc9c,#c9993f); color:#2a1d10; font-weight:700; border-color:#c9993f; }
+
+/* Search wheels (0.8.9) */
+.wheels { position:relative; display:flex; height:230px; margin-top:8px; background:var(--input); border-radius:18px; overflow:hidden; }
+.wheel { flex:1; overflow-y:scroll; scroll-snap-type:y mandatory; padding:92px 0; scrollbar-width:none; text-align:center;
+  -webkit-mask-image:linear-gradient(transparent,#000 35%,#000 65%,transparent); mask-image:linear-gradient(transparent,#000 35%,#000 65%,transparent); }
+.wheel::-webkit-scrollbar { display:none; }
+.wheel div { height:46px; line-height:46px; scroll-snap-align:center; font-size:18px; color:var(--muted); white-space:nowrap; }
+.wheel div.sel { color:#f3d58f; font-size:22px; font-weight:800; }
+.wheels .band { position:absolute; left:8px; right:8px; top:92px; height:46px; border-top:1px solid #e2bc6a; border-bottom:1px solid #e2bc6a; border-radius:10px; pointer-events:none; }
+.wheel-heads { display:flex; text-align:center; color:var(--muted); font-size:13px; margin-top:4px; } .wheel-heads span { flex:1; }
+#find-res .ep { margin-top:12px; }
+.lang.av { margin-right:0; }
+#find-res .ep { display:flex; align-items:center; gap:12px; padding:10px 12px; border-radius:18px; background:var(--card); position:relative; overflow:hidden; }
+#find-res .num { width:44px; height:44px; flex:none; border-radius:12px; background:#1e2a44; color:#f3d58f; font-size:22px; font-weight:700; border:0; }
+#find-res .ep-main { flex:1; text-align:right; background:none; border:0; color:inherit; }
