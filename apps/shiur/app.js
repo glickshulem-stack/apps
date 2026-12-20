@@ -2,7 +2,7 @@
 // Shiurim come from the public podcast feed (the same one YouTube Music uses).
 // In the APK, audio plays in the app's own player service (keeps going with the screen off);
 // the window.Shiur bridge is in android/shiur/.../Bridge.java.
-const VERSION = '0.9.1';
+const VERSION = '0.9.2';
 const FEED = 'https://anchor.fm/s/10b182c00/podcast/rss';
 const SPEEDS = [1, 1.25, 1.5, 2];
 const SPEED_LIST = [0.75, 1, 1.25, 1.5, 1.75, 2];   // tablet: speed button opens this list
@@ -887,7 +887,7 @@ function dayLabel(e) {
   const h = hebrewTitle(e.title, e.full), r = h ? h.rest : '';
   if (/ליל\s*שישי/.test(r)) return 'ליל שישי';
   const m = r.match(/יום\s+([א-ז])/); if (m) return 'יום ' + m[1] + '׳';
-  return '★ ' + (r || plainTitle(e)).split(' - ')[0].slice(0, 22);
+  return '★ ' + (r || plainTitle(e)).split(' - ')[0].split(/\s+/)[0].slice(0, 12);
 }
 const dayRank = t => t === 'ליל שישי' ? 4.5 : t[0] === '★' ? 9 : 'אבגדהוז'.indexOf(t.split(' ')[1].charAt(0));
 let wheelCur = {};
@@ -899,8 +899,8 @@ function setWheel(id, items, keep) {
 // Everything that really exists for the chosen year / parsha (Su 2026-12-20)
 const weekEps = (P, Y) => wheelData.ws.filter(w => w.name === P).flatMap(w => w.eps).filter(e => yearOf(e) === Y);
 function parshasOf(Y) {
-  const n = [...new Set(wheelData.ws.filter(w => /[\u0590-\u05ff]/.test(w.name) && w.eps.some(e => yearOf(e) === Y)).map(w => w.name))];
-  return n.sort((x, y) => (PARSHA_ORDER.indexOf(y) + 1 || 99) - (PARSHA_ORDER.indexOf(x) + 1 || 99));   // newest on top (Su 2026-12-20)
+  // Newest week on top, by the real dates (so האזינו from Tishrei sits at the bottom of the year) (Su 2026-12-20)
+  return [...new Set(wheelData.ws.filter(w => /[\u0590-\u05ff]/.test(w.name) && w.eps.some(e => yearOf(e) === Y)).map(w => w.name))];
 }
 const daysOf = (P, Y) => [...new Set(weekEps(P, Y).map(dayLabel))].sort((x, y) => dayRank(x) - dayRank(y));
 function openFind() {
