@@ -2,7 +2,7 @@
 // Shiurim come from the public podcast feed (the same one YouTube Music uses).
 // In the APK, audio plays in the app's own player service (keeps going with the screen off);
 // the window.Shiur bridge is in android/shiur/.../Bridge.java.
-const VERSION = '0.8.7';
+const VERSION = '0.8.8';
 const FEED = 'https://anchor.fm/s/10b182c00/podcast/rss';
 const SPEEDS = [1, 1.25, 1.5, 2];
 const SPEED_LIST = [0.75, 1, 1.25, 1.5, 1.75, 2];   // tablet: speed button opens this list
@@ -258,6 +258,8 @@ function renderPlayer() {
 // Same Hebrew name = same week, however the English is spelled ("Re'eh" / "Reeh").
 const parsha = e => { const t = splitTitle(e.title), h = hebrewTitle(e.title, e.full); return h ? h.he : t.name + (t.part ? ' ' + 'I'.repeat(t.part) : ''); };
 const weekStart = t => { const d = new Date(t + 6 * 3600000); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - d.getDay()); return +d; };
+// Today's parsha: if a new week began and its first shiur isn't out yet, it's the next parsha (0.8.7).
+const todayParsha = w => (w && weekStart(Date.now()) > weekStart(w.eps[0].date) && nextParsha(w.name)) || (w && w.name);
 const PARSHA_ORDER = [...new Set(Object.values(PARSHA_HE))];
 const nextParsha = he => { const i = PARSHA_ORDER.indexOf(he.split('-').pop()); return i >= 0 ? PARSHA_ORDER[(i + 1) % PARSHA_ORDER.length] : null; };
 function weeksOf(list) {
@@ -344,7 +346,7 @@ const hhmm = d => d.getHours() + ':' + String(d.getMinutes()).padStart(2, '0');
 function renderToday() {
   const now = new Date(), wd = now.getDay();
   const dayName = YI_DAYS[now.getDay()];
-  const w = eps.length ? weeksOf(eps)[0] : null, h = w && /[\u0590-\u05ff]/.test(w.name) ? { he: w.name } : null;
+  const w = eps.length ? weeksOf(eps)[0] : null, tp = todayParsha(w), h = tp && /[\u0590-\u05ff]/.test(tp) ? { he: tp } : null;
   const dayNo = wd === 6 ? 'שבת קודש' : 'יום ' + HE_DAY[wd + 1];
   let heb = ''; try {
     const parts = new Intl.DateTimeFormat('en-u-ca-hebrew', { day: 'numeric', month: 'numeric', year: 'numeric' }).formatToParts(now);
@@ -428,7 +430,7 @@ function renderLib() {
   const nDone = w.eps.filter(isDone).length, first = w === weeks[0];
   let heb = ''; try { heb = heDate(now, true); } catch (e) {}
   $('today-card').innerHTML = `<div class="lt-day serif">${YI_DAYS[wd]}</div>
-    <div class="lt-week"><span class="serif">פרשת ${weekName(weeks[0])}</span> · ${dayNo}</div>
+    <div class="lt-week"><span class="serif he" dir="rtl">פרשת ${esc(todayParsha(weeks[0]))}</span> · ${dayNo}</div>
     <div class="lt-date">${heb ? `<span dir="rtl">${heb}</span> · ` : ''}${now.getDate()} ${YI_MONTHS[now.getMonth()]} ${now.getFullYear()}</div>`;
   const html = `<div class="lib-title">
       <div class="lt-day serif">פרשת ${weekName(w)}</div>
