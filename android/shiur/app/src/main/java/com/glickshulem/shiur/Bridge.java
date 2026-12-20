@@ -73,6 +73,30 @@ final class Bridge {
         }).start();
     }
 
+    /** YouTube search (fallback for old shiurim past the playlist's first 200): calls onYtSearch(key, [{id,title,ago}]). */
+    @JavascriptInterface public void ytSearch(String key, String q) {
+        new Thread(() -> {
+            org.json.JSONArray out = new org.json.JSONArray();
+            try {
+                String html = get("https://www.youtube.com/results?hl=en&search_query=" + Uri.encode(q));
+                java.util.regex.Matcher m = java.util.regex.Pattern.compile("\"videoRenderer\":\\{\"videoId\":\"([\\w-]{11})\"").matcher(html);
+                while (m.find() && out.length() < 20) {
+                    int from = m.end(), to = Math.min(html.length(), from + 4000);
+                    String part = html.substring(from, to);
+                    java.util.regex.Matcher t = java.util.regex.Pattern.compile("\"title\":\\{\"runs\":\\[\\{\"text\":\"((?:[^\"\\\\]|\\\\.)*)\"").matcher(part);
+                    java.util.regex.Matcher a = java.util.regex.Pattern.compile("\"publishedTimeText\":\\{\"simpleText\":\"([^\"]*)\"").matcher(part);
+                    if (!t.find()) continue;
+                    JSONObject o = new JSONObject();
+                    o.put("id", m.group(1));
+                    o.put("title", new JSONObject("{\"t\":\"" + t.group(1) + "\"}").getString("t"));
+                    o.put("ago", a.find() ? a.group(1) : "");
+                    out.put(o);
+                }
+            } catch (Exception ignored) {}
+            js("onYtSearch(" + JSONObject.quote(key) + "," + out + ")");
+        }).start();
+    }
+
     /** Opens a link outside the app (YouTube app or browser). */
     @JavascriptInterface public void openUrl(String url) {
         a.runOnUiThread(() -> { try { a.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); } catch (Exception ignored) {} });
