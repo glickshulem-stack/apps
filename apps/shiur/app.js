@@ -2,7 +2,7 @@
 // Shiurim come from the public podcast feed (the same one YouTube Music uses).
 // In the APK, audio plays in the app's own player service (keeps going with the screen off);
 // the window.Shiur bridge is in android/shiur/.../Bridge.java.
-const VERSION = '0.8.4';
+const VERSION = '0.8.5';
 const FEED = 'https://anchor.fm/s/10b182c00/podcast/rss';
 const SPEEDS = [1, 1.25, 1.5, 2];
 const SPEED_LIST = [0.75, 1, 1.25, 1.5, 1.75, 2];   // tablet: speed button opens this list
@@ -681,12 +681,17 @@ function findVideo(e) {
     try {
       const ids = await ytList(); if (!ids.length) return null;
       const num = async i => { const n = epOf(await ytTitle(ids[i])); if (n && !ytMap[n]) { ytMap[n] = ids[i]; store.set('shiur-ytmap', ytMap); } return n; };
-      const a = await num(0), b = ids.length > 1 ? await num(ids.length - 1) : a;
-      if (!a || !b) return null;
-      const up = b >= a; let i = up ? e.ep - a : a - e.ep;
-      for (let k = 0; k < 6 && !ytMap[e.ep]; k++) {
+      // The ends of the playlist can be special videos with no "(Ep. N)" (0.8.5 fix): step inward to a numbered one.
+      let ia = 0, ib = ids.length - 1, a = null, b = null;
+      for (; ia <= ib && ia < 8 && !(a = await num(ia)); ia++);
+      for (; ib >= ia && ids.length - 1 - ib < 8 && !(b = await num(ib)); ib--);
+      if (!a) return null; if (!b) { b = a; ib = ia; }
+      const up = b >= a; let i = ia + (up ? e.ep - a : a - e.ep);
+      for (let k = 0; k < 8 && !ytMap[e.ep]; k++) {
         i = Math.max(0, Math.min(ids.length - 1, i));
-        const n = await num(i); if (!n) break;
+        let n = await num(i);
+        for (let j = 1; !n && j < 4; j++) { const t = Math.min(ids.length - 1, i + j); n = await num(t); if (n) i = t; }
+        if (!n) break;
         if (n === e.ep) break;
         const next = i + (up ? e.ep - n : n - e.ep); if (next === i) break; i = next;
       }

@@ -35,6 +35,7 @@
 - 0.8.2: day names come from the title (feed posts Sunday's shiur Saturday night, so it said שבת קודש); 'היינט' uses it too. Reminder says which shiur: 'פרשת מקץ · יום ה׳ · ל׳ כסלו' (Su picked style 2); app sends parsha names to Android (S.setNames), Reminder.java reads the feed.
 - 0.8.3: reminder days (Su picked style 3): day buttons א-ש (default Sun-Fri) + switch 'נאר ווען ס׳איז דא א נייער שיעור' (skips if feed has no shiur for today in last 36h; reminds anyway if feed unreachable). Row title now just 'דערמאנונג'.
 - 0.8.4: same shiur in Yiddish + English (title has 'English', shares a Hebrew word, within 1.5 days) = one row with אידיש/English buttons (Su picked); choice remembered in 'shiur-lang'.
+- 0.8.5: video fix: findVideo steps inward when a playlist end is a special video without '(Ep. N)' (that hid 🎬 on all days).
 
 Before:  0.3.0 = parsha names in Hebrew letters (day in English), Today's shiur + 'Up next' (oldest not finished) pinned on top, phone player choice in Settings (Small bar [default, ✕ closes] / Tap to open / On top), background fills the screen.
 
