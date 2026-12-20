@@ -37,6 +37,7 @@
 - 0.8.4: same shiur in Yiddish + English (title has 'English', shares a Hebrew word, within 1.5 days) = one row with אידיש/English buttons (Su picked); choice remembered in 'shiur-lang'.
 - 0.8.5: video fix: findVideo steps inward when a playlist end is a special video without '(Ep. N)' (that hid 🎬 on all days).
 - 0.8.6: special shiurim (no known parsha) join the current week instead of naming one; their video is found by a shared Hebrew word among the newest 10 playlist titles (English version matches English titles).
+- 0.8.7: a special posted in a newer week (Sat night = Sunday) starts that week, named by the next parsha (PARSHA_ORDER).
 
 Before:  0.3.0 = parsha names in Hebrew letters (day in English), Today's shiur + 'Up next' (oldest not finished) pinned on top, phone player choice in Settings (Small bar [default, ✕ closes] / Tap to open / On top), background fills the screen.
 

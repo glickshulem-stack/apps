@@ -2,7 +2,7 @@
 // Shiurim come from the public podcast feed (the same one YouTube Music uses).
 // In the APK, audio plays in the app's own player service (keeps going with the screen off);
 // the window.Shiur bridge is in android/shiur/.../Bridge.java.
-const VERSION = '0.8.6';
+const VERSION = '0.8.7';
 const FEED = 'https://anchor.fm/s/10b182c00/podcast/rss';
 const SPEEDS = [1, 1.25, 1.5, 2];
 const SPEED_LIST = [0.75, 1, 1.25, 1.5, 1.75, 2];   // tablet: speed button opens this list
@@ -257,6 +257,9 @@ function renderPlayer() {
 // Weeks: shiurim of the same parsha in a row form one week (newest first).
 // Same Hebrew name = same week, however the English is spelled ("Re'eh" / "Reeh").
 const parsha = e => { const t = splitTitle(e.title), h = hebrewTitle(e.title, e.full); return h ? h.he : t.name + (t.part ? ' ' + 'I'.repeat(t.part) : ''); };
+const weekStart = t => { const d = new Date(t + 6 * 3600000); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - d.getDay()); return +d; };
+const PARSHA_ORDER = [...new Set(Object.values(PARSHA_HE))];
+const nextParsha = he => { const i = PARSHA_ORDER.indexOf(he.split('-').pop()); return i >= 0 ? PARSHA_ORDER[(i + 1) % PARSHA_ORDER.length] : null; };
 function weeksOf(list) {
   const out = [];
   // A special shiur (no parsha in its title) stays in the week it came out in.
@@ -264,7 +267,13 @@ function weeksOf(list) {
   let wait = [];
   list.forEach(e => { const h = hebrewTitle(e.title, e.full), p = parsha(e), w = out[out.length - 1];
     if (!h) { if (w) w.eps.push(e); else wait.push(e); return; }
-    if (w && w.name === p) w.eps.push(e); else { out.push({ name: p, eps: [...wait, e] }); wait = []; } });
+    if (w && w.name === p) w.eps.push(e);
+    else {
+      // Specials from a newer week (Saturday night counts as Sunday) get the next parsha's week, not last week's (0.8.7).
+      const newer = wait.filter(x => weekStart(x.date) > weekStart(e.date));
+      if (newer.length) out.push({ name: nextParsha(p) || parsha(newer[0]), eps: newer });
+      out.push({ name: p, eps: [...wait.filter(x => !newer.includes(x)), e] }); wait = [];
+    } });
   if (wait.length) out.push({ name: parsha(wait[0]), eps: wait });
   return out;
 }
