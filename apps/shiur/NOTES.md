@@ -42,6 +42,7 @@
 - 0.8.9: 🔍 search (next to ⚙, phone + tablet): 3 scroll wheels פרשה/טאג/יאר, results play on tap. Video/audio = two-part gold switch like אידיש/English.
 - 0.9.0: video keeps screen on; 5 s after last touch screen dims to saved level (default 30%); touch = normal again. Full screen: swipe up/down on left third sets the level (gold bar). MainActivity.dispatchTouchEvent + S.vidPlaying. Search wheels follow year: parshas of that year only, days = what the week has (ליל שישי, extras ★, no שבת). Old videos: S.ytSearch fallback (playlist API gives only 200; untested here, YouTube blocked).
 - 0.9.1: parsha wheel newest on top, opens on current week; search play jumps tablet to that week; specials video search uses English words too; ytSearch uses desktop browser UA + consent cookie.
+- 0.9.2: parsha wheel by real date (newest top; Tishrei האזינו at bottom of year); extras short label "★ ואני".
 
 Before:  0.3.0 = parsha names in Hebrew letters (day in English), Today's shiur + 'Up next' (oldest not finished) pinned on top, phone player choice in Settings (Small bar [default, ✕ closes] / Tap to open / On top), background fills the screen.
 
