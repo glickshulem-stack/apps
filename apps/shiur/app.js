@@ -2,7 +2,7 @@
 // Shiurim come from the public podcast feed (the same one YouTube Music uses).
 // In the APK, audio plays in the app's own player service (keeps going with the screen off);
 // the window.Shiur bridge is in android/shiur/.../Bridge.java.
-const VERSION = '0.9.3';
+const VERSION = '0.9.4';
 const FEED = 'https://anchor.fm/s/10b182c00/podcast/rss';
 const SPEEDS = [1, 1.25, 1.5, 2];
 const SPEED_LIST = [0.75, 1, 1.25, 1.5, 1.75, 2];   // tablet: speed button opens this list
@@ -222,7 +222,9 @@ function pins() {
 function pickTop() {
   if (vid) return { e: vid.e, label: '🎬 וידעא' };
   const cur = st.id && byId(st.id);
-  if (cur && (st.playing || st.loading || !isDone(cur))) return { e: cur, label: st.playing || st.loading ? 'שפילט יעצט' : 'אפגעשטעלט' };
+  // paused in the middle stays on top even if it was marked done before (Su 2026-12-21)
+  const mid = cur && posOf(cur) > 0 && (!durOf(cur) || posOf(cur) < durOf(cur) - 5000);
+  if (cur && (st.playing || st.loading || mid || !isDone(cur))) return { e: cur, label: st.playing || st.loading ? 'שפילט יעצט' : 'אפגעשטעלט' };
   if (picked && Date.now() - picked.at < 4000 && byId(picked.id)) return { e: byId(picked.id), label: 'שפילט יעצט' };
   const t = topPick(); if (t) return t;
   return eps[0] ? { e: eps[0], label: 'אלעס נאכגעכאפט ✓' } : null;
