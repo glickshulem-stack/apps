@@ -326,3 +326,7 @@ body.video-on .player .art, body.video-on .player .controls { display:none; }   
 #find-res .ep { display:flex; align-items:center; gap:12px; padding:10px 12px; border-radius:18px; background:var(--card); position:relative; overflow:hidden; }
 #find-res .num { width:44px; height:44px; flex:none; border-radius:12px; background:#1e2a44; color:#f3d58f; font-size:22px; font-weight:700; border:0; }
 #find-res .ep-main { flex:1; text-align:right; background:none; border:0; color:inherit; }
+/* 0.9.3 (Su): video/audio switch = full width, two equal halves, centered, space above the speeds */
+.extra .lang.av { display:grid; grid-template-columns:1fr 1fr; gap:6px; width:100%; margin:0 0 14px; }
+.extra .lang.av:not(:has(button:not([hidden]))) { display:none; }
+.extra .lang.av button { padding:10px 0; font-size:15px; border-radius:10px; text-align:center; }
