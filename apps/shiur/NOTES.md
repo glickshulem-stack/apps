@@ -46,6 +46,7 @@
 - 0.9.3: phone player 🎬/🎧 switch full width, equal halves, gap above speeds. Video for Va'Ani confirmed working (Su screenshot 2026-12-21).
 - 0.9.4: paused old shiur stays in the player (pickTop keeps st.id when paused mid-way, even if marked done).
 - 0.9.5: after restart, last played shiur paused mid-way returns to the player (lastPlayed fallback in pickTop).
+- 0.9.6: phone resume bar (mini) in every player style, shows last played even when paused/after restart; ▶ resumes it.
 
 Before:  0.3.0 = parsha names in Hebrew letters (day in English), Today's shiur + 'Up next' (oldest not finished) pinned on top, phone player choice in Settings (Small bar [default, ✕ closes] / Tap to open / On top), background fills the screen.
 

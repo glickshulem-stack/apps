@@ -2,7 +2,7 @@
 // Shiurim come from the public podcast feed (the same one YouTube Music uses).
 // In the APK, audio plays in the app's own player service (keeps going with the screen off);
 // the window.Shiur bridge is in android/shiur/.../Bridge.java.
-const VERSION = '0.9.5';
+const VERSION = '0.9.6';
 const FEED = 'https://anchor.fm/s/10b182c00/podcast/rss';
 const SPEEDS = [1, 1.25, 1.5, 2];
 const SPEED_LIST = [0.75, 1, 1.25, 1.5, 1.75, 2];   // tablet: speed button opens this list
@@ -490,16 +490,18 @@ $('p-handle').onclick = () => {
   if (playerMode === 'top') { const slim = !$('player').classList.contains('slim'); $('player').classList.toggle('slim', slim); store.set('shiur-slim', slim); }
 };
 $('p-title').onclick = () => { if (phone() && !$('player').classList.contains('open')) openPlayer(true); };
+// Bottom bar with the shiur you played last, in every player style, also when paused (Su 2026-12-21)
+const miniEp = () => { if (st.id && byId(st.id)) return byId(st.id); const l = lastPlayed && byId(lastPlayed); return l && posOf(l) > 0 && (!durOf(l) || posOf(l) < durOf(l) - 5000) ? l : null; };
 function renderMini() {
-  const e = st.id && byId(st.id);
-  $('mini').hidden = !(playerMode === 'bar' && e && !miniClosed && !vid && !$('player').classList.contains('open'));
+  const e = miniEp();
+  $('mini').hidden = !(e && !miniClosed && !vid && !$('player').classList.contains('open'));
   if (!e) return;
   $('m-title').innerHTML = showTitle(e);
-  $('m-play').textContent = st.playing ? '❚❚' : '▶';
+  $('m-play').textContent = st.id === e.id && st.playing ? '❚❚' : '▶';
   const d = durOf(e); $('m-bar').style.width = d ? Math.min(100, posOf(e) / d * 100) + '%' : '0';
 }
-$('m-play').onclick = () => { S.toggle(); setTimeout(poll, 150); };
-$('m-fwd').onclick = () => { S.skip(15); setTimeout(poll, 100); };
+$('m-play').onclick = () => { const e = miniEp(); if (e && st.id !== e.id) playEp(e); else S.toggle(); setTimeout(poll, 150); };
+$('m-fwd').onclick = () => { if (st.id) S.skip(15); setTimeout(poll, 100); };
 $('m-open').onclick = () => openPlayer(true);
 $('m-close').onclick = () => { miniClosed = true; renderMini(); };
 function setSpeed(x) { speed = x; store.set('shiur-speed', speed); S.setSpeed(speed); vidSpeed(); render(); }
