@@ -121,9 +121,9 @@
   .ptr.ready { background:linear-gradient(135deg,#f6dc9c,#c9993f); color:#2a1d10; }
   .ptr.back { transition:transform .3s, opacity .3s; }
   .ptr.spin svg { animation:spin .8s linear infinite; }
-  .toast { position:fixed; left:50%; bottom:28px; z-index:20; display:flex; align-items:center; gap:12px; max-width:calc(100% - 32px);
+  .toast { position:fixed; left:50%; top:calc(env(safe-area-inset-top,0px) + 84px); z-index:20; display:flex; align-items:center; gap:12px; max-width:calc(100% - 32px);
     padding:14px 22px 14px 16px; border-radius:16px; background:#1f2b43; color:#f1f3f8; border:1px solid #d4a64a;
-    box-shadow:0 14px 34px rgba(0,0,0,.4); font-weight:600; transform:translate(-50%,140%); opacity:0; transition:transform .35s cubic-bezier(.2,.9,.3,1.2), opacity .25s; }
+    box-shadow:0 14px 34px rgba(0,0,0,.4); font-weight:600; transform:translate(-50%,-30px); opacity:0; transition:transform .35s cubic-bezier(.2,.9,.3,1.2), opacity .25s; }
   .toast.show { transform:translate(-50%,0); opacity:1; }
   .toast { touch-action:pan-y; cursor:grab; }
   .toast.drag { transition:none; }
@@ -311,7 +311,7 @@ const $ = id => document.getElementById(id);
 
 function newer(a, b) { const x=a.split('.').map(Number), y=(b||'0').split('.').map(Number); for (let i=0;i<3;i++) if ((x[i]||0)!==(y[i]||0)) return (x[i]||0)>(y[i]||0); return false; }
 function apkUrl(a) { return `https://github.com/${REPO}/releases/download/${a.id}-v${a.version}/${a.id}.apk`; }
-const PAGE_VER = '0.38.0';
+const PAGE_VER = '0.39.0';
 // App Vault 0.5.0+ keeps downloads and reports progress. Older App Vault only has Hub.install + onStatus.
 const kept2 = hasHub && typeof Hub.bridge === 'function' && Hub.bridge() >= 2;
 const flow = {};   // id -> { version, phase: 'start' | 'installer' | 'back' | 'permission' }
@@ -397,7 +397,7 @@ function stateOf(a, have) {
   const btn = (label, cls, fn) => ({ label, cls, fn });
   const get = need ? btn(have ? 'Update' : 'Install', have ? 'update' : 'install', () => act(a)) : null;
   const open = a.package !== 'com.glickshulem.apphub' ? btn('Open', 'open', () => Hub.open(a.package)) : null;
-  if (f && f.version && have && !newer(f.version, have))
+  if (f && f.version && have && !newer(f.version, have) && !need)
     return { btn: open, status: `✓ ${have ? 'Updated' : 'Installed'} to v${f.version}`, cls: 'done' };
   if (!kept2) {   // old App Vault: text status only, bar parsed from it
     const t = status[a.id] || '', m = t.match(/Downloading (\d+)%/);
@@ -423,7 +423,7 @@ function stateOf(a, have) {
   }
   if (j && j.state === 'failed' && j.version === a.version)
     return { btn: btn('Try again', 'update', () => act(a)), status: 'Download stopped. Check the internet, then tap Try again. It carries on where it stopped.', cls: 'warn' };
-  return { btn: get, status: '' };
+  return { btn: get, status: have ? 'New version ready' : '' };
 }
 
 function button(a, have) {
@@ -474,7 +474,7 @@ function render() {
     const shown = a.live || a.version;
     let meta = have ? `✓ Installed · v${have}` : `v${shown}`, up = false;
     const betaTag = a.isBeta || onBetaBuild(a, have);
-    if (have && newer(a.version, have)) { meta = `★ Update · v${a.version}`; up = true; }
+    if (have && newer(a.version, have)) { meta = `v${have} → v${a.version}`; up = true; }
     const st = hasHub ? stateOf(a, have) : null; if (st && st.pct != null) busy = true;
     const card = document.createElement('div'); card.className = 'card'; card.dataset.id = a.id;
     card.innerHTML = `<div class="cover"${a.hero ? ` style="background:${a.hero}"` : ''}>${a.category ? `<span class="cat">${a.category}</span>` : ''}<img src="../${a.iconUrl}" alt=""></div><div class="info"><div class="name">${a.name}${betaTag ? ' <i class="bt">BETA</i>' : ''}</div><div class="sub">${a.tagline || ''}</div>${a.betaAvail ? `<div class="betaline">Beta v${a.betaAvail.version} available · open to try it</div>` : ''}${barHtml(st)}${st && st.status ? `<div class="status ${st.cls || ''}">${st.status}</div>` : ''}<div class="foot"><span class="meta${up ? ' up' : ''}">${meta}</span></div></div>`;
