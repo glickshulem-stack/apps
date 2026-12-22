@@ -18,6 +18,7 @@ import android.media.AudioManager;
 import android.media.MediaMetadata;
 import android.media.MediaPlayer;
 import android.media.PlaybackParams;
+import android.media.audiofx.LoudnessEnhancer;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
 import android.net.wifi.WifiManager;
@@ -40,6 +41,7 @@ public class PlayerService extends Service {
     static volatile String curId;
 
     private MediaPlayer mp;
+    private LoudnessEnhancer boost;
     private MediaSession session;
     private AudioManager am;
     private AudioFocusRequest focus;
@@ -133,6 +135,8 @@ public class PlayerService extends Service {
         mp.setWakeMode(getApplicationContext(), PowerManager.PARTIAL_WAKE_LOCK);
         mp.setOnPreparedListener(p -> {
             prepared = true;
+            applyLoud();
+            Loud.audio(getApplicationContext(), id, url);
             long at = Store.pos(this, id);
             if (at > 0 && at < p.getDuration() - 5000) p.seekTo((int) at);
             if (wantPlay) resume(); else update();
@@ -201,6 +205,18 @@ public class PlayerService extends Service {
         update();
     }
 
+    void loudChanged() { h.post(this::applyLoud); }
+
+    /** Audio as loud as the video, with Android's loudness effect (it holds back the peaks). */
+    private void applyLoud() {
+        if (mp == null || !prepared || id == null) return;
+        float g = Loud.gain(this, id);
+        try {
+            if (boost == null && g > 0) boost = new LoudnessEnhancer(mp.getAudioSessionId());
+            if (boost != null) { boost.setTargetGain(Math.round(g * 100)); boost.setEnabled(g > 0); }
+        } catch (RuntimeException ignored) {} // this phone has no such effect
+    }
+
     private boolean getFocus() {
         if (focus == null) focus = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
             .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
@@ -215,6 +231,7 @@ public class PlayerService extends Service {
 
     private void release() {
         h.removeCallbacks(saver);
+        if (boost != null) { try { boost.release(); } catch (Exception ignored) {} boost = null; }
         if (mp != null) { try { mp.release(); } catch (Exception ignored) {} }
         mp = null; prepared = false;
         if (wifi != null && wifi.isHeld()) wifi.release();
