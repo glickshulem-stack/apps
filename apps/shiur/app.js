@@ -2,7 +2,7 @@
 // Shiurim come from the public podcast feed (the same one YouTube Music uses).
 // In the APK, audio plays in the app's own player service (keeps going with the screen off);
 // the window.Shiur bridge is in android/shiur/.../Bridge.java.
-const VERSION = '0.9.8';
+const VERSION = '0.9.9';
 const FEED = 'https://anchor.fm/s/10b182c00/podcast/rss';
 const SPEEDS = [1, 1.25, 1.5, 2];
 const SPEED_LIST = [0.75, 1, 1.25, 1.5, 1.75, 2];   // tablet: speed button opens this list
@@ -760,7 +760,7 @@ function findVideo(e) {
 function checkVideo(e) {
   if (vid || !e || vidFor === e.id) return;
   vidFor = e.id; $('p-vid').hidden = true;
-  findVideo(e).then(id => { if (vidFor === e.id && !vid) { $('p-vid').hidden = $('p-novid').hidden = !id; avMark(); } });
+  findVideo(e).then(id => { if (id && S.loudVideo) S.loudVideo(e.id, id); if (vidFor === e.id && !vid) { $('p-vid').hidden = $('p-novid').hidden = !id; avMark(); } });
 }
 const vidTime = () => { try { return ytPlayer.getCurrentTime() * 1000; } catch (e) { return 0; } };
 const vidPlaying = () => { try { return ytPlayer.getPlayerState() === 1; } catch (e) { return false; } };

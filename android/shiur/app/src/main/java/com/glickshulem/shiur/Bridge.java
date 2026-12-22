@@ -17,6 +17,7 @@ import org.json.JSONObject;
 /** window.Shiur in the app's screens (apps/shiur/app.js). */
 final class Bridge {
     static final String FEED = "https://anchor.fm/s/10b182c00/podcast/rss";
+    static final String DESKTOP = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
     private final Activity a;
     private final WebView web;
 
@@ -79,7 +80,7 @@ final class Bridge {
         new Thread(() -> {
             org.json.JSONArray out = new org.json.JSONArray();
             try {
-                String html = get("https://www.youtube.com/results?hl=en&gl=US&search_query=" + Uri.encode(q), "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36");
+                String html = get("https://www.youtube.com/results?hl=en&gl=US&search_query=" + Uri.encode(q), DESKTOP);
                 java.util.regex.Matcher m = java.util.regex.Pattern.compile("\"videoRenderer\":\\{\"videoId\":\"([\\w-]{11})\"").matcher(html);
                 while (m.find() && out.length() < 20) {
                     int from = m.end(), to = Math.min(html.length(), from + 4000);
@@ -110,6 +111,8 @@ final class Bridge {
     @JavascriptInterface public void prep(String id, String url, String title, String sub, double ms) {
         send(PlayerService.PREP, new Intent().putExtra("id", id).putExtra("url", url).putExtra("title", title).putExtra("sub", sub).putExtra("ms", (long) ms));
     }
+    /** This shiur has this video: find out how loud it is, so the audio can match. */
+    @JavascriptInterface public void loudVideo(String id, String yt) { Loud.video(a.getApplicationContext(), id, yt); }
     @JavascriptInterface public void toggle() { send(PlayerService.TOGGLE, null); }
     @JavascriptInterface public void skip(int sec) { send(sec < 0 ? PlayerService.BACK : PlayerService.FWD, null); }
     @JavascriptInterface public void seekTo(double ms) { send(PlayerService.SEEK, new Intent().putExtra("ms", (long) ms)); }
