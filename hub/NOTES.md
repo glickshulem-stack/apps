@@ -10,6 +10,8 @@ Su's personal app store. It lists Su's apps from `catalog.json`, installs them a
 - App Vault page: public = `PAGE_VER` in `hub/index.html` (0.36.0); test copy `hub-next/index.html` 0.38.0 (notifications On/Off switch; 0.37.0 notifications; 0.35.0 Beta; 0.36.0 big files) waiting for Su's Publish
 - App Vault app (APK): 0.14.0 in Studio (bridge 8: notifications via Notifier.java); 0.13.0 public (bridge 7: Hub.saveFile(name,type,base64) saves into Downloads/App Vault); 0.12.0 (bridge 6: chat picker can take a photo with the camera or pick any file; 0.11.0 = photo picker, bridge 5) (`android/hub/app/build.gradle`)
 
+- **Page 0.39.0 (Su, 2026-12-22):** popups show at the TOP (under the title), never over the cards. A card with a newer version shows only "New version ready" + Update (vX → vY); the old "✓ Updated" line shows only when nothing newer waits.
+
 ## Su's decisions
 - The name is **App Vault** (Su renamed Play Hub → App Vault on 2026-11-25; earlier App Hub, never "Su's Apps"). The catalog id `hub`, the folders, the URLs and the package `com.glickshulem.apphub` stay the same so installed copies keep updating.
 - The friends page is staged too: edit `get-next/index.html`, never `get/index.html`. Studio's page Publish copies it over `get/` together with the page.
