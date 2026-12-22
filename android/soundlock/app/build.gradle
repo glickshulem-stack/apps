@@ -1,0 +1,24 @@
+plugins { id 'com.android.application' }
+// Sound Lock: a private sound player for the watch behind a brass combination lock (0.1 = the lock only, to test).
+// To release a new version: change versionName '0.1.0'
+android {
+    namespace 'com.glickshulem.soundlock'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'com.glickshulem.soundlock'
+        minSdk 30
+        targetSdk 34
+        versionCode 100
+        versionName '0.1.0'
+    }
+    signingConfigs {
+        release {
+            storeFile file(System.getenv('KEYSTORE_FILE') ?: 'none')
+            storePassword System.getenv('KEYSTORE_PASSWORD')
+            keyAlias System.getenv('KEY_ALIAS')
+            keyPassword System.getenv('KEYSTORE_PASSWORD')
+        }
+    }
+    buildTypes { release { minifyEnabled true; shrinkResources true; proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'); signingConfig signingConfigs.release } }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}

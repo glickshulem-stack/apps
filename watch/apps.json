@@ -16,6 +16,13 @@
       "icon": "https://raw.githubusercontent.com/glickshulem-stack/apps/main/android/watchbrowser/app/src/main/res/mipmap-xxhdpi/ic_launcher.png"
     },
     {
+      "id": "soundlock",
+      "name": "Sound Lock",
+      "package": "com.glickshulem.soundlock",
+      "about": "Brass lock, first test",
+      "icon": "https://raw.githubusercontent.com/glickshulem-stack/apps/main/android/soundlock/app/src/main/res/mipmap-xxhdpi/ic_launcher.png"
+    },
+    {
       "id": "watchvault",
       "name": "Watch Vault",
       "package": "com.glickshulem.watchvault",
