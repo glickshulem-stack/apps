@@ -47,6 +47,7 @@
 - 0.9.4: paused old shiur stays in the player (pickTop keeps st.id when paused mid-way, even if marked done).
 - 0.9.5: after restart, last played shiur paused mid-way returns to the player (lastPlayed fallback in pickTop).
 - 0.9.6: phone resume bar (mini) in every player style, shows last played even when paused/after restart; ▶ resumes it.
+- 0.9.7: headphone (AirPods) button after a pause with the screen off: service stays foreground 10 min after pause; after that MediaButton receiver restarts it with the last shiur (Store.last*). Not tested on a real phone here.
 
 Before:  0.3.0 = parsha names in Hebrew letters (day in English), Today's shiur + 'Up next' (oldest not finished) pinned on top, phone player choice in Settings (Small bar [default, ✕ closes] / Tap to open / On top), background fills the screen.
 
