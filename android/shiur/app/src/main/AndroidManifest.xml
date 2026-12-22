@@ -14,6 +14,11 @@
             </intent-filter>
         </activity>
         <service android:name=".PlayerService" android:exported="false" android:foregroundServiceType="mediaPlayback" />
+        <receiver android:name=".MediaButton" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MEDIA_BUTTON" />
+            </intent-filter>
+        </receiver>
         <receiver android:name=".Reminder" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

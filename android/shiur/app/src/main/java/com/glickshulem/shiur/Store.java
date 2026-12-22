@@ -47,6 +47,13 @@ final class Store {
         return m.toString();
     }
 
+    // The shiur in the player, so a headphone press can bring it back after Android closed the app.
+    static void setLast(Context c, String id, String url, String title, String sub) {
+        p(c).edit().putString("lastId", id).putString("lastUrl", url).putString("lastTitle", title).putString("lastSub", sub).apply();
+    }
+    static void clearLast(Context c) { p(c).edit().remove("lastId").apply(); }
+    static String last(Context c, String what) { return p(c).getString("last" + what, null); }
+
     static float speed(Context c) { return p(c).getFloat("speed", 1f); }
     static void setSpeed(Context c, float s) { p(c).edit().putFloat("speed", s).apply(); }
 

@@ -6,6 +6,7 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
 import android.content.BroadcastReceiver;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
@@ -30,7 +31,7 @@ import org.json.JSONObject;
 /** Plays the shiur audio. Runs as a media service, so it keeps playing with the screen off,
  *  shows lock-screen / notification controls, and saves the spot every few seconds. */
 public class PlayerService extends Service {
-    static final String PLAY = "play", TOGGLE = "toggle", BACK = "back", FWD = "fwd", SEEK = "seek", SPEED = "speed", STOP = "stop", PREP = "prep";
+    static final String PLAY = "play", TOGGLE = "toggle", BACK = "back", FWD = "fwd", SEEK = "seek", SPEED = "speed", STOP = "stop", PREP = "prep", RESUME = "resume";
     private static final String CH = "player";
     private static final int NOTE = 1;
 
@@ -51,6 +52,12 @@ public class PlayerService extends Service {
     private final Runnable saver = new Runnable() {
         @Override public void run() { savePos(); if (isPlaying()) h.postDelayed(this, 5000); }
     };
+    // After a pause stay a real foreground service for a while: Android closes a background service after
+    // about a minute, and then the headphone button has nobody to talk to.
+    private static final long KEEP_MS = 10 * 60 * 1000;
+    private final Runnable letGo = () -> { if (!isPlaying() && !wantPlay) stopForeground(STOP_FOREGROUND_DETACH); };
+    private void letGoLater() { h.removeCallbacks(letGo); h.postDelayed(letGo, KEEP_MS); }
+
     private final BroadcastReceiver noisy = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) { pause(); } // headphones unplugged
     };
@@ -81,6 +88,10 @@ public class PlayerService extends Service {
             @Override public void onSkipToNext() { skip(15); }
             @Override public void onSeekTo(long pos) { seek(pos); }
         });
+        // If the service is gone, Android sends the headphone button here and MediaButton starts it again.
+        ComponentName btn = new ComponentName(this, MediaButton.class);
+        if (Build.VERSION.SDK_INT >= 31) session.setMediaButtonBroadcastReceiver(btn);
+        else session.setMediaButtonReceiver(PendingIntent.getBroadcast(this, 20, new Intent(Intent.ACTION_MEDIA_BUTTON).setComponent(btn), PendingIntent.FLAG_UPDATE_CURRENT));
         session.setActive(true);
         WifiManager wm = (WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
         if (wm != null) { wifi = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "shiur"); wifi.setReferenceCounted(false); }
@@ -90,7 +101,8 @@ public class PlayerService extends Service {
         goForeground(); // must happen right away when started as a foreground service
         String a = in == null ? null : in.getAction();
         if (PLAY.equals(a)) load(in.getStringExtra("id"), in.getStringExtra("url"), in.getStringExtra("title"), in.getStringExtra("sub"));
-        else if (TOGGLE.equals(a)) { if (isPlaying()) pause(); else resume(); }
+        else if (TOGGLE.equals(a)) { if (isPlaying()) pause(); else resumeLast(); }
+        else if (RESUME.equals(a)) resumeLast();
         else if (BACK.equals(a)) skip(-15);
         else if (FWD.equals(a)) skip(15);
         else if (SEEK.equals(a)) seek(in.getLongExtra("ms", 0));
@@ -98,17 +110,24 @@ public class PlayerService extends Service {
         else if (PREP.equals(a)) prep(in.getStringExtra("id"), in.getStringExtra("url"), in.getStringExtra("title"), in.getStringExtra("sub"), in.getLongExtra("ms", 0));
         else if (STOP.equals(a)) { pause(); stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(); }
         if (id == null) { stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(); }
-        else if (!isPlaying() && !wantPlay) stopForeground(STOP_FOREGROUND_DETACH);
+        else if (!isPlaying() && !wantPlay) letGoLater();
         return START_NOT_STICKY;
     }
 
     // ---- Playback ----
+    /** Resume; after a restart, load the shiur that was in the player (load() goes to its saved spot). */
+    private void resumeLast() {
+        if (id == null && Store.last(this, "Id") != null) load(Store.last(this, "Id"), Store.last(this, "Url"), Store.last(this, "Title"), Store.last(this, "Sub"));
+        else resume();
+    }
+
     private void load(String newId, String newUrl, String t, String s) {
         if (newId == null || newUrl == null) return;
         if (newId.equals(id) && mp != null) { resume(); return; }
         savePos();
         release();
         id = newId; url = newUrl; title = t; sub = s; curId = id; error = null; prepared = false; wantPlay = true;
+        Store.setLast(this, id, url, title, sub);
         mp = new MediaPlayer();
         mp.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());
         mp.setWakeMode(getApplicationContext(), PowerManager.PARTIAL_WAKE_LOCK);
@@ -119,7 +138,7 @@ public class PlayerService extends Service {
             if (wantPlay) resume(); else update();
         });
         mp.setOnCompletionListener(p -> {
-            Store.setDone(this, id, true);
+            Store.setDone(this, id, true); Store.clearLast(this);
             wantPlay = false; release(); update();
             stopForeground(STOP_FOREGROUND_DETACH);
         });
@@ -153,7 +172,8 @@ public class PlayerService extends Service {
         if (wifi != null) wifi.acquire();
         if (!noisyOn) { registerReceiver(noisy, new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY)); noisyOn = true; }
         h.removeCallbacks(saver); h.postDelayed(saver, 5000);
-        goForeground();
+        h.removeCallbacks(letGo);
+        try { goForeground(); } catch (IllegalStateException ignored) {} // Android 12+ may refuse from the background; the sound still plays
         update();
     }
 
@@ -164,7 +184,7 @@ public class PlayerService extends Service {
         if (wifi != null && wifi.isHeld()) wifi.release();
         if (noisyOn) { try { unregisterReceiver(noisy); } catch (Exception ignored) {} noisyOn = false; }
         update();
-        stopForeground(STOP_FOREGROUND_DETACH);
+        letGoLater();
     }
 
     private void skip(int sec) { if (mp != null && prepared) { seek(Math.max(0, mp.getCurrentPosition() + sec * 1000L)); } }
@@ -271,6 +291,7 @@ public class PlayerService extends Service {
     }
 
     @Override public void onDestroy() {
+        h.removeCallbacks(letGo);
         savePos();
         release();
         if (focus != null) am.abandonAudioFocusRequest(focus);
