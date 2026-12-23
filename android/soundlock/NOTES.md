@@ -1,7 +1,7 @@
 # Sound Lock: notes
 
 ## What it is
-Su's own sound player for the Galaxy Watch 8 Classic, behind a brass combination lock. Its own app, installed from Watch Vault. Next: receiving sound from the private tablet app (its own thread).
+Su's own sound player for the Galaxy Watch 8 Classic, behind a brass combination lock. Its own app, installed from Watch Vault. It gets its sounds from the private tablet app (its own thread).
 
 ## The lock (design final, Su 2026-12-22)
 - Dial with 24 numbers (0-23), one bezel click each (24 is a guess until Su counts the real clicks). The code is always 3 numbers: right to the 1st, left to the 2nd, right to the 3rd.
@@ -11,19 +11,28 @@ Su's own sound player for the Galaxy Watch 8 Classic, behind a brass combination
 - Leaving the app always locks it. Only a salted hash of the code is saved. Forgotten code: uninstall and install again.
 
 ## Sounds and playing (looks picked by Su, 2026-12-22)
-- List: the chosen name is engraved in a brass bar; bezel click or swipe = next name, tap the bar = play. Last row = Settings (bezel click counter, new code, version). Two samples show until real sounds are in `files/sounds`.
+- RULE (Su, 2026-12-23): every word on every screen is engraved in the brass, never plain text on top.
+- List: the chosen name is engraved in a brass bar, its neighbours on small plates that slide out from under it; bezel click or swipe = next name, tap the bar = play. Settings = the thick cog between two gears at the bottom (not a name in the list). Two samples show until real sounds are in `files/sounds`.
+- Settings: Change lock code, Connect tablet (after connecting: Get sounds; hold it to connect a new tablet), Count bezel clicks, Back. The Back button also shows the version and the measured pictures per second.
 - Playing: time left on number wheels that spring from one number to the next (seconds, then minutes, then hours), everything engraved with real shadows, gears turn while it plays, progress ring = silver mercury in one unbroken stream (no seams). Steel disc behind the gears stays still. Bezel = volume, 15 s skips, swipe right = back to the list.
 - Sound goes on with the screen off and behind the lock; the notification never shows the name. The place in each sound is kept.
 
+## Getting sounds (`Link.java` + `GetService.java`)
+- The watch joins the tablet's own Wi-Fi by itself (`WifiNetworkSpecifier`) and fetches over HTTP, port 47821. Agreed with the tablet thread in its CONNECTION.md.
+- Connecting, once: 4 numbers from the tablet's screen, turned in with the bezel; resting 1.4 s goes to the next number, a tap on a number goes back to it. After that a long random password and key from the tablet are used.
+- A broken transfer goes on where it stopped; each file is checked with sha256. It goes on in the background and behind the lock.
+- Tested 2026-12-23 on a computer against a pretend tablet: wrong numbers, cancel, dropped connections, a damaged file, nothing new. NOT yet tested on the real watch: joining the Wi-Fi, whether Android's "Allow" question comes back, speed.
+
 ## How it works
 - Native Java, `android/soundlock/`, minSdk 30, OpenGL ES 3, no libraries.
-- `Combo.java` = the lock's rules (no Android in it). `StageView` + `Gfx` = drawing (only while something moves); scenes: `LockScene` (critically damped spring, W = 15), `ListScene`, `PlayScene` (W = 24, small bounce). `Words` = names drawn on the watch, then engraved by the shader. `Player` + `PlayService` = sound. `MainActivity` = steps, bezel, touch, saving.
+- `Combo.java` = the lock's rules (no Android in it). `StageView` + `Gfx` = drawing (only while something moves); scenes: `LockScene` (critically damped spring, W = 15), `ListScene`, `PlayScene` (W = 24, small bounce), `Panel` (every other screen: a ready-made plate + words + number windows + buttons). `Words` = names drawn on the watch, then engraved by the shader. `Player` + `PlayService` = sound. `MainActivity` = steps, bezel, touch, saving.
 - `assets/`: `*.frag` + `quad.vert` shaders; `dn/pn/wn.bin` = shape of dial, bridge and wheels (half floats: slope x, slope y, height, alpha); `kn/vn/ln` the same for playing plates, minute wheels, list bar; `ks/ls` soft shadows; `db/pb/wb.png` = their colour, alpha = shine; `G*.png` gears.
-- Settings shows the measured pictures per second of the lock.
+- One letter + n/b/s = shape/colour/shadow of one piece: l bar, m small plate, c cog, e settings, h three lines, y your code, t tablet code, r message. `plate.frag` draws all of them.
 
 ## Build
 Merge to main: build-apks.yml releases `soundlock-v<ver>`. Watch Vault finds it through `watch/apps.json`.
 
 ## Status
+- 0.3.0 (2026-12-23): everything engraved, Settings cog, connecting to the tablet and getting sounds.
 - 0.2.0 (2026-12-22): sound list, playing screen, two sample sounds.
 - 0.1.0 (2026-12-22): first test of the lock.

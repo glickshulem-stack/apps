@@ -38,7 +38,7 @@ final class Sound {
             Arrays.sort(f, (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
             for (File x : f) {
                 int dot = x.getName().lastIndexOf('.');
-                add(l, c, x.getName(), dot > 0 ? x.getName().substring(0, dot) : x.getName(), x);
+                add(l, c, x.getName(), prefs(c).getString("name_" + x.getName(), dot > 0 ? x.getName().substring(0, dot) : x.getName()), x);
             }
         }
         if (l.isEmpty()) { add(l, c, "sample:Music box", "Music box", null); add(l, c, "sample:Ocean waves", "Ocean waves", null); }
