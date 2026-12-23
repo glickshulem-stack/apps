@@ -3,6 +3,7 @@ package com.glickshulem.soundlock;
 import android.content.Context;
 import android.content.Intent;
 import android.media.AudioAttributes;
+import android.media.AudioDeviceInfo;
 import android.media.AudioFocusRequest;
 import android.media.AudioManager;
 import android.media.MediaPlayer;
@@ -23,6 +24,7 @@ final class Player {
     private MediaPlayer mp;
     private boolean again;                               // paused by a call or alarm: go on afterwards
     Sound sound;
+    private AudioDeviceInfo out;                         // where it plays, as chosen when it started
     Runnable changed = () -> { };
     private final Runnable keep = new Runnable() { @Override public void run() { save(); main.postDelayed(this, 15_000); } };
 
@@ -42,8 +44,27 @@ final class Player {
     long pos() { return mp == null ? sound == null ? 0 : place(ctx, sound) : mp.getCurrentPosition(); }
     long dur() { return mp == null ? sound == null ? 1 : sound.ms : Math.max(1, mp.getDuration()); }
 
+    /** The earbuds or speaker it played on are gone: ask again instead of playing aloud. */
+    boolean outGone() {
+        if (out == null || !Where.bluetooth(out)) return false;
+        for (AudioDeviceInfo d : audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) if (d.getId() == out.getId()) return false;
+        return true;
+    }
+
     /** False = this sound can't be played. */
-    boolean play(Sound s) {
+    boolean play(Sound s, AudioDeviceInfo on) {
+        out = on;
+        if (mp != null) mp.setPreferredDevice(on);
+        return play(s);
+    }
+
+    /** Off the watch, also when it is playing now. */
+    void remove(Sound s) {
+        if (sound != null && sound.id.equals(s.id)) { stop(); sound = null; }
+        s.remove(ctx);
+    }
+
+    private boolean play(Sound s) {
         if (sound != null && sound.id.equals(s.id) && mp != null) { resume(); return true; }
         stop();
         MediaPlayer m = new MediaPlayer();
@@ -52,6 +73,7 @@ final class Player {
             m.setWakeMode(ctx, PowerManager.PARTIAL_WAKE_LOCK);
             s.open(ctx, m::setDataSource);
             m.prepare();
+            m.setPreferredDevice(out);
             long p = place(ctx, s);
             if (p > 0 && p < m.getDuration() - 2000) m.seekTo(p, MediaPlayer.SEEK_CLOSEST);
         } catch (Exception e) { m.release(); return false; }

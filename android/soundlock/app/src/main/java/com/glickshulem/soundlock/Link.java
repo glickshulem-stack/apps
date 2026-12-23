@@ -33,9 +33,9 @@ import org.json.JSONObject;
  * Connecting (once, over Bluetooth, Hello.java) uses 4 numbers from the tablet's screen and brings the hotspot's name, password and a long random key.
  */
 final class Link {
-    static final int IDLE = 0, JOINING = 1, ASKING = 2, GETTING = 3, PAIRED = 4, DONE = 5, FAILED = 6, WAITING = 7;
+    static final int IDLE = 0, JOINING = 1, ASKING = 2, GETTING = 3, PAIRED = 4, DONE = 5, FAILED = 6, WAITING = 7, LISTENING = 8;
     static final int NO_WIFI = 1, NOT_FOUND = 2, FULL = 3, BROKEN = 4, NO_BLUETOOTH = 5, NO_ANSWER = 6, WRONG = 7, OLD_KEY = 8;
-    private static final int PORT = 47821, SAVED_MS = 25_000, ASK_MS = 30_000, WAIT_MS = 180_000, KEEP_MS = 180_000;
+    private static final int PORT = 47821, SAVED_MS = 25_000, ASK_MS = 30_000, WAIT_MS = 180_000, LISTEN_MS = 600_000, AGAIN_MS = 30_000, BLIND_S = 30;
 
     /** The tablet no longer knows this watch's key. */
     private static final class Refused extends IOException { Refused() { super("key"); } }
@@ -62,8 +62,7 @@ final class Link {
     private volatile HttpURLConnection open;
     private long lastStamp;
     private volatile boolean other;                      // the Wi-Fi the watch knows had no tablet on it: ask for the hotspot itself
-    private Join held;                                   // the Wi-Fi stays connected a while after a sound arrived
-    private final Runnable letGo = this::letGo;
+    private Join held;                                   // the Wi-Fi, only while it is needed
 
     private Link(Context c) {
         ctx = c;
@@ -96,12 +95,9 @@ final class Link {
         if (h != null) new Thread(h::disconnect).start();        // wakes up a read that is waiting
         set(new State(IDLE, 0, 0, "", 0, 0), t);
         GetService.finished();
-        keepAWhile();
     }
 
-    /** Give the Wi-Fi back to the watch, 3 minutes after it was last needed. */
-    private void keepAWhile() { main.removeCallbacks(letGo); main.postDelayed(letGo, KEEP_MS); }
-    private void letGo() { if (!busy()) release(); }
+    /** Give the Wi-Fi back to the watch, which turns it off again. */
     private synchronized void release() { if (held != null) held.close(); held = null; }
 
     // ---------- the work, on its own thread ----------
@@ -120,14 +116,14 @@ final class Link {
             catch (InterruptedException e) { /* cancelled */ }
             catch (Exception e) { set(new State(FAILED, BROKEN, 0, "", 0, 0), me); }
             finally {
+                if (worker == me || worker == null) release();   // not when newer work uses it already
                 fast.release();
                 if (awake.isHeld()) awake.release();
-                main.post(() -> { if (worker == me) { worker = null; GetService.finished(); keepAWhile(); changed.run(); } });
+                main.post(() -> { if (worker == me) { worker = null; GetService.finished(); changed.run(); } });
             }
         }, "tablet");
         worker = t;
-        main.removeCallbacks(letGo);
-        state = new State(JOINING, 0, 0, "", 0, 0);
+        state = new State(pairing ? JOINING : LISTENING, 0, 0, "", 0, 0);
         try { ctx.startForegroundService(new Intent(ctx, GetService.class)); } catch (IllegalStateException e) { /* not in front: works until Android stops it */ }
         t.start();
     }
@@ -158,35 +154,63 @@ final class Link {
         dir.mkdirs();
         int[] count = {0};
         long[] moved = {0};
-        long before = 0, since = System.nanoTime();
-        int refused = 0;
+        int refused = 0, empty = 0;                      // empty = times the tablet was heard but the Wi-Fi brought nothing
+        boolean blind = false, named = false;            // blind = the one try without hearing the tablet is used up
+        long end = now() + LISTEN_MS;
         while (true) {
-            Join j = join();
-            try {
-                // Until the tablet has nothing new: something may be added while a sound is coming.
-                while (true) {
-                    JSONArray items = new JSONObject(text(call(j, "GET", "/v1/list", null, key, 0))).getJSONArray("items");
-                    boolean any = false;
-                    for (int i = 0; i < items.length(); i++) {
-                        JSONObject o = items.getJSONObject(i);
-                        if (o.getString("id").matches("[A-Za-z0-9_-]{1,64}")) any |= sound(j, key, dir, o, count, moved);
+            // The Wi-Fi stays off until the tablet says over Bluetooth that a sound is ready: listening takes far less battery.
+            set(new State(LISTENING, 0, count[0], "", 0, 0), me);
+            boolean heard = false, deaf = false;
+            try { heard = Hello.hear(ctx, blind ? 60 : BLIND_S, !blind); }
+            catch (Hello.Off | SecurityException e) { deaf = true; }
+            if (worker != me) throw new InterruptedException();
+            if (!heard && !deaf && blind) { if (now() > end) throw new Stop(NOT_FOUND); continue; }
+            if (!heard) blind = true;
+            long patience = deaf ? WAIT_MS : heard ? AGAIN_MS : 0, since = now(), before = moved[0];
+            int failed = 0;
+            boolean talked = false;
+            while (true) {
+                Join j;
+                try { j = join(); }
+                catch (Stop e) { if (heard || deaf) throw e; break; }          // nobody was heard, so no Wi-Fi is no surprise
+                try {
+                    // Until the tablet has nothing new: something may be added while a sound is coming.
+                    while (true) {
+                        JSONArray items = new JSONObject(text(call(j, "GET", "/v1/list", null, key, 0))).getJSONArray("items");
+                        talked = true;
+                        boolean any = false;
+                        for (int i = 0; i < items.length(); i++) {
+                            JSONObject o = items.getJSONObject(i);
+                            if (o.getString("id").matches("[A-Za-z0-9_-]{1,64}")) any |= sound(j, key, dir, o, count, moved);
+                        }
+                        if (!any) break;
                     }
-                    if (!any) break;
+                    set(new State(DONE, 0, count[0], "", 0, 0), me);
+                    return;
+                } catch (IOException e) {
+                    // The Wi-Fi dropped or the tablet stopped sending: ask a little longer, go on where it stopped.
+                    if (Thread.interrupted() || worker != me) throw new InterruptedException();
+                    refused = e instanceof Refused ? refused + 1 : 0;
+                    if (refused >= 3) throw new Stop(OLD_KEY);
+                    if (moved[0] > before) { before = moved[0]; since = now(); empty = 0; }
+                    failed++;
+                    if (now() - since >= patience) break;
+                    if (heard && !talked && !(e instanceof Refused) && j.saved && !named && failed >= 2) {   // the tablet is there but not on this Wi-Fi, which may be the one at home
+                        named = other = true;
+                        release();
+                        continue;
+                    }
+                    set(new State(WAITING, 0, count[0], "", 0, 0), me);
+                    Thread.sleep(heard && failed == 1 ? 700 : 2000);
                 }
-                set(new State(DONE, 0, count[0], "", 0, 0), me);
-                return;
-            } catch (IOException e) {
-                // The tablet isn't sending yet, or the Wi-Fi dropped: keep the Wi-Fi, keep asking, go on where it stopped.
-                if (Thread.interrupted() || worker != me) throw new InterruptedException();
-                refused = e instanceof Refused ? refused + 1 : 0;
-                if (refused >= 3) throw new Stop(OLD_KEY);
-                if (moved[0] > before) { before = moved[0]; since = System.nanoTime(); }
-                if (System.nanoTime() - since > WAIT_MS * 1_000_000L) { other = true; release(); throw new Stop(NOT_FOUND); }
-                set(new State(WAITING, 0, count[0], "", 0, 0), me);
-                Thread.sleep(2000);
             }
+            release();
+            if (deaf || heard && ++empty >= 2) { other = true; throw new Stop(NOT_FOUND); }
+            if (moved[0] > 0) end = now() + LISTEN_MS;
         }
     }
+
+    private static long now() { return System.nanoTime() / 1_000_000L; }
 
     /**
      * The tablet's hotspot, held until it is let go. A watch turns its Wi-Fi off while it is on the phone's Bluetooth; asking for Wi-Fi turns it on again.

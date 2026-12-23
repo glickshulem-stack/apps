@@ -6,6 +6,8 @@ import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
+import android.media.AudioDeviceCallback;
+import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
 import android.os.Build;
 import android.os.Bundle;
@@ -36,7 +38,7 @@ public class MainActivity extends Activity implements SensorEventListener {
     private static final long OPEN_MS = 10 * 60_000;     // the code is asked again only this long after leaving the app or the screen going dark (Su)
     private static final long LIT_MS = 3 * 60_000;       // the screen stays on this long after the last touch or click
 
-    private enum Mode { CARD, CHOOSE, REPEAT, LOCKED, BUSY, LIST, PLAY, SETTINGS, COUNT, TABLET, GET }
+    private enum Mode { CARD, CHOOSE, REPEAT, LOCKED, BUSY, LIST, PLAY, SETTINGS, COUNT, TABLET, GET, WHERE, REMOVE }
 
     private Mode mode = Mode.CARD;
     private final Combo combo = new Combo();
@@ -47,6 +49,13 @@ public class MainActivity extends Activity implements SensorEventListener {
     private final PlayScene play = new PlayScene();
     private Player player;
     private List<Sound> sounds = new ArrayList<>();
+    private Sound chosen;                                // the sound that waits for a place to play
+    private List<Where> places = new ArrayList<>();
+    private java.util.Set<String> connected;             // gone to the watch's Bluetooth page: these were connected before
+    private final AudioDeviceCallback plugged = new AudioDeviceCallback() {
+        @Override public void onAudioDevicesAdded(AudioDeviceInfo[] d) { places(false); }
+        @Override public void onAudioDevicesRemoved(AudioDeviceInfo[] d) { places(false); }
+    };
     private FrameLayout root;
     private Panel panel;                                 // the plate on the screen, if any
     private final List<Spot> spots = new ArrayList<>();  // what can be tapped on it
@@ -88,6 +97,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         player.changed = this::sync;
         link.changed = this::getting;
         listen(true);
+        getSystemService(AudioManager.class).registerAudioDeviceCallback(plugged, null);
         if (joining) { joining = false; if (mode == Mode.GET && link.paired()) link.fetch(); }
         getting();
     }
@@ -96,6 +106,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         listen(false);
         player.changed = () -> { };
         link.changed = () -> { };
+        getSystemService(AudioManager.class).unregisterAudioDeviceCallback(plugged);
         stage.removeCallbacks(clock);
         stage.onPause();
         super.onPause();
@@ -160,7 +171,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         lit();
         if (mode == Mode.COUNT) { counted += dir; countWords(); return; }
         if (mode == Mode.TABLET) { turnTablet(dir); return; }
-        if (mode == Mode.LIST) { step(dir); return; }
+        if (rows()) { step(dir); return; }
         if (mode == Mode.PLAY) {
             getSystemService(AudioManager.class).adjustStreamVolume(AudioManager.STREAM_MUSIC, dir > 0 ? AudioManager.ADJUST_RAISE : AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI);
             return;
@@ -209,8 +220,9 @@ public class MainActivity extends Activity implements SensorEventListener {
     private void openList() {
         panel = null;
         mode = Mode.LIST;
-        int at = list.selected();
+        int at = 0;
         sounds = Sound.all(this);
+        if (chosen != null) for (int i = 0; i < sounds.size(); i++) if (sounds.get(i).id.equals(chosen.id)) at = i;
         List<ListScene.Row> rows = new ArrayList<>();
         for (int i = 0; i < sounds.size(); i++) {
             Sound s = sounds.get(i);
@@ -227,15 +239,89 @@ public class MainActivity extends Activity implements SensorEventListener {
 
     private void step(int d) {
         if (list.step(d)) tick(VibrationEffect.EFFECT_TICK);
+        if (mode == Mode.LIST && !sounds.isEmpty()) chosen = sounds.get(list.selected());
         stage.requestRender();
     }
 
     private void choose() {
-        int i = list.selected();
         tick(VibrationEffect.EFFECT_CLICK);
-        if (player.play(sounds.get(i))) { openPlaying(); return; }
+        chosen = sounds.get(list.selected());
+        if (player.playing() && player.sound.id.equals(chosen.id)) { openPlaying(); return; }
+        where();
+    }
+
+    /** Both the sounds and the places to play them slide under the same brass bar. */
+    private boolean rows() { return mode == Mode.LIST || mode == Mode.WHERE; }
+
+    // ---------- where to play (Su: ask every time a sound starts) ----------
+    private void where() {
+        panel = null;
+        mode = Mode.WHERE;
+        connected = null;
+        places(true);
+        stage.go(list);
+        if (Build.VERSION.SDK_INT >= 31 && checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+            requestPermissions(new String[] {android.Manifest.permission.BLUETOOTH_CONNECT}, 2);
+    }
+
+    /** Fills the list; again when something connects. Coming back from the Bluetooth page with a new device connected, the sound starts on it. */
+    private void places(boolean first) {
+        if (mode != Mode.WHERE) return;
+        String was = !first && list.selected() < places.size() ? places.get(list.selected()).address : prefs.getString("where", "");
+        boolean more = !first && list.selected() >= places.size();
+        places = Where.all(this);
+        List<ListScene.Row> rows = new ArrayList<>();
+        int at = 0;
+        for (int i = 0; i < places.size(); i++) {
+            Where w = places.get(i);
+            if (connected != null && !w.speaker() && w.out != null && !connected.contains(w.address)) { start(w); return; }
+            rows.add(new ListScene.Row(w.name, w.speaker() ? "Tap to play" : w.out != null ? "Connected, tap to play" : "Tap to connect"));
+            if (w.address.equals(was) && (!first || w.out != null)) at = i;
+        }
+        rows.add(new ListScene.Row("New device", "Tap to connect"));
+        list.rows(rows, more ? places.size() : at);
+        awake();
+        stage.requestRender();
+    }
+
+    private void playHere() {
+        tick(VibrationEffect.EFFECT_CLICK);
+        int i = list.selected();
+        if (i < places.size() && (places.get(i).speaker() || places.get(i).out != null)) start(places.get(i)); else bluetoothPage();
+    }
+
+    /** Android lets only the watch itself connect a device, so this opens its Bluetooth page, which closes by itself once connected. */
+    private void bluetoothPage() {
+        connected = new java.util.HashSet<>();
+        for (Where w : places) if (w.out != null) connected.add(w.address);
+        try {
+            startActivity(new android.content.Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS).putExtra("EXTRA_CONNECTION_ONLY", true)
+                .putExtra("EXTRA_CLOSE_ON_CONNECT", true).putExtra("android.bluetooth.devicepicker.extra.FILTER_TYPE", 1));
+        } catch (RuntimeException e) { connected = null; }   // this watch has no such page
+    }
+
+    private void start(Where w) {
+        connected = null;
+        prefs.edit().putString("where", w.address).apply();
+        if (player.play(chosen, w.out)) { openPlaying(); return; }
         mode = Mode.CARD;
         message("Sorry", "Can't play this", "Send it again from the tablet", "Back", this::openList);
+    }
+
+    // ---------- taking a sound off the watch ----------
+    private final Runnable holdSound = this::askRemove;
+
+    private void askRemove() {
+        if (mode != Mode.LIST) return;
+        Sound s = sounds.get(list.selected());
+        if (!s.removable()) return;
+        up();
+        slid = true;                                     // lifting the finger is not a tap
+        tick(VibrationEffect.EFFECT_HEAVY_CLICK);
+        chosen = s;
+        mode = Mode.REMOVE;
+        panel = new Panel(Panel.MESSAGE, () -> Words.panel(""));
+        two("Remove it?", s.name, Math.max(1, mb(s.bytes())) + " MB on the watch", "Yes", () -> { player.remove(s); openList(); }, "No", this::openList);
     }
 
     // ---------- playing ----------
@@ -271,7 +357,9 @@ public class MainActivity extends Activity implements SensorEventListener {
                 downX = x; downY = y; slid = false;
                 held = mode == Mode.PLAY ? PlayScene.button(x, y) : 0;
                 play.press(held);
-                list.press(mode == Mode.LIST && Math.abs(y) < ListScene.BAR, mode == Mode.LIST && ListScene.onCog(x, y));
+                list.press(rows() && Math.abs(y) < ListScene.BAR, rows() && ListScene.onCog(x, y));
+                stage.removeCallbacks(holdSound);
+                if (mode == Mode.LIST && Math.abs(y) < ListScene.BAR) stage.postDelayed(holdSound, 900);
                 spot = spot(x, y);
                 if (spot != null) panel.press(spot.x, spot.y, spot.w, spot.h);
                 stage.removeCallbacks(hold);
@@ -279,7 +367,7 @@ public class MainActivity extends Activity implements SensorEventListener {
                 break;
             case MotionEvent.ACTION_MOVE:
                 if (Math.hypot(x - downX, y - downY) > 22 && !slid) { slid = true; up(); }
-                if (mode == Mode.LIST && slid && Math.abs(y - downY) > 54) { step(y < downY ? 1 : -1); downY = y; downX = x; }
+                if (rows() && slid && Math.abs(y - downY) > 54) { step(y < downY ? 1 : -1); downY = y; downX = x; }
                 break;
             case MotionEvent.ACTION_CANCEL:
                 up();
@@ -297,6 +385,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         play.press(0); list.press(false, false);
         if (panel != null) panel.release();
         stage.removeCallbacks(hold);
+        stage.removeCallbacks(holdSound);
     }
 
     /** Something to tap on a plate: middle, half width and height. */
@@ -323,13 +412,14 @@ public class MainActivity extends Activity implements SensorEventListener {
             return;
         }
         if (mode == Mode.CHOOSE || mode == Mode.REPEAT || mode == Mode.LOCKED) { if (combo.phase > 0) startOver(); }   // a tap = start over
-        else if (mode == Mode.LIST) {
-            if (ListScene.onCog(x, y)) { tick(VibrationEffect.EFFECT_CLICK); settings(); }
-            else if (Math.abs(y) < ListScene.BAR) choose();
+        else if (rows()) {
+            if (ListScene.onCog(x, y)) { tick(VibrationEffect.EFFECT_CLICK); if (mode == Mode.LIST) settings(); else bluetoothPage(); }
+            else if (Math.abs(y) < ListScene.BAR) { if (mode == Mode.LIST) choose(); else playHere(); }
             else step(y > 0 ? 1 : -1);
         }
         else if (mode == Mode.PLAY && held != PlayScene.NONE) {
             tick(VibrationEffect.EFFECT_CLICK);
+            if (held == PlayScene.PLAY && !player.playing() && player.outGone()) { chosen = player.sound; where(); return; }
             if (held == PlayScene.PLAY) player.toggle(); else player.skip(held == PlayScene.BACK ? -15_000 : 15_000);
             sync();
         }
@@ -337,7 +427,7 @@ public class MainActivity extends Activity implements SensorEventListener {
 
     /** Swipe right or the back button: playing or settings, then the list, then out. */
     private void goBack() {
-        if (mode == Mode.PLAY || mode == Mode.SETTINGS) openList();
+        if (mode == Mode.PLAY || mode == Mode.SETTINGS || mode == Mode.WHERE || mode == Mode.REMOVE) openList();
         else if (mode == Mode.COUNT || mode == Mode.TABLET || mode == Mode.GET) settings();       // a sound that is coming goes on
         else if (mode == Mode.LIST || mode == Mode.LOCKED) moveTaskToBack(true);
     }
@@ -420,6 +510,7 @@ public class MainActivity extends Activity implements SensorEventListener {
 
     @Override public void onRequestPermissionsResult(int id, String[] p, int[] r) {
         if (mode == Mode.TABLET && numbers != null) pair();              // not allowed: the next screen says so
+        if (mode == Mode.WHERE) places(true);
     }
 
     private void get() {
@@ -439,7 +530,7 @@ public class MainActivity extends Activity implements SensorEventListener {
             panel.fill(s.step == Link.DONE ? 1 : 0);
             if (s.step == Link.PAIRED) {                 // straight on to the Wi-Fi
                 Runnable go = () -> { if (mode == Mode.GET && link.state.step == Link.PAIRED) { link.fetch(); getting(); } };
-                words("Tablet", "Paired", "Now the Wi-Fi", "OK");
+                words("Tablet", "Paired", "Now Send sound on the tablet", "OK");
                 spots(new Spot(0, 110, 47, 47, go));
                 if (!link.busy()) stage.postDelayed(go, 1800);
                 return;
@@ -472,7 +563,8 @@ public class MainActivity extends Activity implements SensorEventListener {
             panel.fill(s.all > 0 ? s.got / (float) s.all : 0);
             words(s.name, mb(s.got) + " of " + mb(s.all) + " MB", "Coming from the tablet", null);
             spots(new Spot(0, 110, 47, 47, stop));
-        } else if (s.step == Link.WAITING) two("Get sounds", "Wi-Fi is on", "Tap Send sound on the tablet", "Stop", stop);
+        } else if (s.step == Link.LISTENING) two("Get sounds", "Listening...", "Tap Send sound on the tablet", "Stop", stop);
+        else if (s.step == Link.WAITING) two("Get sounds", "Wi-Fi is on", "Tap Send sound on the tablet", "Stop", stop);
         else two("Get sounds", "Connecting...", "Turning the Wi-Fi on", "Stop", stop);
         panel.spin(true);
     }
@@ -481,14 +573,16 @@ public class MainActivity extends Activity implements SensorEventListener {
     private void one() { if (panel.kind != Panel.MESSAGE) message("", "", "", "", () -> { }); }
 
     /** The message plate with a second button that opens the watch's Wi-Fi page. */
-    private void two(String title, String big, String small, String left, Runnable go) {
+    private void two(String title, String big, String small, String left, Runnable go) { two(title, big, small, left, go, "Wi-Fi", this::wifiPage); }
+
+    private void two(String title, String big, String small, String left, Runnable go, String right, Runnable other) {
         if (panel.kind != Panel.TWO_BUTTONS) { shown = ""; show(new Panel(Panel.TWO_BUTTONS, () -> Words.panel(title))); }
-        spots(new Spot(-52, 105, 44, 44, go), new Spot(52, 105, 44, 44, this::wifiPage));
+        spots(new Spot(-52, 105, 44, 44, go), new Spot(52, 105, 44, 44, other));
         String all = title + "\n" + big + "\n" + small + "\n" + left;
         if (!all.equals(shown)) {
             shown = all;
             panel.words(() -> Words.panel(title, new Words.Line(big, 0, -7, 37, 262), new Words.Line(small, 0, 20, 19, 262),
-                new Words.Line(left, -52, 113, 25, 74), new Words.Line("Wi-Fi", 52, 113, 25, 74)));
+                new Words.Line(left, -52, 113, 25, 74), new Words.Line(right, 52, 113, 25, 74)));
         }
         stage.requestRender();
     }
@@ -511,8 +605,11 @@ public class MainActivity extends Activity implements SensorEventListener {
         stage.go(p);
     }
 
-    /** The screen stays on for 3 minutes after the last touch, and as long as a sound comes or the tablet's numbers are turned in. */
-    private void awake() { stage.setKeepScreenOn(lit || mode == Mode.TABLET || mode == Mode.GET && link.busy()); }
+    /** The screen stays on for 3 minutes after the last touch and while pairing, but may go dark while waiting for or getting sounds, to save battery (Su). */
+    private void awake() {
+        boolean getting = mode == Mode.GET && link.busy() && !link.pairing();
+        stage.setKeepScreenOn(!getting && (lit || mode == Mode.TABLET || mode == Mode.GET && link.busy()));
+    }
 
     private boolean lit;
     private final Runnable dim = () -> { lit = false; awake(); };
