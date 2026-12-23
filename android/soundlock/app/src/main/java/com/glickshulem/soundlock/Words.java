@@ -45,6 +45,18 @@ final class Words {
         return b;
     }
 
+    /** The last sound and how much is left, beside a play sign, on a small plate. */
+    static Bitmap left(String name, String under) {
+        Bitmap b = Bitmap.createBitmap(640, 160, Bitmap.Config.ALPHA_8);
+        Canvas c = units(b, 292.5f);
+        TextPaint p = pen(24, true);
+        c.drawText(fit(p, name, 168, 19), 10, 1, p);
+        p = pen(17, true);
+        c.drawText(under, 10, 20, p);
+        Path t = new Path(); t.moveTo(-102, -12); t.lineTo(-102, 12); t.lineTo(-82, 0); t.close(); c.drawPath(t, p);
+        return b;
+    }
+
     /** The name and the time in the brass bar, whole screen. */
     static Bitmap bar(String name, String under) {
         Bitmap b = Bitmap.createBitmap(900, 900, Bitmap.Config.ALPHA_8);
