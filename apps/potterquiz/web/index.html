@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Harry Potter quiz</title>
+<meta name="claude:search" content="A trivia quiz game about the Harry Potter books and movies. Pick a book, a chapter and one of five levels, answer five questions, and collect stars; best results are saved. Dark, realistic look: a candlelit library, a parchment on an antique desk, and a misty forest for the results. Fan-made quiz app.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="scene" aria-hidden="true"><i></i></div>
+<main id="app"><h1>Harry Potter quiz</h1></main>
+
+<dialog id="report" aria-labelledby="report-title">
+  <form id="report-form">
+    <h2 id="report-title">Report this question</h2>
+    <p id="report-question"></p>
+    <fieldset>
+      <legend>What is wrong with it?</legend>
+      <label><input type="radio" name="reason" id="r-answer" value="The marked answer is wrong" checked> The marked answer is wrong</label>
+      <label><input type="radio" name="reason" id="r-two" value="More than one answer is right"> More than one answer is right</label>
+      <label><input type="radio" name="reason" id="r-unclear" value="The wording is confusing"> The wording is confusing</label>
+      <label><input type="radio" name="reason" id="r-other" value="Something else"> Something else</label>
+    </fieldset>
+    <label for="report-note">Add a note, if you like</label>
+    <textarea id="report-note" rows="3" maxlength="500"></textarea>
+    <div class="pair"><button type="button" id="report-cancel">Cancel</button><button class="main">Save report</button></div>
+  </form>
+</dialog>
+<p id="toast" role="status"></p>
+
+<script src="catalog.js"></script>
+<script src="store.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
