@@ -7,12 +7,14 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.database.Cursor;
+import android.media.MediaMetadataRetriever;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.provider.MediaStore;
+import android.provider.OpenableColumns;
 import android.provider.Settings;
 import android.util.Log;
 import java.io.File;
@@ -23,6 +25,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -42,6 +45,8 @@ final class Core implements SendServer.Listener {
 
         void videos(String json);
 
+        void tick(String ids);
+
         void bluetoothOff();
     }
 
@@ -57,7 +62,7 @@ final class Core implements SendServer.Listener {
         String id, name;
         Uri uri;
         long ms, saved;
-        boolean on, sent;
+        boolean on, sent, own; // own = from Su's folders, not from the list of videos Android knows
         String err;
         SendServer.Item item;
         volatile File file;
@@ -169,10 +174,11 @@ final class Core implements SendServer.Listener {
     private void merge(List<Video> found) {
         if (busy()) return;
         List<Video> next = new ArrayList<>();
+        for (Video v : list) if (v.own) next.add(v);
         for (Video f : found) {
             Video same = null;
             for (Video v : list) if (v.id.equals(f.id)) same = v;
-            next.add(same == null ? f : same);
+            if (same == null || !same.own) next.add(same == null ? f : same);
         }
         for (Video v : list) if (!next.contains(v)) drop(v);
         list.clear();
@@ -181,6 +187,60 @@ final class Core implements SendServer.Listener {
         for (Video v : list) uris.put(v.id, v.uri);
         pushVideos();
         push();
+    }
+
+    /** Videos from the tablet's file manager: they go on top of the picking screen, already ticked. */
+    void fromFiles(List<Uri> chosen) {
+        worker.execute(() -> {
+            List<Video> add = new ArrayList<>();
+            for (Uri u : chosen) {
+                String name = null;
+                try (Cursor c = app.getContentResolver().query(u, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+                    if (c != null && c.moveToFirst()) name = c.getString(0);
+                } catch (RuntimeException e) {
+                    Log.w(TAG, "name", e);
+                }
+                Video v = video(u, name, length(u));
+                v.own = true;
+                add.add(v);
+            }
+            main.post(() -> {
+                if (busy()) return;
+                Set<String> ids = new LinkedHashSet<>();
+                int at = 0;
+                for (Video v : add) {
+                    if (!ids.add(v.id) || find(v.id) != null) continue;
+                    list.add(at++, v);
+                    uris.put(v.id, v.uri);
+                }
+                pushVideos();
+                push();
+                if (screen != null) screen.tick(String.join(",", ids));
+            });
+        });
+    }
+
+    private long length(Uri u) {
+        MediaMetadataRetriever r = new MediaMetadataRetriever();
+        try {
+            r.setDataSource(app, u);
+            String d = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
+            return d == null ? 0 : Long.parseLong(d);
+        } catch (RuntimeException e) {
+            Log.w(TAG, "length", e);
+            return 0;
+        } finally {
+            try {
+                r.release();
+            } catch (IOException e) {
+                // nothing to do
+            }
+        }
+    }
+
+    private Video find(String id) {
+        for (Video v : list) if (v.id.equals(id)) return v;
+        return null;
     }
 
     /** The videos ticked on the picking screen, all at once. What was ticked before and isn't any more goes away again. */

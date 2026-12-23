@@ -22,10 +22,12 @@ const i=new Image();i.loading='lazy';i.onerror=()=>i.remove();i.src='thumb/'+x.i
 [...$('list').children].forEach((r,i)=>r.querySelector('.ds').textContent=v[i].err||time(v[i].ms));ticks();show()};
 const chosen=()=>V.filter(x=>x.on);
 function ticks(){[...$('list').children].forEach((r,i)=>r.classList.toggle('on',!!V[i]&&sel.has(V[i].id)));const n=V.filter(x=>sel.has(x.id)).length;
-$('al').textContent=S.noAccess?'Allow videos':n?`Add ${n===1?'1 video':n+' videos'}`:chosen().length?'Take all away':'Add videos';$('ad').classList.toggle('off',!S.noAccess&&!n&&!chosen().length)}
+$('al').textContent=S.noAccess&&!V.length?'Allow videos':n?`Add ${n===1?'1 video':n+' videos'}`:chosen().length?'Take all away':'Add videos';$('ad').classList.toggle('off',!(S.noAccess&&!V.length)&&!n&&!chosen().length)}
 const pick=v=>{if(v&&(S.phase==='waiting'||S.phase==='sending'||S.phase==='pairing'))return;picking=v;if(v){sel=new Set(chosen().map(x=>x.id));$('list').scrollTop=0;ticks()}show()};
-$('hop').onclick=()=>pick(true);$('bk').onclick=()=>pick(false);
-$('ad').onclick=()=>{if(S.noAccess)return A.allow();if(!sel.size&&!chosen().length)return;A.choose([...sel].join());pick(false)};
+$('hop').onclick=()=>pick(true);$('bk').onclick=()=>pick(false);$('fi').onclick=()=>A.files();
+// chosen in the file manager: ticked on top of what was ticked already
+window.tick=ids=>{for(const x of ids.split(','))if(x)sel.add(x);if(!picking){const s=sel;pick(true);s.forEach(x=>sel.add(x))}$('list').scrollTop=0;ticks()};
+$('ad').onclick=()=>{if(S.noAccess&&!V.length)return A.allow();if(!sel.size&&!chosen().length)return;A.choose([...sel].join());pick(false)};
 
 // ---- words
 window.ui=s=>{S=s;show()};
