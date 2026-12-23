@@ -52,8 +52,6 @@ public final class SendServer {
 
     /** Called on the server's own threads. */
     public interface Listener {
-        void onPaired();
-
         void onFetch(Item item);
 
         void onProgress(Item item, long saved, boolean done);
@@ -65,7 +63,6 @@ public final class SendServer {
     private final Set<String> arrived = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private final Set<Socket> open = new HashSet<>();
     private volatile List<Item> items = new ArrayList<>();
-    private String pairReply;
     private ServerSocket server;
     private ExecutorService pool;
 
@@ -77,21 +74,6 @@ public final class SendServer {
     public void setItems(List<Item> list) {
         arrived.clear();
         items = new ArrayList<>(list);
-    }
-
-    /** Answers one /v1/pair request with the permanent Wi-Fi and key. Call endPairing() when the 2 minutes are over. */
-    public synchronized void startPairing(String ssid, String pass) {
-        pairReply = "{\"v\":1,\"ssid\":" + quote(ssid) + ",\"pass\":" + quote(pass) + ",\"key\":\"" + hex(key) + "\"}";
-    }
-
-    public synchronized void endPairing() {
-        pairReply = null;
-    }
-
-    private synchronized String takePairReply() {
-        String r = pairReply;
-        pairReply = null;
-        return r;
     }
 
     public synchronized int start(InetAddress address, int port) throws IOException {
@@ -190,16 +172,6 @@ public final class SendServer {
             at += n;
         }
 
-        if (method.equals("GET") && path.equals("/v1/pair")) {
-            String r = takePairReply();
-            if (r == null) {
-                reply(out, 403, "");
-                return;
-            }
-            reply(out, 200, r);
-            listener.onPaired();
-            return;
-        }
         if (!allowed(auth, method, path)) {
             reply(out, 401, "");
             return;
@@ -334,7 +306,7 @@ public final class SendServer {
     }
 
     private static void reply(OutputStream out, int code, String json) throws IOException {
-        String word = code == 200 ? "OK" : code == 400 ? "Bad Request" : code == 401 ? "Unauthorized" : code == 403 ? "Forbidden" : "Not Found";
+        String word = code == 200 ? "OK" : code == 400 ? "Bad Request" : code == 401 ? "Unauthorized" : "Not Found";
         byte[] b = json.getBytes(StandardCharsets.UTF_8);
         write(out, "HTTP/1.1 " + code + " " + word + "\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: "
                 + b.length + "\r\nConnection: close\r\n\r\n");
