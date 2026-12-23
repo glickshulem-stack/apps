@@ -9,6 +9,7 @@ import android.hardware.SensorManager;
 import android.media.AudioManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.util.Base64;
@@ -32,7 +33,7 @@ import java.util.Locale;
 public class MainActivity extends Activity implements SensorEventListener {
     private static final long REST_MS = 1100;            // this long on the 3rd number = try the code
     private static final long NEXT_MS = 1400;            // this long on one of the tablet's numbers = go to the next
-    private static final long ASK_MS = 25_000;           // Android's Wi-Fi question may cover the app this long before it locks
+    private static final long OPEN_MS = 180_000;         // the app stays open this long after leaving it (Su)
 
     private enum Mode { CARD, CHOOSE, REPEAT, LOCKED, BUSY, LIST, PLAY, SETTINGS, COUNT, TABLET, GET }
 
@@ -54,7 +55,8 @@ public class MainActivity extends Activity implements SensorEventListener {
     private int window;                                  // which of them is being turned
     private final Runnable next = this::nextNumber;
     private final Runnable leave = this::lockUp;
-    private boolean asking;                              // Android's "allow Bluetooth" question is open
+    private long leftAt;                                 // when the app was left; 0 = it is in front
+    private boolean joining;                             // gone to the watch's Wi-Fi page: go on when back
     private SensorManager sensors;
     private Vibrator buzz;
     private SharedPreferences prefs;
@@ -84,8 +86,8 @@ public class MainActivity extends Activity implements SensorEventListener {
         stage.onResume();
         player.changed = this::sync;
         link.changed = this::getting;
-        stage.removeCallbacks(leave);
         listen(true);
+        if (joining) { joining = false; if (mode == Mode.GET && link.paired()) link.fetch(); }
         getting();
     }
 
@@ -98,14 +100,22 @@ public class MainActivity extends Activity implements SensorEventListener {
         super.onPause();
     }
 
-    /** Leaving the app always locks it again. */
+    /** The app stays open for 3 minutes after leaving it, then it locks again. */
     @Override protected void onStop() {
         super.onStop();
         stage.removeCallbacks(rested);
         stage.removeCallbacks(next);
+        leftAt = SystemClock.elapsedRealtime();
         if (!prefs.contains("code")) return;                     // still picking the first code
-        // Android's own "join this Wi-Fi?" question may cover the whole screen; don't make Su unlock again after it.
-        if (asking || mode == Mode.GET && link.busy() && link.state.step == Link.JOINING) stage.postDelayed(leave, ASK_MS); else lockUp();
+        if (mode == Mode.LOCKED || mode == Mode.BUSY) lockUp(); else stage.postDelayed(leave, OPEN_MS);
+    }
+
+    /** The timer above can sleep with the watch, so look at the clock too. */
+    @Override protected void onStart() {
+        super.onStart();
+        stage.removeCallbacks(leave);
+        if (leftAt != 0 && SystemClock.elapsedRealtime() - leftAt >= OPEN_MS && prefs.contains("code")) lockUp();
+        leftAt = 0;
     }
 
     // ---------- the steps ----------
@@ -114,7 +124,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         lock.close(combo);
         stage.removeCallbacks(leave);
         panel = null;
-        if (prefs.contains("code")) { mode = Mode.LOCKED; stage.cut(lock); } else chooseCard();
+        if (prefs.contains("code")) { mode = Mode.LOCKED; awake(); stage.cut(lock); } else chooseCard();
     }
 
     private void chooseCard() {
@@ -197,6 +207,7 @@ public class MainActivity extends Activity implements SensorEventListener {
             if (on) at = i;
         }
         list.rows(rows, at);
+        awake();
         stage.go(list);
         listen(true);
     }
@@ -385,7 +396,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         for (int i = 0; i < 4; i++) n[i] = Math.floorMod(tablet[i], Combo.N);
         numbers = n;
         String[] need = {android.Manifest.permission.BLUETOOTH_SCAN, android.Manifest.permission.BLUETOOTH_CONNECT};
-        if (Build.VERSION.SDK_INT >= 31 && checkSelfPermission(need[1]) != android.content.pm.PackageManager.PERMISSION_GRANTED) { asking = true; requestPermissions(need, 1); }
+        if (Build.VERSION.SDK_INT >= 31 && checkSelfPermission(need[1]) != android.content.pm.PackageManager.PERMISSION_GRANTED) requestPermissions(need, 1);
         else pair();
     }
 
@@ -394,7 +405,6 @@ public class MainActivity extends Activity implements SensorEventListener {
     private void pair() { link.pair(numbers); get(); }
 
     @Override public void onRequestPermissionsResult(int id, String[] p, int[] r) {
-        asking = false;
         if (mode == Mode.TABLET && numbers != null) pair();              // not allowed: the next screen says so
     }
 
@@ -407,31 +417,73 @@ public class MainActivity extends Activity implements SensorEventListener {
     /** Shows how far the tablet's sound is. */
     private void getting() {
         if (mode != Mode.GET || panel == null) return;
+        awake();
         Link.State s = link.state;
         if (s.step == Link.PAIRED || s.step == Link.DONE || s.step == Link.FAILED) {
+            if (s.step != Link.FAILED) one();
             panel.spin(false);
             panel.fill(s.step == Link.DONE ? 1 : 0);
-            if (s.step == Link.PAIRED) { words("Tablet", "Connected", "Now send it a sound", "Get"); spots(new Spot(0, 110, 47, 47, () -> { link.fetch(); get(); })); return; }
+            if (s.step == Link.PAIRED) {                 // straight on to the Wi-Fi
+                Runnable go = () -> { if (mode == Mode.GET && link.state.step == Link.PAIRED) { link.fetch(); getting(); } };
+                words("Tablet", "Paired", "Now the Wi-Fi", "OK");
+                spots(new Spot(0, 110, 47, 47, go));
+                if (!link.busy()) stage.postDelayed(go, 1800);
+                return;
+            }
             if (s.step == Link.DONE) {
                 words("Get sounds", s.count == 0 ? "Nothing new" : s.count == 1 ? "1 new sound" : s.count + " new sounds", s.count == 0 ? "Send one from the tablet" : "Ready to play", "OK");
                 spots(new Spot(0, 110, 47, 47, this::openList));
                 return;
             }
-            String[] w = s.why == Link.NO_WIFI ? new String[] {"Wi-Fi is off", "Turn it on in the watch"} : s.why == Link.NOT_FOUND ? new String[] {"No tablet found", "Is its hotspot on?"}
-                : s.why == Link.NO_BLUETOOTH ? new String[] {"No Bluetooth", "Turn it on and allow it"}
+            if (s.why == Link.NO_WIFI || s.why == Link.NOT_FOUND) {
+                boolean wifi = s.why == Link.NO_WIFI;
+                two("Get sounds", wifi ? "No Wi-Fi yet" : "No tablet found", wifi ? "Join the tablet's hotspot" : "Same hotspot? Tap Send sound", "Again", () -> { link.fetch(); get(); });
+                return;
+            }
+            boolean pair = !link.paired() || s.why == Link.OLD_KEY;
+            String[] w = s.why == Link.NO_BLUETOOTH ? new String[] {"No Bluetooth", "Turn it on and allow it"}
                 : s.why == Link.NO_ANSWER ? new String[] {"No tablet found", "Is it showing 4 numbers?"}
                 : s.why == Link.WRONG ? new String[] {"Wrong numbers", "Check the 4 numbers"}
+                : s.why == Link.OLD_KEY ? new String[] {"Connect again", "The tablet forgot this watch"}
                 : s.why == Link.FULL ? new String[] {"Watch is full", "Not enough room for it"} : new String[] {"It stopped", "Keep the tablet close by"};
-            words("Get sounds", w[0], w[1], "Again");
-            spots(new Spot(0, 110, 47, 47, () -> { if (link.paired()) { link.fetch(); get(); } else tabletCode(); }));
+            one();
+            words(pair ? "Tablet" : "Get sounds", w[0], w[1], "Again");
+            spots(new Spot(0, 110, 47, 47, () -> { if (pair) tabletCode(); else { link.fetch(); get(); } }));
             return;
         }
-        panel.spin(true);
-        spots(new Spot(0, 110, 47, 47, () -> { link.cancel(); settings(); }));
-        if (s.step == Link.GETTING) {
+        Runnable stop = () -> { link.cancel(); settings(); };
+        if (link.pairing()) { one(); panel.fill(0); words("Tablet", "Looking...", "Keep the tablet close by", null); spots(new Spot(0, 110, 47, 47, stop)); }
+        else if (s.step == Link.GETTING) {
+            one();
             panel.fill(s.all > 0 ? s.got / (float) s.all : 0);
             words(s.name, mb(s.got) + " of " + mb(s.all) + " MB", "Coming from the tablet", null);
-        } else { panel.fill(0); words("Get sounds", s.step == Link.ASKING ? "Asking..." : "Looking...", "Keep the tablet close by", null); }
+            spots(new Spot(0, 110, 47, 47, stop));
+        } else if (s.step == Link.WAITING) two("Get sounds", "Wi-Fi is on", "Tap Send sound on the tablet", "Stop", stop);
+        else two("Get sounds", "Connecting...", "Turning the Wi-Fi on", "Stop", stop);
+        panel.spin(true);
+    }
+
+    /** The message plate with one button. */
+    private void one() { if (panel.kind != Panel.MESSAGE) message("", "", "", "", () -> { }); }
+
+    /** The message plate with a second button that opens the watch's Wi-Fi page. */
+    private void two(String title, String big, String small, String left, Runnable go) {
+        if (panel.kind != Panel.TWO_BUTTONS) { shown = ""; show(new Panel(Panel.TWO_BUTTONS, () -> Words.panel(title))); }
+        spots(new Spot(-52, 105, 44, 44, go), new Spot(52, 105, 44, 44, this::wifiPage));
+        String all = title + "\n" + big + "\n" + small + "\n" + left;
+        if (!all.equals(shown)) {
+            shown = all;
+            panel.words(() -> Words.panel(title, new Words.Line(big, 0, -7, 37, 262), new Words.Line(small, 0, 20, 19, 262),
+                new Words.Line(left, -52, 113, 25, 74), new Words.Line("Wi-Fi", 52, 113, 25, 74)));
+        }
+        stage.requestRender();
+    }
+
+    /** Straight to the watch's own Wi-Fi page; coming back goes on by itself, without the code. */
+    private void wifiPage() {
+        for (String page : new String[] {"com.google.android.clockwork.settings.connectivity.wifi.ADD_NETWORK_SETTINGS", android.provider.Settings.ACTION_WIFI_SETTINGS, android.provider.Settings.ACTION_SETTINGS}) {
+            try { startActivity(new android.content.Intent(page)); joining = true; return; } catch (RuntimeException e) { /* this watch has no such page */ }
+        }
     }
 
     private static long mb(long bytes) { return Math.round(bytes / 1e6); }
@@ -441,8 +493,13 @@ public class MainActivity extends Activity implements SensorEventListener {
         panel = p;
         spot = null;
         spots(s);
+        awake();
         stage.go(p);
     }
+
+    /** The screen stays on while turning in the numbers and while a sound comes. */
+    private void awake() { stage.setKeepScreenOn(mode == Mode.TABLET || mode == Mode.GET && !SHOWN_END.contains(link.state.step)); }
+    private static final List<Integer> SHOWN_END = java.util.Arrays.asList(Link.DONE, Link.FAILED);
 
     private void spots(Spot... s) { spots.clear(); spots.addAll(java.util.Arrays.asList(s)); }
 

@@ -72,7 +72,10 @@ final class Hello extends BluetoothGattCallback {
             go(g.discoverServices());
             wait(FOUND, true);
             BluetoothGattService s = g.getService(SERVICE);
-            if (s == null) throw new IOException("service");
+            if (s == null) {                             // an old list of the tablet's services is remembered: forget it, then try again
+                try { BluetoothGatt.class.getMethod("refresh").invoke(g); } catch (ReflectiveOperationException e) { /* not on this watch */ }
+                throw new IOException("service");
+            }
             go(g.readCharacteristic(s.getCharacteristic(HELLO)));
             Secret k = new Secret(code, wait(READ, true).data);
             BluetoothGattCharacteristic p = s.getCharacteristic(PROOF);
