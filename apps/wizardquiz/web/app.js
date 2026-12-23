@@ -26,6 +26,7 @@
       (_a = app.querySelector("h1")) == null ? void 0 : _a.focus({ preventScroll: true });
     }
   }, read2 = function(name) {
+    if (Puzzles.has(name)) return { view: "puzzles" };
     if (name === "books" || name === "movies" || name === "reports") return { view: name };
     const m = /^([bm]\d)(?:-c(\d\d)(?:-([a-z]+)(-result)?)?)?$/.exec(name);
     const it = m && items.find((x) => x.id === m[1] && x.file);
@@ -37,6 +38,7 @@
     return { view: m[4] ? "result" : "quiz", it, part, level, key: keyOf(it.id, part, level) };
   }, draw2 = function() {
     const at = read2(here);
+    if (at.view === "puzzles") return Puzzles.draw(here);
     $("#scene").className = at.view === "quiz" ? "desk" : at.view === "result" ? "forest" : "library";
     document.body.dataset.view = at.view;
     views[at.view](at);
@@ -102,6 +104,10 @@
   const keyOf = (id, part, level) => `${id}-c${String(part).padStart(2, "0")}-${LEVELS[level].toLowerCase()}`;
   const STAR = "M12 1.6l3.1 6.6 7.2.9-5.3 5 1.4 7.1L12 17.7l-6.4 3.5L7 14.1 1.7 9.1l7.2-.9z";
   const stars = (n, of = 3) => `<span class="stars" role="img" aria-label="${n} of ${of} stars">${Array.from({ length: of }, (_, i) => `<svg viewBox="0 0 24 24" class="${i < n ? "lit" : ""}"><path d="${STAR}"/></svg>`).join("")}</span>`;
+  const ready = (shelf) => {
+    const on = items.filter((i) => i.shelf === shelf && i.file), of = SHELVES[shelf].items.length, one = shelf === "books" ? "Book" : "Movie";
+    return on.length === of ? `All ${of} ${shelf}` : !on.length ? "Not ready yet" : on.length === 1 ? `${one} ${on[0].n} is ready to play` : `${on.length} of ${of} ready to play`;
+  };
   const sum = (id, part) => LEVELS.reduce((t, _, l) => {
     var _a;
     return t + starsFor((_a = Store.best(keyOf(id, part, l))) != null ? _a : 0);
@@ -125,10 +131,11 @@
     home() {
       const n = Object.keys(Store.reports()).length;
       const all = items.reduce((t, it) => t + total(it), 0);
-      app.innerHTML = `${head("<span>Harry Potter</span> quiz", "", "Five questions, five levels, every chapter")}
+      app.innerHTML = `${head("Wizard Quiz", "", "Five questions, five levels, every chapter")}
       <nav class="pile">
-        <a class="tome red" href="#books"><b>Books</b><span>Book 1 is ready to play</span></a>
-        <a class="tome green" href="#movies"><b>Movies</b><span>Not ready yet</span></a>
+        <a class="tome red" href="#books"><b>Books</b><span>${ready("books")}</span></a>
+        <a class="tome green" href="#movies"><b>Movies</b><span>${ready("movies")}</span></a>
+        <a class="tome blue" href="#puzzles"><b>Puzzles</b><span>${Puzzles.total()} of ${Puzzles.most()} stars</span></a>
       </nav>
       <footer>
         <p class="tally">${stars(1, 1)} ${all} of ${items.reduce((t, it) => {
@@ -256,8 +263,9 @@ ${r.reason}${r.note ? `: ${r.note}` : ""}`).join("\n\n");
     toast2("Report saved. Thank you.");
   };
   let toastTimer;
+  Puzzles.use({ app, head, stars, starsFor, go: go2 });
   Store.listen(() => {
-    if (!["quiz", "result"].includes(read2(here).view)) draw2();
+    if (!Puzzles.playing(here) && !["quiz", "result"].includes(read2(here).view)) draw2();
   });
   addEventListener("hashchange", () => {
     const n = location.hash.slice(1) || "home";

@@ -106,7 +106,7 @@ public class MainActivity extends Activity {
                 @Override
                 public void run() {
                     Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain")
-                            .putExtra(Intent.EXTRA_SUBJECT, "Reported quiz questions")
+                            .putExtra(Intent.EXTRA_SUBJECT, "Wizard Quiz: reported questions")
                             .putExtra(Intent.EXTRA_TEXT, text);
                     startActivity(Intent.createChooser(send, "Send the reports"));
                 }

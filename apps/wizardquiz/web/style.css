@@ -259,6 +259,7 @@ header p {
 footer {
   display: grid;
   gap: 4px;
+  margin-top: 18px;
   text-align: center;
   font-size: 16px;
   color: var(--soft);
@@ -347,7 +348,7 @@ small {
       #fff3,
       #0000 45%,
       #5a381b2b),
-    url(images/paper.jpg);
+    url(images/paper.jpg) 0 0/480px;
   border-radius: 7px 10px 8px 11px;
   box-shadow:
     0 2px 3px #0009,
@@ -565,7 +566,7 @@ dialog {
   border: 0;
   border-radius: 9px;
   color: var(--ink);
-  background: url(images/paper.jpg);
+  background: url(images/paper.jpg) 0 0/480px;
   box-shadow: 0 20px 60px #000;
 }
 dialog::backdrop {
