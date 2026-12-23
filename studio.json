@@ -64,11 +64,11 @@
       "name": "Sound Sender",
       "icon": "♪",
       "package": "com.glickshulem.soundsender",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "iconUrl": "apps/soundsender/icon.png",
       "tagline": "Sends the sound of a video to your watch",
       "onlyMe": true,
-      "note": "First version: pick videos, pair the watch, send the sound"
+      "note": "Your Mobile Hotspot stays on and the watch joins it"
     },
     {
       "id": "hubstudio",
