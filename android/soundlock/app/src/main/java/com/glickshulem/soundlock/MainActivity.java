@@ -54,6 +54,7 @@ public class MainActivity extends Activity implements SensorEventListener {
     private int window;                                  // which of them is being turned
     private final Runnable next = this::nextNumber;
     private final Runnable leave = this::lockUp;
+    private boolean asking;                              // Android's "allow Bluetooth" question is open
     private SensorManager sensors;
     private Vibrator buzz;
     private SharedPreferences prefs;
@@ -104,7 +105,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         stage.removeCallbacks(next);
         if (!prefs.contains("code")) return;                     // still picking the first code
         // Android's own "join this Wi-Fi?" question may cover the whole screen; don't make Su unlock again after it.
-        if (mode == Mode.GET && link.busy() && link.state.step == Link.JOINING) stage.postDelayed(leave, ASK_MS); else lockUp();
+        if (asking || mode == Mode.GET && link.busy() && link.state.step == Link.JOINING) stage.postDelayed(leave, ASK_MS); else lockUp();
     }
 
     // ---------- the steps ----------
@@ -382,8 +383,19 @@ public class MainActivity extends Activity implements SensorEventListener {
         if (window < 3) { panel.pointer(++window); stage.requestRender(); return; }
         int[] n = new int[4];
         for (int i = 0; i < 4; i++) n[i] = Math.floorMod(tablet[i], Combo.N);
-        link.pair(n);
-        get();
+        numbers = n;
+        String[] need = {android.Manifest.permission.BLUETOOTH_SCAN, android.Manifest.permission.BLUETOOTH_CONNECT};
+        if (Build.VERSION.SDK_INT >= 31 && checkSelfPermission(need[1]) != android.content.pm.PackageManager.PERMISSION_GRANTED) { asking = true; requestPermissions(need, 1); }
+        else pair();
+    }
+
+    private int[] numbers;
+
+    private void pair() { link.pair(numbers); get(); }
+
+    @Override public void onRequestPermissionsResult(int id, String[] p, int[] r) {
+        asking = false;
+        if (mode == Mode.TABLET && numbers != null) pair();              // not allowed: the next screen says so
     }
 
     private void get() {
@@ -405,7 +417,10 @@ public class MainActivity extends Activity implements SensorEventListener {
                 spots(new Spot(0, 110, 47, 47, this::openList));
                 return;
             }
-            String[] w = s.why == Link.NO_WIFI ? new String[] {"Wi-Fi is off", "Turn it on in the watch"} : s.why == Link.NOT_FOUND ? new String[] {"No tablet found", link.paired() ? "Open its sender app" : "Check the 4 numbers"}
+            String[] w = s.why == Link.NO_WIFI ? new String[] {"Wi-Fi is off", "Turn it on in the watch"} : s.why == Link.NOT_FOUND ? new String[] {"No tablet found", "Is its hotspot on?"}
+                : s.why == Link.NO_BLUETOOTH ? new String[] {"No Bluetooth", "Turn it on and allow it"}
+                : s.why == Link.NO_ANSWER ? new String[] {"No tablet found", "Is it showing 4 numbers?"}
+                : s.why == Link.WRONG ? new String[] {"Wrong numbers", "Check the 4 numbers"}
                 : s.why == Link.FULL ? new String[] {"Watch is full", "Not enough room for it"} : new String[] {"It stopped", "Keep the tablet close by"};
             words("Get sounds", w[0], w[1], "Again");
             spots(new Spot(0, 110, 47, 47, () -> { if (link.paired()) { link.fetch(); get(); } else tabletCode(); }));
