@@ -709,9 +709,11 @@ final class Core implements SendServer.Listener {
             s.put("phase", phase).put("paired", paired()).put("version", version()).put("noAccess", noAccess && list.isEmpty()).put("link", linkOpen)
                     .put("hotspot", prefs.getString("name", "")).put("typed", prefs.contains("name")).put("apOff", hotspotOff && Address.now(app) == null).put("percent", percent());
             if (preparing()) {
+                long[] d = amount();
+                s.put("sound", Math.max(0, d[1] - d[0])); // how much sound still has to be taken out, in ms
                 Video w = working();
                 s.put("togo", secondsLeft());
-                if (w != null) s.put("at", w.at).put("work", w.name);
+                if (w != null) s.put("work", w.name);
             }
             String guess = Settings.Global.getString(app.getContentResolver(), Settings.Global.DEVICE_NAME);
             if (guess != null) s.put("guess", guess); // most hotspots are named after the tablet

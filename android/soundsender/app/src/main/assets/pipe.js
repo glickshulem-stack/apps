@@ -6,7 +6,7 @@ const {x,y,w,h,cx,cy,R,hw,x0,y0,b1}=o,rho=18,th0=Math.asin(rho/(R+rho)),by=cy-Ma
 const L1=cx-b1-x0,L2=L1+Math.PI/2*b1,L3=L2+by-(y0+b1),L4=L3+rho*(Math.PI/2-th0),L5=L4+R*(2*Math.PI-th0);
 const f=n=>Number(n).toFixed(4);
 const fs=`#version 300 es
-precision highp float;in vec2 uv;out vec4 O;uniform sampler2D t;uniform float head,time;uniform vec2 lg;uniform float px;
+precision highp float;in vec2 uv;out vec4 O;uniform sampler2D t;uniform float head,time;uniform vec2 dp;uniform vec2 lg;uniform float px;
 const vec2 C=vec2(${f(cx)},${f(cy)});const float R=${f(R)},HW=${f(hw)},W0=12.5,L1=${f(L1)},L2=${f(L2)},L3=${f(L3)},L4=${f(L4)},L5=${f(L5)},PI=3.14159265;
 const vec2 A1=vec2(${f(cx-b1)},${f(y0+b1)}),A2=vec2(${f(cx+rho)},${f(by)});
 float hs(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5);}
@@ -27,6 +27,14 @@ return a*(.20+.85*d)+a*1.1*smoothstep(.15,.75,e)*.7+(a+.18)*pow(max(dot(N,H),0.)
 float outer(vec2 p){vec4 q=path(p,false);if(q.x>900.)return 99.;float s=q.y,o=abs(q.x)-wd(s)-mix(8.,6.,smoothstep(L2,L3,s));
 return o;}
 float coll(vec4 q,out float a,out float hw2){float s=q.y;a=min(abs(s-${f(o.c0)})-9.,1e3);hw2=27.5;float c2=abs(s-(L3-${f(o.c1)}))-9.;if(c2<a){a=c2;hw2=26.5;}return max(a,abs(q.x)-hw2);}
+// how deep inside the mercury this place is: the stream from the pipe, or (dp.y>0) a pool in the ring that starts at dp.y
+float body(float s){float e=head-s+(s>L4+40.?40.*smoothstep(L5-12.,L5,head):0.);return dp.y>0.?min(e,s-dp.y):e;}
+// a drop on its way to the pool: round in front, drawn out behind, shaded like a bead of liquid metal
+vec4 drop(float x,float s,vec2 dir){float t=s-time*130.,k=floor(t/150.),r=(8.6+2.4*hs(vec2(k,7.)))*dp.x,v=t-k*150.-75.-34.*(hs(vec2(k,2.))-.5);
+r*=wd(s)/W0*(1.+.05*sin(time*9.+k*2.));float ln=v>0.?1.12:1.9+.25*sin(time*6.+k),q=length(vec2(x,v/ln)),m=smoothstep(px,-px,q-r)*step(.1,dp.x)*smoothstep(L4+30.,L4+8.,s);if(m<=0.)return vec4(0);
+vec2 n=vec2(x,v/ln)/r,w=dir*n.x+vec2(-dir.y,dir.x)*n.y;float z=sqrt(max(0.,1.-dot(n,n)));vec2 up=-lg/length(lg);float e=dot(w,up);
+float sky=.16+.95*smoothstep(-.15,.55,e)*(1.-smoothstep(.62,.95,e))+.30*smoothstep(-.45,-.75,e)*z;sky*=.45+.55*z;
+vec2 g=w-up*.42;return vec4(vec3(.80,.83,.88)*sky+vec3(.95)*exp(-dot(g,g)*26.)+vec3(.50,.35,.15)*smoothstep(.75,1.,length(n))*.18,m);}
 // liquid metal, same recipe as the watch, plus swells that travel with the flow
 vec4 merc(float u,float s,vec2 dir,float dm){float nz=sqrt(max(0.,1.-u*u));vec2 up=-lg/length(lg);float al0=dot(dir,up);
 float g=s/183.;float edge=dm-wd(s)*.95*(1.-nz)+.9*sin(time*5.)*u;float m=smoothstep(-px,px,edge)*step(.5,head);
@@ -50,7 +58,7 @@ vec2 up=-lg/length(lg);float al0=dot(dir,up),side=al0*u;
 float inp=smoothstep(1.+px/W,1.-px/W,abs(u));
 {float m=inp*(1.-ring);vec3 ch=vec3(.115,.074,.036)*(.30+.75*smoothstep(-.9,.9,-side));ch*=mix(.3,1.,smoothstep(1.02,.55,side))*mix(.5,1.,smoothstep(1.,.78,abs(u)));
 ch+=vec3(1.,.95,.88)*(smoothstep(.13,.02,abs(u-.62*al0))*(.10+.30*al0*al0)+smoothstep(.10,0.,abs(u+.66*al0))*.05);c=mix(c,ch,m);al=mix(al,1.,m);}
-{vec4 r=merc(u,s,dir,head-s+(s>L4+40.?40.*smoothstep(L5-12.,L5,head):0.));float m=inp*r.a;vec3 mc=r.rgb;
+{vec4 r=merc(u,s,dir,body(s));float m=inp*r.a;vec3 mc=r.rgb;if(dp.x>.01){vec4 dq=drop(q.x,s,dir);dq.a*=inp;mc=mix(dq.rgb,mc,m/max(m+dq.a*(1.-m),1e-4));m=max(m,dq.a);}
 // when the ring closes, its end melts into the stream that comes down the pipe
 vec2 rd2=(p-C)/rr;float ra=atan(rd2.x,-rd2.y),ru=(rr-R)/HW;
 if(head>L5-30.&&abs(ru)<1.&&ra<${f(th0)}&&ra>-.2&&s<=L4+1.){float e=L5+R*ra;vec4 z=merc(ru,e,rd2,head+40.*smoothstep(L5-12.,L5,head)-e);float k=max(smoothstep(.15,-.85,u),1.-m)*z.a;mc=mix(mc,z.rgb,k);m=max(m,k);}
@@ -64,5 +72,5 @@ in vec2 q;out vec2 uv;void main(){uv=q*.5+.5;gl_Position=vec4(q,0,1);}`;
 const P=gl.createProgram();for(const [k,s] of [[gl.VERTEX_SHADER,vs],[gl.FRAGMENT_SHADER,fs]]){const a=gl.createShader(k);gl.shaderSource(a,s);gl.compileShader(a);if(!gl.getShaderParameter(a,gl.COMPILE_STATUS))console.log('SHADER',gl.getShaderInfoLog(a));gl.attachShader(P,a)}gl.bindAttribLocation(P,0,'q');gl.linkProgram(P);gl.useProgram(P);
 gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
 gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,brass);gl.generateMipmap(gl.TEXTURE_2D);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
-const U=n=>gl.getUniformLocation(P,n),uh=U('head'),ut=U('time'),ul=U('lg'),up=U('px');gl.viewport(0,0,cv.width,cv.height);
-return {pipe:L4,all:L5,draw(m,fill,time,gx=.5,gy=.55){gl.uniform1f(uh,fill>0?L4+fill*(L5-L4):m*L4);gl.uniform1f(ut,time);gl.uniform2f(ul,gx,gy);gl.uniform1f(up,.6*w/cv.width);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);gl.drawArrays(gl.TRIANGLE_STRIP,0,4)}}};
+const U=n=>gl.getUniformLocation(P,n),uh=U('head'),ut=U('time'),ul=U('lg'),up=U('px'),ud=U('dp');gl.viewport(0,0,cv.width,cv.height);
+return {pipe:L4,all:L5,draw(m,fill,time,gx=.5,gy=.55,drops=0,pool=0){const drip=drops>.001||pool>.0005;const sm=Math.max(0,Math.min(1,(pool-.97)/.03));gl.uniform2f(ud,drops,drip?L4-8-38*sm:0);gl.uniform1f(uh,drip?L4-8+pool*(L5-L4+8):fill>0?L4+fill*(L5-L4):m*L4);gl.uniform1f(ut,time);gl.uniform2f(ul,gx,gy);gl.uniform1f(up,.6*w/cv.width);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);gl.drawArrays(gl.TRIANGLE_STRIP,0,4)}}};

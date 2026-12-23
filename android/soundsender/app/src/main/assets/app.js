@@ -69,19 +69,23 @@ window.back=()=>{if(picking){pick(false);return true}if(form){form=false;show();
 const settings=v=>{form=false;if(S.phase==='waiting'||S.phase==='sending'||S.phase==='pairing')return;setOpen=v;M.sp=v?1.6:-1.6;show()};$('cog').onclick=()=>settings(!setOpen);
 
 // ---- the moving parts: they run only while something moves
-let pipe,watch,face='',M={a:0,sp:0,m:0,fl:0,fv:0,sh:0,t:0,p:0},last=0,who='',on=false,calm=0;
+let pipe,watch,face='',M={a:0,sp:0,m:0,fl:0,fv:0,sh:0,t:0,p:0,d:0,dr:0},last=0,on=false,calm=0;
 const taking=()=>S.phase!=='waiting'&&S.phase!=='sending'&&S.phase!=='pairing'&&V.some(x=>x.on&&!x.err&&!x.ready);
-const faceName=()=>taking()&&S.work?S.work:S.phase==='sending'||S.phase==='done'?S.name||'':(V.find(x=>x.on&&!x.err)||{}).name||'Sound Lock';
+const faceName=()=>{const k=V.filter(x=>x.on&&!x.err&&!x.ready).length;return taking()&&k>1?k+' videos left':taking()&&S.work?S.work:S.phase==='sending'||S.phase==='done'?S.name||'':(V.find(x=>x.on&&!x.err)||{}).name||'Sound Lock'};
 function step(dt){const run=S.phase==='sending',full=S.phase==='done',flow=run||full;M.t+=dt;
-const take=taking();if(S.work!==who){who=S.work;M.p=0}M.p+=((take?S.at||0:0)-M.p)*(1-Math.exp(-dt*2.5));if(!take&&M.p<900)M.p=0;
+const take=taking();
+// taking the sound out: the time runs down to nothing, and drops of mercury fill the ring with the percentage
+const left=take?S.sound||0:0;if(take&&!M.p)M.p=left;M.p+=(left-M.p)*(1-Math.exp(-dt*2.5));if(!take&&M.p<900)M.p=0;
+M.dr=clamp(M.dr+(take?dt:-dt)*1.5);const pool=take?(S.percent||0)/100:!flow&&S.phase==='idle'&&V.some(x=>x.on&&x.ready)?1:0;
+M.d+=clamp((pool-M.d)*(1-Math.exp(-dt*2.2)),-dt*1.1,dt*.6);if(Math.abs(pool-M.d)<.002)M.d=pool;
 M.sp+=((run||take?1:0)-M.sp)*(1-Math.exp(-dt*2.8));M.a+=M.sp*.63*dt;
 // first the pipe fills, then the ring follows what the watch has really saved
-if(flow)M.m=Math.min(1,M.m+dt/1.2);
+if(flow&&!M.d&&!M.dr)M.m=Math.min(1,M.m+dt/1.2);
 const goal=!flow?0:M.m<1?0:full?1:S.total?clamp(S.saved/S.total)*.995:0,W=3.2;M.fv+=((goal-M.fl)*W*W-2*W*M.fv)*dt;M.fl=clamp(M.fl+M.fv*dt);if(full&&M.fl>.997){M.fl=1;M.fv=0}
 if(!flow){M.fl=Math.max(0,M.fl-dt*1.2);if(M.fl<=.001){M.fl=0;M.fv=0;M.m=Math.max(0,M.m-dt/.7)}}
-return Math.abs(M.sp)>.004||flow&&(M.m<1||M.fl<1)||!flow&&M.m>0||run||take||M.p>0}
+return Math.abs(M.sp)>.004||flow&&(M.m<1||M.fl<1)||!flow&&M.m>0||run||take||M.p>0||M.dr>0||M.d!==pool}
 function paint(){wheels.forEach((d,i)=>d.style.transform=`rotate(${PH[i][0]+PH[i][1]*M.a}rad)`);wheels2.forEach((d,i)=>d.style.transform=wheels[i].style.transform);
-if(pipe)pipe.draw(M.m,M.fl>.0005?M.fl:0,M.t%600);
+if(pipe)pipe.draw(M.m,M.fl>.0005?M.fl:0,M.t%600,.5,.55,M.dr,M.d);
 if(watch&&watch.ready){const f=faceName();if(f!==face){face=f;watch.name(f)}const T=M.p>0&&!M.fl?M.p/1000:M.fl*(S.ms||0)/1000,h=T/3600|0,m=(T/60|0)%60,s=T%60;watch.draw(.5,.55,M.a*70,[h,m,M.fl>=1?Math.floor(s):s],0,0,0)}}
 function frame(now){const dt=Math.min(.05,(now-last)/1000||.016);last=now;const moving=step(dt);paint();calm=moving?0:calm+1;if(calm<4)requestAnimationFrame(frame);else on=false}
 function wake(){calm=0;if(!on&&pipe){on=true;last=performance.now();requestAnimationFrame(frame)}}
