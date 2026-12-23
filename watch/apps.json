@@ -19,7 +19,7 @@
       "id": "soundlock",
       "name": "Sound Lock",
       "package": "com.glickshulem.soundlock",
-      "about": "Brass lock, first test",
+      "about": "Your sounds, behind a brass lock",
       "icon": "https://raw.githubusercontent.com/glickshulem-stack/apps/main/android/soundlock/app/src/main/res/mipmap-xxhdpi/ic_launcher.png"
     },
     {

@@ -71,6 +71,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         setContentView(root);
         stage.setOnTouchListener((v, e) -> touch(e));
         back();
+        if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false);   // no picture of the sounds in the recent apps
         lockUp();
     }
 
@@ -100,7 +101,7 @@ public class MainActivity extends Activity implements SensorEventListener {
     private void lockUp() {
         combo.reset();
         lock.close(combo);
-        stage.go(lock);
+        stage.cut(lock);
         if (prefs.contains("code")) { mode = Mode.LOCKED; card(null); } else chooseCard();
     }
 

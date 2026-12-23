@@ -14,6 +14,7 @@ final class StageView extends GLSurfaceView implements GLSurfaceView.Renderer {
     private final Gfx g;
     private float tiltX = -.2f, tiltY = .5f;
     private Scene next;
+    private boolean cut;
     // Drawing thread only.
     private Scene now;
     private float dark = 1;
@@ -32,6 +33,8 @@ final class StageView extends GLSurfaceView implements GLSurfaceView.Renderer {
     }
 
     void go(Scene s) { synchronized (this) { next = s; } requestRender(); }
+    /** At once, without a glimpse of what was there before (locking). */
+    void cut(Scene s) { synchronized (this) { next = s; cut = true; } requestRender(); }
 
     /** Which way is down, in screen directions; length 0 (lying flat) to 1 (upright). */
     void tilt(float dx, float dy) {
@@ -71,10 +74,11 @@ final class StageView extends GLSurfaceView implements GLSurfaceView.Renderer {
         long t = System.nanoTime();
         float dt = last == 0 ? 0 : Math.min(.05f, (t - last) / 1e9f), tx, ty;
         Scene to;
-        synchronized (this) { tx = tiltX; ty = tiltY; to = next; }
+        boolean atOnce;
+        synchronized (this) { tx = tiltX; ty = tiltY; to = next; atOnce = cut; cut = false; }
         if (to != now) {
             dark = Math.min(1, dark + dt / .16f);
-            if (dark >= 1 || now == null) { now = to; dark = 1; now.enter(g); }
+            if (dark >= 1 || now == null || atOnce) { now = to; dark = 1; now.enter(g); }
         } else dark = Math.max(0, dark - dt / .28f);
         if (now == null) return;
         float k = 1 - (float) Math.exp(-dt * 12);
