@@ -14,7 +14,7 @@ final class StageView extends GLSurfaceView implements GLSurfaceView.Renderer {
     private final Gfx g;
     private float tiltX = -.2f, tiltY = .5f;
     private Scene next;
-    private boolean cut, arrived;
+    private boolean cut, arrived, asleep;
     // Drawing thread only.
     private Scene now;
     private float dark = 1;
@@ -38,6 +38,9 @@ final class StageView extends GLSurfaceView implements GLSurfaceView.Renderer {
 
     /** The next scene is already what you see (the end of the flight), so it takes over without a fade. */
     void arrive() { synchronized (this) { arrived = true; } }
+
+    /** The watch's screen is dark or dimmed: show black and stop drawing. */
+    void sleep(boolean on) { synchronized (this) { asleep = on; } requestRender(); }
 
     /** Which way is down, in screen directions; length 0 (lying flat) to 1 (upright). */
     void tilt(float dx, float dy) {
@@ -73,6 +76,7 @@ final class StageView extends GLSurfaceView implements GLSurfaceView.Renderer {
     @Override public void onDrawFrame(GL10 gl) {
         GLES30.glClearColor(0, 0, 0, 1);
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT);
+        synchronized (this) { if (asleep) { last = 0; return; } }
         if (broken) return;
         long t = System.nanoTime();
         float dt = last == 0 ? 0 : Math.min(.05f, (t - last) / 1e9f), tx, ty;

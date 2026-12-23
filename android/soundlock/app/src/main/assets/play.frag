@@ -20,6 +20,8 @@ float e=dot(R.xy,up),q=dot(R.xy,vec2(up.y,-up.x));float env=.10+.95*smoothstep(-
 vec3 f=a*(.10+.34*d*lit)+g*a*env*1.15*mix(.55,1.,lit);f+=g*lit*(a*1.5*pow(h,12.)+(a*1.2+.22)*pow(h,90.)*.8);return f;}
 float E(vec2 p){return texture2D(eg,p/450.+.5).r*dep;}
 float march(vec2 p,float z){vec2 l=-lg;float ll=length(l);vec2 d=l/max(ll,.01);float tn=.80/max(ll,.05),lit=1.;for(int k=1;k<=16;k++){float s=float(k)*.62;lit=min(lit,1.-clamp((texture2D(n,(p+d*s)/450.+.5).z-2.3*E(p+d*s)-z-s*tn)/.6,0.,1.));}return lit;}
+// The watch screen shows brass paler and pinker than it is drawn, so every colour is made deeper here; steel stays grey.
+vec3 brass(vec3 c){c=max(c,0.);float k=smoothstep(.12,.40,1.-c.b/max(c.r,.004));return mix(pow(c,vec3(1.5))*vec3(.92,.88,.86),pow(c,vec3(1.5,1.55,1.9))*vec3(.92,.90,.80),k);}
 void main(){vec2 p=(uv-.5)*450.;
 if(mode>.5){vec4 q=texture2D(sh,uv);gl_FragColor=vec4(0.,0.,0.,.8*(mode>1.5?q.g:q.r));return;}
 vec4 m=texture2D(n,uv);if(m.a<.003)discard;vec4 c=texture2D(b,uv);float en=E(p);m.xy-=2.3*vec2(E(p+vec2(.5,0.))-E(p-vec2(.5,0.)),E(p+vec2(0.,.5))-E(p-vec2(0.,.5)));m.z-=2.3*en;float ek=smoothstep(.4,.95,en);c.rgb=mix(c.rgb,vec3(.035,.022,.012),ek*.9);c.a*=1.-.9*ek;float lit=march(p,m.z);vec3 col=metal(c.rgb,c.a,m.xy,p,mix(.10,1.,lit));
@@ -27,7 +29,7 @@ if(sbt(p)>0.){float sh=smoothstep(5.,-3.,sbt(p-lg*7.));col*=1.-.6*sh;}
 float w=wn(p);if(w<.8){float i=p.x<-39.?0.:p.x<39.?1.:2.;float v=i<.5?val.x:i<1.5?val.y:val.z;vec2 q=p-vec2((i-1.)*78.,-24.);vec2 su=vec2(q.x/70.+.5,(v+.5)/60.+q.y/2400.);vec4 g=texture2D(s,fract(su)),k=texture2D(b2,fract(su));
 vec2 tl=-lg/.9;float l2=smoothstep(1.8,-2.6,wn(p+tl*6.5));vec2 l=-lg;float ll=length(l);vec2 dd=l/max(ll,.01);float tn=.8/max(ll,.05);for(int j=1;j<=5;j++){float s1=float(j)*.6;l2=min(l2,1.-clamp((texture2D(s,fract(su+dd*s1/vec2(70.,2400.))).z-g.z-s1*tn)/.6,0.,1.));}
 float cu=q.y/25.;vec3 dr=metal(k.rgb,k.a,vec2(g.x,g.y+cu*.16),p,mix(.10,1.,l2));dr*=mix(.4,1.,smoothstep(0.,-5.,w))*(1.-.22*cu*cu);col=mix(dr,col,smoothstep(-.5,.5,w));}
-float r=length(p),x=(r-206.)/9.7;if(abs(x)<1.05){vec2 dir=p/r;float th=atan(p.x,-p.y);th=th<0.?th+6.28318:th;float nz=sqrt(max(0.,1.-x*x));vec3 N=normalize(vec3(dir*x,nz+.02)),L=Lp(p),H=normalize(L+vec3(0,0,1));
+col=brass(pow(max(col,0.),vec3(.80)));float r=length(p),x=(r-206.)/9.7;if(abs(x)<1.05){vec2 dir=p/r;float th=atan(p.x,-p.y);th=th<0.?th+6.28318:th;float nz=sqrt(max(0.,1.-x*x));vec3 N=normalize(vec3(dir*x,nz+.02)),L=Lp(p),H=normalize(L+vec3(0,0,1));
 float edge=fill*6.28318+(slosh*x*7.+1.5*sin(time*5.)*x-7.*(1.-nz))/206.;float liq=smoothstep(.9,-.9,(th-edge)*206.)*smoothstep(-.9,.9,th*206.-7.*(1.-nz));
 vec2 up=-lg/max(length(lg),.05);float side=dot(dir,up)*x;
 vec3 ch=vec3(.16,.105,.05)*(.35+.65*smoothstep(-.9,.9,-side));
@@ -40,6 +42,6 @@ float sky=.13+1.0*br1*(1.-smoothstep(.14,.58,at))+.34*smoothstep(.62,.88,at)*(1.
 vec3 mt=mc*sky*(.42+.58*sqrt(nz))+vec3(.50,.35,.15)*smoothstep(.62,1.,abs(x))*.30;mt+=vec3(.35)*smoothstep(.16,.0,at);mt*=mix(.30,1.,smoothstep(1.02,.80,abs(x)));
 vec3 tu=mix(ch,mt,liq);tu*=mix(.35,1.,smoothstep(1.02,.55,side))*mix(.55,1.,smoothstep(1.,.8,abs(x)));
 tu+=(1.-liq)*vec3(1.,.96,.9)*(smoothstep(.13,.02,abs(x-.62*al0))*(.16+.42*al0*al0)+smoothstep(.10,0.,abs(x+.66*al0))*.07);tu+=vec3(.8,.66,.5)*pow(1.-nz,4.)*.13;
-col=mix(col,tu,smoothstep(1.03,.95,abs(x)));}
-if(sbt(p)<0.)col*=1.-.30*(p.x<-50.?press.x:p.x>50.?press.z:press.y);
-gl_FragColor=vec4(pow(max(col,0.),vec3(.80)),m.a);}
+col=mix(col,pow(max(tu,0.),vec3(.80)),smoothstep(1.03,.95,abs(x)));}   // the mercury stays silver
+if(sbt(p)<0.)col*=1.-.24*(p.x<-50.?press.x:p.x>50.?press.z:press.y);
+gl_FragColor=vec4(col,m.a);}

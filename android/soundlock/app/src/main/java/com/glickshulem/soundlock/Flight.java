@@ -129,12 +129,13 @@ final class Flight {
     }
 
     // ---------- drawing ----------
-    private void begin(Gfx g, float glow) {
+    /** shine above 0 = a piece of the lock, in the same light as while it is locked, so nothing seems to switch on (Su). */
+    private void begin(Gfx g, float glow, float shine) {
         prog = g.use("fly");
         GLES30.glUniform2f(prog.at("lg"), g.gx, g.gy);
         GLES30.glUniform1f(prog.at("glow"), glow);
-        GLES30.glUniform1f(prog.at("solid"), 0);
         GLES30.glUniform1f(prog.at("al"), 1);
+        GLES30.glUniform1f(prog.at("lock"), shine > 0 ? 1 + shine : 0);
     }
 
     /** One flat picture: middle, then its two half sides already turned by the eye in u and v. */
@@ -174,8 +175,7 @@ final class Flight {
 
     /** Everything behind the lock, far to near; face = the picture of the next screen, or null while locked. */
     void maze(Gfx g, float s, String face) {
-        begin(g, .35f);
-        GLES30.glUniform1f(prog.at("solid"), ease(D, D + 500, END - ez));
+        begin(g, .35f, 0);
         for (Part t : parts) {
             float d = t.z - ez;
             if (d < -120 || d > 1500) continue;
@@ -204,14 +204,14 @@ final class Flight {
 
     /** The steel plate with the hole, thick enough to see that it is one. */
     void plate(Gfx g) {
-        begin(g, .3f);
+        begin(g, .3f, .25f);
         picture(g, "plateh");
         solid(g, "plateh", 125, 0, 0, 77, X, Y, Z, 14, 0);
     }
 
     /** A gear of the lock seen from close by. */
     void near(Gfx g, String tex, float r, float x, float y, float z, float a, float see) {
-        begin(g, .3f);
+        begin(g, .3f, .9f);
         picture(g, tex);
         GLES30.glUniform1f(prog.at("al"), see);
         sides(X, Y, r, a);

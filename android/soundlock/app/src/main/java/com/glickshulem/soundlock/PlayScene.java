@@ -10,8 +10,8 @@ final class PlayScene implements Scene {
         {"Ge", 21, 98, -76, 3, 1, 0f}, {"Gg", 50, -62, 96, 2, -1, .3f}, {"Gd", 62, 46, 112, 2, 1, .1f}, {"Gh", 30, -140, 52, 1, 1, 0f},
         {"Gb", 24, 134, 60, 3, -1, .4f}, {"Gf", 22, -22, 160, 3, 1, 0f}, {"Gc", 26, 112, 150, 1, -1, 0f}};
     private static final float COG_Y = -101, TOOTH = (float) Math.PI / 4;
-    private static final float W = 24, Z = .52f;                // wheels: a quick jump with a small bounce
-    private static final long NEXT = 130_000_000L;              // seconds, then minutes, then hours
+    private static final float W = 24, Z = .52f;                // wheels: after a jump in the sound, a quick turn with a small bounce
+    private static final double CARRY = 1.5;                   // the minutes and hours turn over within this many seconds of the full minute
 
     // Written by the screen.
     private String name = "";
@@ -23,8 +23,9 @@ final class PlayScene implements Scene {
     private int clicks;
     // Drawing thread only.
     private String engraved = "";
-    private final float[] x = new float[3], v = new float[3], press = new float[3];
-    private final long[] want = new long[3], due = new long[3], go = new long[3];
+    private final double[] x = new double[3];
+    private final float[] v = new float[3], press = new float[3];
+    private final double[] go = new double[3];
     private float cog, cogTurn, cogV;
     private float fill, fillV, slosh, sloshV, time = 3, turn, speed;
     private boolean start;
@@ -52,27 +53,20 @@ final class PlayScene implements Scene {
     @Override public boolean draw(Gfx g, long now, float dt) {
         String nm; long p, d; boolean on, in; int pr, cl;
         synchronized (this) { nm = says != null ? says : name; in = engaged; cl = clicks; d = dur; on = playing; pr = pressed; p = Math.min(d, pos + (on ? (now - at) / 1_000_000L : 0)); }
-        long left = (d - p + 500) / 1000;
-        long[] n = {left, left / 60, left / 3600};
+        // The seconds turn as steadily as the gears and carry the minutes and hours along; at rest they stand on a whole second.
+        double left = on ? (d - p) / 1000.0 : Math.round((d - p) / 1000.0);
+        go[0] = left; go[1] = on ? carried(left, 60) : Math.floor(left / 60); go[2] = on ? carried(left, 3600) : Math.floor(left / 3600);
         if (start) {
             start = false;
             fill = fillV = cogV = 0;
             cogTurn = cl * TOOTH;
-            for (int i = 0; i < 3; i++) { x[i] = want[i] = go[i] = n[i]; v[i] = 0; }
+            for (int i = 0; i < 3; i++) { x[i] = go[i]; v[i] = 0; }
         }
         boolean moving = false;
-        for (int i = 0; i < 3; i++) {
-            if (n[i] != want[i]) { want[i] = n[i]; due[i] = now + i * NEXT; }
-            if (go[i] != want[i]) {
-                if (now >= due[i]) {
-                    go[i] = want[i];
-                    if (Math.abs(go[i] - x[i]) > 30) x[i] = go[i] + Math.signum(x[i] - go[i]) * 20;   // far jump: a short spin is enough
-                } else moving = true;
-            }
-        }
+        for (int i = 0; i < 3; i++) if (Math.abs(go[i] - x[i]) > 30) x[i] = go[i] + Math.signum(x[i] - go[i]) * 20;   // far jump: a short spin is enough
         float f = p / (float) d, h = dt / 8;
         for (int s = 0; s < 8; s++) {
-            for (int i = 0; i < 3; i++) { v[i] += ((go[i] - x[i]) * W * W - 2 * Z * W * v[i]) * h; x[i] += v[i] * h; }
+            for (int i = 0; i < 3; i++) { v[i] += (float) ((go[i] - x[i]) * W * W - 2 * Z * W * v[i]) * h; x[i] += v[i] * h; }
             fillV += ((f - fill) * 7.5f - 3.4f * fillV) * h;
             fill = Math.max(0, fill + fillV * h);
             sloshV += ((g.gx * .9f + fillV * 2.2f - slosh) * 60 - 2.77f * sloshV) * h;
@@ -125,5 +119,11 @@ final class PlayScene implements Scene {
         return moving || on || speed > 0;
     }
 
-    private static float wrap(float n) { return n - (float) Math.floor(n / 60) * 60; }
+    /** The whole minutes (or hours) in this many seconds, turning over smoothly around the full one. */
+    private static double carried(double left, int unit) {
+        double k = Math.rint(left / unit), t = Math.max(0, Math.min(1, ((left - k * unit) / CARRY + 1) / 2));
+        return Math.max(0, k - 1 + t * t * (3 - 2 * t));
+    }
+
+    private static float wrap(double n) { return (float) (n - Math.floor(n / 60) * 60); }
 }

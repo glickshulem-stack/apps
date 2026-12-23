@@ -6,6 +6,7 @@ import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
+import android.hardware.display.DisplayManager;
 import android.media.AudioDeviceCallback;
 import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
@@ -15,6 +16,7 @@ import android.os.SystemClock;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.util.Base64;
+import android.view.Display;
 import android.view.Gravity;
 import android.view.InputDevice;
 import android.view.MotionEvent;
@@ -55,6 +57,25 @@ public class MainActivity extends Activity implements SensorEventListener {
     private final AudioDeviceCallback plugged = new AudioDeviceCallback() {
         @Override public void onAudioDevicesAdded(AudioDeviceInfo[] d) { places(false); }
         @Override public void onAudioDevicesRemoved(AudioDeviceInfo[] d) { places(false); }
+    };
+    private boolean asleep;                              // the screen is dark or dimmed
+    private long darkAt;                                 // since when
+    // While a sound plays, the watch keeps this app in front of the clock even when the screen goes dark, so rest the drawing and the sensor.
+    private final DisplayManager.DisplayListener screen = new DisplayManager.DisplayListener() {
+        @Override public void onDisplayAdded(int id) { }
+        @Override public void onDisplayRemoved(int id) { }
+        @Override public void onDisplayChanged(int id) {
+            if (id != Display.DEFAULT_DISPLAY) return;
+            boolean dark = getSystemService(DisplayManager.class).getDisplay(id).getState() != Display.STATE_ON;
+            if (dark == asleep) return;
+            asleep = dark;
+            long t = SystemClock.elapsedRealtime();
+            if (dark) darkAt = t;
+            else if (t - darkAt >= OPEN_MS && prefs.contains("code") && mode != Mode.LOCKED) lockUp();
+            stage.sleep(dark);
+            listen(!dark);
+            if (!dark) sync();
+        }
     };
     private FrameLayout root;
     private Panel panel;                                 // the plate on the screen, if any
@@ -98,6 +119,8 @@ public class MainActivity extends Activity implements SensorEventListener {
         link.changed = this::getting;
         listen(true);
         getSystemService(AudioManager.class).registerAudioDeviceCallback(plugged, null);
+        getSystemService(DisplayManager.class).registerDisplayListener(screen, null);
+        screen.onDisplayChanged(Display.DEFAULT_DISPLAY);
         if (joining) { joining = false; if (mode == Mode.GET && link.paired()) link.fetch(); }
         getting();
     }
@@ -107,6 +130,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         player.changed = () -> { };
         link.changed = () -> { };
         getSystemService(AudioManager.class).unregisterAudioDeviceCallback(plugged);
+        getSystemService(DisplayManager.class).unregisterDisplayListener(screen);
         stage.removeCallbacks(clock);
         stage.onPause();
         super.onPause();
@@ -337,11 +361,12 @@ public class MainActivity extends Activity implements SensorEventListener {
     }
 
     // ---------- the bezel while playing ----------
-    private static final long SAY_MS = 1800, SPIN_MS = 5000;
-    private boolean spinning;                            // the cog is in: a click moves 15 seconds
+    private static final long SAY_MS = 1800, MOVED_MS = 1000, SPIN_MS = 5000, STEP = 10_000;
+    private boolean spinning;                            // the cog is in: a click moves 10 seconds
     private boolean landed;                              // the sound is already playing where the clicks led
-    private long target, came;                           // where the clicks lead to, and where they began
-    private final Runnable name = () -> { play.say(null); stage.requestRender(); };
+    private long target, came;                           // where the clicks lead to, and where this turn of the bezel began
+    private int way;                                     // this turn goes back (-1) or ahead (1); 0 = the next click begins a new one
+    private final Runnable name = () -> { way = 0; play.say(null); stage.requestRender(); };
     private final Runnable land = () -> { if (mode == Mode.PLAY) { landed = true; player.seek(target); sync(); } };
     private final Runnable spinOff = () -> spin(false);
 
@@ -349,6 +374,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         if (spinning && !on) { stage.removeCallbacks(land); if (!landed) land.run(); }
         spinning = on;
         came = target = player.pos();
+        way = 0;
         landed = true;
         play.engage(on);
         play.say(on ? "Spin to move" : null);
@@ -358,32 +384,38 @@ public class MainActivity extends Activity implements SensorEventListener {
         stage.requestRender();
     }
 
-    /** The numbers and the mercury go along at once; the sound follows when the bezel rests for a moment. */
+    /**
+     * The numbers and the mercury go along at once; the sound follows when the bezel rests for a moment.
+     * The plate adds up one turn: turning the other way, or a second of rest, begins again at 10 (Su).
+     */
     private void move(int dir) {
         long end = Math.max(0, player.dur() - 500);
         if (landed) { landed = false; long p = player.pos(); came += p - target; target = p; }       // it played on meanwhile
-        long to = Math.max(0, Math.min(end, target + dir * 15_000L));
+        long to = Math.max(0, Math.min(end, target + dir * STEP));
         if (to == target) return;
+        if (dir != way) { way = dir; came = target; }
         target = to;
         tick(VibrationEffect.EFFECT_TICK);
         long s = Math.round((target - came) / 1000.0), a = Math.abs(s);
         play.click(dir);
-        play.say(s == 0 ? "Where it was" : (s < 0 ? "Back " : "Ahead ") + (a < 60 ? a + " sec" : a / 60 + ":" + (a % 60 < 10 ? "0" : "") + a % 60));
+        play.say((s < 0 ? "Back " : "Ahead ") + (a < 60 ? a + " sec" : a / 60 + ":" + (a % 60 < 10 ? "0" : "") + a % 60));
         play.show(player.sound.name, target, player.dur(), player.playing());
         stage.removeCallbacks(clock);
         stage.removeCallbacks(land);
         stage.postDelayed(land, 500);
+        stage.removeCallbacks(name);
+        stage.postDelayed(name, MOVED_MS);
         stage.removeCallbacks(spinOff);
         stage.postDelayed(spinOff, SPIN_MS);
         stage.requestRender();
     }
 
-    /** The watch's own volume first; past its top the sound itself gets louder, up to twice (Su). */
+    /** The watch's own volume first; past its top the sound itself gets louder, up to 300% (Su). */
     private void volume(int dir) {
         AudioManager a = getSystemService(AudioManager.class);
         int top = a.getStreamMaxVolume(AudioManager.STREAM_MUSIC), v = a.getStreamVolume(AudioManager.STREAM_MUSIC), b = player.boost();
         if (v >= top && (dir > 0 || b > 100)) {
-            if (player.boost(Math.max(100, Math.min(200, b + dir * 10)))) b = player.boost();
+            if (player.boost(Math.max(100, Math.min(300, b + dir * 10)))) b = player.boost();
         } else {
             if (b > 100) { player.boost(100); b = 100; }
             a.adjustStreamVolume(AudioManager.STREAM_MUSIC, dir > 0 ? AudioManager.ADJUST_RAISE : AudioManager.ADJUST_LOWER, 0);
@@ -412,9 +444,10 @@ public class MainActivity extends Activity implements SensorEventListener {
     private void sync() {
         if (mode != Mode.PLAY || player.sound == null) return;
         play.show(player.sound.name, player.pos(), player.dur(), player.playing());
+        awake();
         stage.requestRender();
         stage.removeCallbacks(clock);
-        if (player.playing()) stage.postDelayed(clock, 2000);
+        if (player.playing() && !asleep) stage.postDelayed(clock, 2000);
     }
 
     // ---------- fingers ----------
@@ -715,7 +748,8 @@ public class MainActivity extends Activity implements SensorEventListener {
     /** The screen stays on for 3 minutes after the last touch and while pairing, but may go dark while waiting for or getting sounds, to save battery (Su). */
     private void awake() {
         boolean getting = mode == Mode.GET && link.busy() && !link.pairing() && link.state.step != Link.QUESTION;
-        stage.setKeepScreenOn(!getting && (lit || mode == Mode.TABLET || mode == Mode.GET && link.busy()));
+        boolean playing = mode == Mode.PLAY && player.playing() && !spinning;      // then the watch may go dark as it likes; the sound goes on (Su)
+        stage.setKeepScreenOn(!getting && !playing && (lit || mode == Mode.TABLET || mode == Mode.GET && link.busy()));
     }
 
     private boolean lit;
@@ -788,7 +822,7 @@ public class MainActivity extends Activity implements SensorEventListener {
 
     private void listen(boolean on) {
         sensors.unregisterListener(this);
-        if (!on) return;
+        if (!on || asleep) return;
         Sensor s = sensors.getDefaultSensor(Sensor.TYPE_GRAVITY);
         if (s == null) s = sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
         if (s != null) sensors.registerListener(this, s, SensorManager.SENSOR_DELAY_GAME);

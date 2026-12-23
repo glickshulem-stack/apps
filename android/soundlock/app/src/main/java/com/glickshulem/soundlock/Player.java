@@ -7,6 +7,8 @@ import android.media.AudioDeviceInfo;
 import android.media.AudioFocusRequest;
 import android.media.AudioManager;
 import android.media.MediaPlayer;
+import android.media.audiofx.AudioEffect;
+import android.media.audiofx.DynamicsProcessing;
 import android.media.audiofx.LoudnessEnhancer;
 import android.os.Handler;
 import android.os.Looper;
@@ -23,7 +25,7 @@ final class Player {
     private final AudioAttributes kind = new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MOVIE).build();
     private final AudioFocusRequest focus;
     private MediaPlayer mp;
-    private LoudnessEnhancer louder;
+    private AudioEffect louder;                          // DynamicsProcessing, or LoudnessEnhancer where that is missing
     private int boost = 100;                             // percent; above 100 = louder than the watch's own full volume
     private boolean again;                               // paused by a call or alarm: go on afterwards
     Sound sound;
@@ -113,16 +115,39 @@ final class Player {
 
     int boost() { return boost; }
 
-    /** 100 to 200 percent of the watch's full volume. False = this watch can't. */
+    /**
+     * 100 to 300 percent of the watch's full volume, one decibel for each 10 percent. False = this watch can't.
+     * Quiet parts get all of it. Loud parts are squeezed so that the loudest one still ends just below full scale,
+     * otherwise it would crackle. On the watch's own speaker the deep bass it can't play makes room for voices.
+     */
     boolean boost(int percent) {
         boost = percent;
         if (mp == null || louder == null && percent <= 100) return true;
         try {
-            if (louder == null) louder = new LoudnessEnhancer(mp.getAudioSessionId());
-            louder.setTargetGain((int) Math.round(2000 * Math.log10(percent / 100.0)));      // hundredths of a decibel
+            float db = (percent - 100) / 10f;
+            if (louder == null) louder = effect(mp.getAudioSessionId());
+            if (louder instanceof DynamicsProcessing) squeeze((DynamicsProcessing) louder, db); else ((LoudnessEnhancer) louder).setTargetGain(Math.round(db * 100));
             louder.setEnabled(percent > 100);
             return true;
         } catch (RuntimeException e) { boost = 100; return false; }
+    }
+
+    private static AudioEffect effect(int session) {
+        try {
+            return new DynamicsProcessing(0, session, new DynamicsProcessing.Config.Builder(DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION, 2, true, 4, true, 1, false, 0, true).build());
+        } catch (RuntimeException e) { return new LoudnessEnhancer(session); }
+    }
+
+    private void squeeze(DynamicsProcessing d, float db) {
+        float k = out != null && Where.bluetooth(out) ? 0 : db / 20;
+        d.setPreEqBandAllChannelsTo(0, new DynamicsProcessing.EqBand(true, 180, -15 * k));
+        d.setPreEqBandAllChannelsTo(1, new DynamicsProcessing.EqBand(true, 1200, 0));
+        d.setPreEqBandAllChannelsTo(2, new DynamicsProcessing.EqBand(true, 5000, 3 * k));
+        d.setPreEqBandAllChannelsTo(3, new DynamicsProcessing.EqBand(true, 20000, 0));
+        // 3 to 1 above -1.5 - db/2: a sound at full scale comes out at -1 dB whatever the boost is
+        d.setMbcBandAllChannelsTo(0, new DynamicsProcessing.MbcBand(true, 20000, 5, 120, 3, -1.5f - db / 2, 0, -90, 1, 0, 0));
+        d.setLimiterAllChannelsTo(new DynamicsProcessing.Limiter(true, true, 0, 1, 60, 10, -1, 0));
+        d.setInputGainAllChannelsTo(db);
     }
 
     void skip(long by) { seek(pos() + by); }

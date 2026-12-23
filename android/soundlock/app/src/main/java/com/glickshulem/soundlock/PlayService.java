@@ -37,6 +37,7 @@ public class PlayService extends Service {
             @Override public void onSkipToNext() { p.skip(15_000); }
             @Override public void onSkipToPrevious() { p.skip(-15_000); }
         });
+        session.setSessionActivity(PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE));
         registerReceiver(noisy, new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY));
         getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel("play", "Playing", NotificationManager.IMPORTANCE_LOW));
     }
