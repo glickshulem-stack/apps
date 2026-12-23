@@ -357,7 +357,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         long s = Math.round((target - came) / 1000.0), a = Math.abs(s);
         play.click(dir);
         play.say(s == 0 ? "Where it was" : (s < 0 ? "Back " : "Ahead ") + (a < 60 ? a + " sec" : a / 60 + ":" + (a % 60 < 10 ? "0" : "") + a % 60));
-        play.show(player.sound.name, target, player.dur(), false);
+        play.show(player.sound.name, target, player.dur(), player.playing());
         stage.removeCallbacks(clock);
         stage.removeCallbacks(land);
         stage.postDelayed(land, 500);
