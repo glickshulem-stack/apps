@@ -1,0 +1,54 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no"><style>
+@font-face{font-family:"Liberation Serif";src:url(serif-bold.ttf);font-weight:700}
+*{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+html,body{height:100%;overflow:hidden;background:#15110e;font-family:sans-serif;color:#f1ead8}
+body{background:radial-gradient(circle at 50% 40%,#37312c,#15110e 75%)}
+#stage{width:1280px;height:800px;position:absolute;left:50%;top:50%;transform-origin:0 0}
+.br{background:url(brass.jpg) center/900px;color:#22140a;box-shadow:inset 0 2px 1px #ffe9b088,inset 0 -3px 3px #0007,0 10px 22px #000b}
+.en{font-family:"Liberation Serif",serif;font-weight:700;color:#000;filter:url(#eng)}.sm{filter:url(#engs)}
+.gear{position:absolute;filter:drop-shadow(8px 12px 6px #000a)}.gear img{width:100%;display:block;will-change:transform}
+#w{position:absolute;left:815px;top:184px;width:400px;height:400px;border-radius:50%;box-shadow:0 18px 40px #000c;background:#111}
+#pc{position:absolute;left:560px;top:34px;width:680px;height:570px}
+#panel{position:absolute;left:36px;top:34px;width:548px;height:732px;border-radius:18px;padding:26px 28px}
+.scr{position:absolute;width:20px;height:20px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#f0cd85,#8a6426 60%,#3b270d);box-shadow:0 2px 3px #000a}
+.scr i{position:absolute;left:3px;right:3px;top:9px;height:2.5px;background:#2a1a0a;transform:rotate(35deg)}
+h1{font-size:40px;line-height:46px;text-align:center;margin-bottom:18px}
+#list{height:524px;overflow-y:auto;overscroll-behavior:contain;border-radius:12px}#list::-webkit-scrollbar{display:none}
+.row{display:flex;align-items:center;gap:18px;height:122px;margin-bottom:12px;padding:0 16px;border-radius:12px;box-shadow:inset 0 3px 7px #0009,inset 0 -1px 0 #ffe0a066;background:#0000001f}
+.th{width:130px;height:84px;border-radius:10px;background:linear-gradient(135deg,#6b4a2a,#1c1c26);position:relative;flex:none;overflow:hidden}
+.th img{width:100%;height:100%;object-fit:cover;display:block}
+.th:after{content:"";position:absolute;left:56px;top:31px;border-left:20px solid #fffc;border-top:11px solid #0000;border-bottom:11px solid #0000}
+.tx{flex:1;min-width:0}.nm{font-size:29px;line-height:34px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-bottom:2px}.ds{font-size:20px;margin-top:2px}
+.ck{width:38px;height:38px;border-radius:50%;flex:none;display:grid;place-items:center;box-shadow:inset 0 3px 6px #000b,0 1px 0 #ffe0a088;background:#0005}
+.ck svg{width:22px;display:none}.on .ck{background:radial-gradient(circle at 40% 30%,#fff,#aeb6c0 45%,#4c535c)}.on .ck svg{display:block}
+#foot{position:absolute;left:28px;right:28px;bottom:28px;height:46px}
+#browse{height:46px;line-height:46px;font-size:23px;text-align:center}
+#msg{height:524px;display:none;flex-direction:column;justify-content:center;align-items:center;gap:30px;text-align:center;font-size:29px;line-height:40px;padding:0 24px}
+#pair{display:none;height:606px;flex-direction:column}
+.st{font-size:31px;line-height:42px;padding:0 6px 0 64px;position:relative;margin:14px 0 18px}.st b{position:absolute;left:10px;top:-1px;width:38px;height:38px;border-radius:50%;text-align:center;line-height:38px;font-size:23px;box-shadow:inset 0 3px 6px #0009,0 1px 0 #ffe0a088;background:#0002}
+#code{display:flex;justify-content:center;gap:14px;margin:34px 0 0}
+#code div{width:110px;height:138px;border-radius:10px;display:grid;place-items:center;font-size:80px;background:linear-gradient(#0009,#0000 28%,#0000 72%,#0008);box-shadow:inset 0 5px 9px #000c,inset 0 -3px 6px #0008,0 1.5px 0 #ffe0a088}
+#left{text-align:center;font-size:27px;margin-top:auto}
+#t{position:absolute;left:829px;top:594px;width:372px;height:76px;border-radius:14px;text-align:center;padding:8px 14px}#t1,#t2{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#t1{font-size:24px;line-height:32px}#t2{font-size:17.5px;line-height:25px}
+#cog{position:absolute;left:664px;top:399px;width:96px;height:96px;border-radius:50%;display:grid;place-items:center;font-size:20px;background-position:30% 60%;box-shadow:inset 0 2px 1px #ffe9b0aa,inset 0 -3px 4px #0008,0 0 0 3px #2a1a0a,0 0 0 6px #b98a3f,0 6px 10px 5px #000a}
+#cog:before{content:"";position:absolute;inset:8px;border-radius:50%;box-shadow:inset 0 2px 2px #000a,0 1px 0 #ffe0a099;border:1.5px solid #2a180899}
+#set{display:none;flex-direction:column;gap:14px}.big{display:block;padding:20px 22px;border-radius:12px;box-shadow:inset 0 3px 7px #0009,inset 0 -1px 0 #ffe0a066;background:#0000001f}.big .nm{font-size:29px}.big .ds{font-size:20px}
+#bt{position:absolute;left:844px;top:680px;width:342px;height:88px;border-radius:46px;display:grid;place-items:center;font-size:37px;transition:transform .12s,filter .12s}
+#bt.off{filter:brightness(.55)}#bt:active{transform:scale(.95);filter:brightness(.78)}
+</style></head><body><svg width="0" height="0" style="position:absolute"><defs><filter id="eng" x="-5%" y="-15%" width="110%" height="135%" color-interpolation-filters="sRGB">
+<feFlood flood-color="#3a220d"/><feComposite in2="SourceAlpha" operator="in" result="floor"/>
+<feOffset in="SourceAlpha" dx="2.2" dy="2.53"/><feGaussianBlur stdDeviation="0.7" result="o"/><feComposite in="SourceAlpha" in2="o" operator="out" result="wall"/><feFlood flood-color="#050200" flood-opacity=".96"/><feComposite in2="wall" operator="in" result="shade"/>
+<feOffset in="SourceAlpha" dx="1.1" dy="1.32"/><feGaussianBlur stdDeviation=".35"/><feComposite in2="SourceAlpha" operator="out" result="lip"/><feFlood flood-color="#ffe6a6" flood-opacity=".9"/><feComposite in2="lip" operator="in" result="light"/>
+<feOffset in="SourceAlpha" dx="-0.77" dy="-0.88"/><feGaussianBlur stdDeviation=".5"/><feComposite in2="SourceAlpha" operator="out" result="up"/><feFlood flood-color="#3a2208" flood-opacity=".55"/><feComposite in2="up" operator="in" result="edge"/>
+<feMerge><feMergeNode in="edge"/><feMergeNode in="light"/><feMergeNode in="floor"/><feMergeNode in="shade"/></feMerge></filter><filter id="engs" x="-5%" y="-15%" width="110%" height="135%" color-interpolation-filters="sRGB">
+<feFlood flood-color="#3a220d"/><feComposite in2="SourceAlpha" operator="in" result="floor"/>
+<feOffset in="SourceAlpha" dx="1.1" dy="1.26"/><feGaussianBlur stdDeviation="0.4" result="o"/><feComposite in="SourceAlpha" in2="o" operator="out" result="wall"/><feFlood flood-color="#050200" flood-opacity=".96"/><feComposite in2="wall" operator="in" result="shade"/>
+<feOffset in="SourceAlpha" dx="0.8" dy="0.96"/><feGaussianBlur stdDeviation=".35"/><feComposite in2="SourceAlpha" operator="out" result="lip"/><feFlood flood-color="#ffe6a6" flood-opacity=".9"/><feComposite in2="lip" operator="in" result="light"/>
+<feOffset in="SourceAlpha" dx="-0.56" dy="-0.64"/><feGaussianBlur stdDeviation=".5"/><feComposite in2="SourceAlpha" operator="out" result="up"/><feFlood flood-color="#3a2208" flood-opacity=".55"/><feComposite in2="up" operator="in" result="edge"/>
+<feMerge><feMergeNode in="edge"/><feMergeNode in="light"/><feMergeNode in="floor"/><feMergeNode in="shade"/></feMerge></filter></defs></svg><div id="stage"><div id="gs"></div><canvas id="w" width="1000" height="1000"></canvas><canvas id="pc"></canvas>
+<div class="br" id="panel"><h1 class="en" id="hd">Pick videos</h1><div id="list"></div><div id="msg" class="en"></div>
+<div id="pair"><div class="st en"><b>1</b>Open Sound Lock on the watch and choose Pair tablet.</div><div class="st en"><b>2</b>Turn in these 4 numbers with the ring of the watch.</div><div id="code"></div><div id="left" class="en"></div></div>
+<div id="set"><div class="big" id="again"><div class="nm en">Pair the watch</div><div class="ds en sm" id="ag"></div></div><div class="big" id="ref"><div class="nm en">Look for new videos</div><div class="ds en sm">Reads the videos on this tablet again</div></div><div class="big"><div class="nm en">Sound Sender</div><div class="ds en sm" id="ver"></div></div></div>
+<div id="foot"><div id="browse" class="en">Browse all videos</div></div></div>
+<div class="br" id="cog"><span class="en sm">Settings</span></div><div class="br" id="t"><div id="t1" class="en"></div><div id="t2" class="en sm"></div></div><div class="br" id="bt"><span class="en" id="bl"></span></div></div>
+<script src="pipe.js"></script><script src="watch.js"></script><script src="app.js"></script></body></html>

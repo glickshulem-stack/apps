@@ -1,10 +1,25 @@
-# Sound sender for the tablet: notes
+# Sound Sender: notes
 
 ## What it is
-A private tablet app that takes the sound out of a video and sends it to Sound Lock on the watch. App Vault Studio only, never published.
+A private tablet app that takes the sound out of a video and sends it to Sound Lock on the watch. App Vault Studio only (`onlyMe` in studio.json), never published.
+
+## Decisions (Su, 2026-12-23)
+- Look: brass panel "Pick videos", gears, the watch, a pipe that enters the watch at the top; mercury runs through it into the ring while sending and all gears turn. One unbroken stream, no seams.
+- Every word is engraved in brass, nothing just printed. Settings is the middle gear.
+- Sound only. No green.
+
+## How it works
+- `assets/`: the screen (a page inside the app). `app.js` = words, list, movement; `pipe.js` = pipe and mercury shader; `watch.js` = the watch face with Sound Lock's shaders. Draws only while something moves. Font: Liberation Serif Bold (SIL Open Font License), has Hebrew.
+- `Core.java` = everything the app knows and does; `SoundFile.java` = video to .m4a (AAC copied, other sound converted to 96 kb/s); `Link.java` = the Wi-Fi; `SendServer.java` = what the watch talks to; `SendService.java` keeps it going with the screen off.
+- A ticked video gets its sound taken out right away, so Send starts at once. Files are deleted after sending.
 
 ## Status
-- Only `SendServer.java` (what the watch talks to) exists. The screen waits for Su's OK on the moving picture. Not a buildable app yet: no build.gradle, so nothing is released.
+- 0.1.0 (2026-12-23): first version. Server and sound mixing tested on a computer. Not yet run on a real tablet: Wi-Fi Direct, taking out the sound, speed of the picture.
+- The icon is temporary.
+
+## To-do
+- Pair and send with the real watch (tests A to D below).
+- Normal hotspot as a fallback is not built; only if the tablet's own Wi-Fi doesn't work.
 
 ## Connection
 Nothing here is tested on Su's devices yet. Change it here first, then tell the other thread.

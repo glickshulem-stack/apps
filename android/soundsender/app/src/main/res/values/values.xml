@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Sound Sender</string>
+    <color name="bench">#1A1512</color>
+    <style name="Sender" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/bench</item>
+        <item name="android:statusBarColor">@color/bench</item>
+        <item name="android:navigationBarColor">@color/bench</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+    </style>
+</resources>

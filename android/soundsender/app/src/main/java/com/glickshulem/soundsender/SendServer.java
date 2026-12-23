@@ -54,6 +54,8 @@ public final class SendServer {
     public interface Listener {
         void onPaired();
 
+        void onFetch(Item item);
+
         void onProgress(Item item, long saved, boolean done);
     }
 
@@ -207,7 +209,10 @@ public final class SendServer {
         if (method.equals("GET") && path.startsWith("/v1/sound/")) {
             Item it = find(path.substring(10));
             if (it == null) reply(out, 404, "");
-            else sound(out, it, range);
+            else {
+                listener.onFetch(it);
+                sound(out, it, range);
+            }
             return;
         }
         if (method.equals("POST") && path.startsWith("/v1/progress/")) {
@@ -217,8 +222,9 @@ public final class SendServer {
             if (it == null) reply(out, 404, "");
             else if (!m.find()) reply(out, 400, "");
             else {
-                reply(out, 200, "{}");
+                // Told first, answered second: the watch sends the next one after our answer, so they stay in order.
                 listener.onProgress(it, Math.min(it.bytes, Long.parseLong(m.group(1))), DONE.matcher(text).find());
+                reply(out, 200, "{}");
             }
             return;
         }

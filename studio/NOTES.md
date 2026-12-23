@@ -36,6 +36,8 @@ Su's private developer edition of App Vault, on the tablet and on the desktop. E
 
 - **Quillsong books (0.21.0, Su 2026-12-04):** People tab, below App Vault people: "Quillsong books · requests" (new readers from the reading website = Firestore `readers/` with Approve/Decline; book requests = `bookRequests/` with Done/Decline, may carry a reader's own book file in R2 `_inbox/`) and "Book readers" (Remove access; removed/declined behind a button). Separate list from App Vault members. The Recorder on the PC shows the same lists. See `quillsong-web/NOTES.md`.
 
+- **Only for you (0.22.0, 2026-12-23):** an app with `"onlyMe": true` in studio.json shows in Apps with its version and Try, but without Publish, Beta or ⋯, and not in People. First one: Sound Sender.
+
 ## Known bugs
 - Fixed in 0.9.2: a cached old Studio page could reload itself forever ("Loading apps" blinking). It now reloads once per version with a fresh address, then shows the apps with publishing paused until the new page arrives.
 
