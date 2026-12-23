@@ -14,8 +14,8 @@ android {
         applicationId 'com.glickshulem.wizardquiz'
         minSdk 24
         targetSdk 34
-        versionCode 4001
-        versionName '0.4.1'
+        versionCode 1000000
+        versionName '1.0.0'
     }
     signingConfigs {
         release {
