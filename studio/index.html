@@ -314,7 +314,7 @@
 <input type="file" id="pick-shots" accept="image/png,image/jpeg,image/webp" multiple hidden>
 
 <script>
-const VERSION = '0.21.0';
+const VERSION = '0.22.0';
 const OWNER = 'glickshulem-stack', REPO_NAME = 'apps', REPO = `${OWNER}/${REPO_NAME}`;
 const API = `https://api.github.com/repos/${REPO}`;
 const SITE = `https://${OWNER}.github.io/${REPO_NAME}/`;
@@ -391,7 +391,7 @@ async function showHome() {
 }
 
 // ---------- apps ----------
-const PUBLIC_SKIP = ['note', 'private'];
+const PUBLIC_SKIP = ['note', 'private', 'onlyMe'];
 function publicEntry(a) { const o = {}; for (const k of Object.keys(a)) if (!PUBLIC_SKIP.includes(k)) o[k] = a[k]; return o; }
 const sameEntry = (a, b) => { const n = o => JSON.stringify(Object.keys(o).filter(k => k !== 'beta').sort().map(k => [k, o[k]])); return n(publicEntry(a)) === n(b); };
 const verNewer = (x, y) => { const p = v => String(v || 0).split('.').map(Number), a = p(x), b = p(y); for (let i = 0; i < 3; i++) if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) > (b[i] || 0); return false; };
@@ -494,6 +494,7 @@ $('tabs').onclick = e => { const b = e.target.closest('.tab'); if (b) showTab(b.
 
 function stateOf(a, p) {
   if (a.private) return 'private';
+  if (a.onlyMe) return 'mine';   // Su's own app: never offered for publishing
   if (!p) return 'none';
   if (p.version !== a.version) return 'newer';
   return sameEntry(a, p) ? 'live' : 'details';
@@ -504,7 +505,7 @@ function pills(a, p) {
   const sv = a ? `<span class="v${a && (!p || p.version !== a.version) && !inBeta ? ' hi' : ''}">In Studio <strong>${esc(a.version)}</strong></span>` : '';
   const bv = bt ? `<span class="v beta"><b class="betatag">BETA</b> <strong>${esc(bt.version)}</strong></span>` : '';
   const pv = `<span class="v">Public <strong>${p ? esc(p.version) : 'not published'}</strong></span>`;
-  return `<div class="vers">${sv}${bv}${a && a.private ? '' : pv}</div>`;
+  return `<div class="vers">${sv}${bv}${a && (a.private || a.onlyMe) ? '' : pv}</div>`;
 }
 function render() {
   try { if (ppl.list.length) setTimeout(pplRender); } catch {}   // People shows app names and public versions too
@@ -522,12 +523,13 @@ function render() {
       : st === 'newer' ? `<div class="st">Newer in Studio · your friends still have ${esc(p.version)}</div>`
       : st === 'none' ? `<div class="st">Only in Studio · nobody else can see it</div>`
       : st === 'details' ? `<div class="st">Details or pictures changed · not published yet</div>`
+      : st === 'mine' ? `<div class="st ok">Only for you · never published</div>`
       : st === 'live' ? `<div class="st ok">✓ Same as public</div>` : `<div class="st ok">Studio itself · only for you</div>`;
     return `<div class="app${need ? ' ready' : ''}" data-id="${esc(a.id)}"><div class="row2">
       <img src="${esc(iconSrc(a))}" alt=""><div><b class="n">${esc(a.name)}</b>${pills(a, p)}${line}${a.note && need ? `<small style="color:var(--muted)">What's new: ${esc(a.note)}</small>` : ''}${sent.length ? `<small class="sent">Sent early to ${sent.map(m => `${esc(m.name)} (${esc(m.early[a.id].version)})`).join(', ')}</small>` : ''}</div>
       <div class="acts">${tryButton(a)}${!need ? '' : st === 'details' || a.id === 'hub' ? `<button class="gold" data-act="publish">Publish${st === 'newer' ? ' ' + esc(a.version) : ''}</button>`
         : inBeta ? `<button class="gold" data-act="publish" title="Give this Beta to everyone">Make public</button>`
-        : `<button class="btn" data-act="beta">Publish Beta</button><button class="gold" data-act="publish">Publish to everyone</button>`}${a.private ? '' : `<button class="btn" data-act="menu" title="More">⋯</button>`}</div>
+        : `<button class="btn" data-act="beta">Publish Beta</button><button class="gold" data-act="publish">Publish to everyone</button>`}${a.private || a.onlyMe ? '' : `<button class="btn" data-act="menu" title="More">⋯</button>`}</div>
     </div></div>`;
   };
   $('apps').innerHTML = list.filter(a => a.id !== 'hub').map(card).join('') || '<div class="empty">No apps yet. Open + Add app.</div>';
@@ -1020,7 +1022,7 @@ function pplCard(p) {
     ${p.note ? `<p class="quote">“${esc(p.note)}”</p>` : ''}<div class="acts">${acts}</div></div>`;
 }
 // Who has what (0.13.0): App Vault 0.25.0+ reports each approved person's apps and versions (members/{uid}.apps, seen).
-function pplAppList() { return ((studio && studio.apps) || []).filter(a => !a.private); }
+function pplAppList() { return ((studio && studio.apps) || []).filter(a => !a.private && !a.onlyMe); }
 // Beta requests (Studio 0.19.0): an approved person tapped Join Beta in App Vault (members/{uid}.beta = 'asked').
 function betaReqCard(p) {
   return `<div class="app person ready" data-uid="${esc(p.uid)}"><div class="h"><div class="av">${esc((p.name || '?').trim().charAt(0).toUpperCase())}</div>

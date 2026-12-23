@@ -1,0 +1,24 @@
+plugins { id 'com.android.application' }
+// Sound Sender: private tablet app that sends the sound of a video to Sound Lock on the watch. See NOTES.md.
+// To release a new version: change versionName and versionCode below; the label in Settings reads versionName.
+android {
+    namespace 'com.glickshulem.soundsender'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'com.glickshulem.soundsender'
+        minSdk 30
+        targetSdk 34
+        versionCode 100
+        versionName '0.1.0'
+    }
+    signingConfigs {
+        release {
+            storeFile file(System.getenv('KEYSTORE_FILE') ?: 'none')
+            storePassword System.getenv('KEYSTORE_PASSWORD')
+            keyAlias System.getenv('KEY_ALIAS')
+            keyPassword System.getenv('KEYSTORE_PASSWORD')
+        }
+    }
+    buildTypes { release { minifyEnabled false; signingConfig signingConfigs.release } }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
