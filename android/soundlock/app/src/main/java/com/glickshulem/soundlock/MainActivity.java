@@ -442,9 +442,9 @@ public class MainActivity extends Activity implements SensorEventListener {
 
     /** Tells the drawing where the sound is; it counts on by itself in between. */
     private void sync() {
+        awake();
         if (mode != Mode.PLAY || player.sound == null) return;
         play.show(player.sound.name, player.pos(), player.dur(), player.playing());
-        awake();
         stage.requestRender();
         stage.removeCallbacks(clock);
         if (player.playing() && !asleep) stage.postDelayed(clock, 2000);
@@ -748,7 +748,7 @@ public class MainActivity extends Activity implements SensorEventListener {
     /** The screen stays on for 3 minutes after the last touch and while pairing, but may go dark while waiting for or getting sounds, to save battery (Su). */
     private void awake() {
         boolean getting = mode == Mode.GET && link.busy() && !link.pairing() && link.state.step != Link.QUESTION;
-        boolean playing = mode == Mode.PLAY && player.playing() && !spinning;      // then the watch may go dark as it likes; the sound goes on (Su)
+        boolean playing = player.playing() && !spinning && mode != Mode.TABLET && mode != Mode.GET;      // then the watch may go dark as it likes; the sound goes on (Su)
         stage.setKeepScreenOn(!getting && !playing && (lit || mode == Mode.TABLET || mode == Mode.GET && link.busy()));
     }
 
