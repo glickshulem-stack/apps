@@ -25,6 +25,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -86,6 +87,10 @@ final class Core implements SendServer.Listener {
     private String[] error;
     private boolean linkOpen, noAccess, hotspotOff;
     private boolean serviceUp;
+    private Address where; // where the watch can reach the tablet, while the server is open
+    private boolean hinting;
+    private long askedAt; // the watch's last request
+    private long movedAt; // the last time the watch had more than before
     private long tookAt, tookFrom; // when the taking out began, and how much was done by then
     private int[] code;
     private String step = ""; // while pairing: "", "here" or "wrong"
@@ -312,10 +317,13 @@ final class Core implements SendServer.Listener {
                 f.delete();
                 return;
             } catch (SoundFile.NoSound e) {
-                err = "This video has no sound";
+                err = "It has no sound";
+            } catch (SoundFile.Unknown e) {
+                Log.w(TAG, "sound of a video", e);
+                err = full() ? "The tablet is full" : "Can't read its sound" + kind(e.kind);
             } catch (IOException | RuntimeException e) {
                 Log.w(TAG, "sound of a video", e);
-                err = dir.getUsableSpace() < 50_000_000 ? "The tablet is full" : "Can't read this one";
+                err = full() ? "The tablet is full" : "Can't open this video";
             }
             if (err != null) f.delete();
             SendServer.Item i = item;
@@ -333,6 +341,16 @@ final class Core implements SendServer.Listener {
                 if (phase.equals("waiting")) openWhenReady();
             });
         });
+    }
+
+    private boolean full() {
+        return dir.getUsableSpace() < 50_000_000;
+    }
+
+    /** The name people know a kind of sound by. */
+    private static String kind(String mime) {
+        String k = mime.contains("dts") ? "DTS" : mime.contains("ac3") || mime.contains("ac4") || mime.contains("true-hd") ? "Dolby" : mime.substring(mime.indexOf('/') + 1);
+        return k.isEmpty() ? "" : " (" + k + ")";
     }
 
     /** Moves the percentage while sounds are being taken out. */
@@ -431,9 +449,47 @@ final class Core implements SendServer.Listener {
             return;
         }
         linkOpen = true;
-        ready.open(app);
+        askedAt = movedAt = 0;
+        where = null;
+        hinting = false;
+        look.run();
         touch();
         push();
+    }
+
+    /**
+     * Every 2 seconds while the server is open. The hint carries the tablet's address, so it starts again when that changes,
+     * and it is quiet while the watch is asking: Bluetooth and Wi-Fi share the air.
+     */
+    private final Runnable look = new Runnable() {
+        @Override
+        public void run() {
+            if (!linkOpen) return;
+            Address now = Address.now(app);
+            boolean moved = now == null ? where != null : where == null || !Arrays.equals(now.hint(), where.hint());
+            boolean quiet = askedAt != 0 && SystemClock.elapsedRealtime() - askedAt < 10_000;
+            where = now;
+            if (hinting && (quiet || moved)) {
+                ready.close();
+                hinting = false;
+            }
+            if (!hinting && !quiet) {
+                ready.open(app, now);
+                hinting = true;
+            }
+            push();
+            main.postDelayed(this, 2000);
+        }
+    };
+
+    @Override
+    public void onAsk() {
+        main.post(() -> {
+            askedAt = SystemClock.elapsedRealtime();
+            if (!hinting) return;
+            ready.close();
+            hinting = false;
+        });
     }
 
     /** Gives up when the watch hasn't shown itself for 10 minutes, so the tablet can sleep again. */
@@ -454,7 +510,9 @@ final class Core implements SendServer.Listener {
     private void finish(String next, String head, String text) {
         main.removeCallbacks(idle);
         main.removeCallbacks(tick);
+        main.removeCallbacks(look);
         ready.close();
+        hinting = false;
         if (pairing != null) pairing.close();
         pairing = null;
         if (server != null) server.stop();
@@ -478,6 +536,7 @@ final class Core implements SendServer.Listener {
             Video v = byItem(item.id);
             if (v == null || !busy()) return;
             current = v;
+            if (!phase.equals("sending")) movedAt = SystemClock.elapsedRealtime();
             phase = "sending";
             touch();
             push();
@@ -492,6 +551,7 @@ final class Core implements SendServer.Listener {
             boolean all = true;
             for (Video v : going) {
                 if (v.item.id.equals(item.id)) {
+                    if (done || saved > v.saved) movedAt = SystemClock.elapsedRealtime();
                     v.saved = done || v.sent ? v.item.bytes : saved;
                     v.sent |= done;
                     if (!done) current = v;
@@ -538,7 +598,7 @@ final class Core implements SendServer.Listener {
 
     void pair() {
         String name = prefs.getString("name", "");
-        if (busy() || phase.equals("pairing") || name.isEmpty()) return;
+        if (busy() || phase.equals("pairing") || !prefs.contains("name")) return;
         if (!Pairing.bluetoothOn(app)) {
             error = new String[]{"Bluetooth is off", "Turn it on, then tap again"};
             push();
@@ -647,7 +707,7 @@ final class Core implements SendServer.Listener {
         try {
             JSONObject s = new JSONObject();
             s.put("phase", phase).put("paired", paired()).put("version", version()).put("noAccess", noAccess && list.isEmpty()).put("link", linkOpen)
-                    .put("hotspot", prefs.getString("name", "")).put("apOff", hotspotOff).put("percent", percent());
+                    .put("hotspot", prefs.getString("name", "")).put("typed", prefs.contains("name")).put("apOff", hotspotOff && Address.now(app) == null).put("percent", percent());
             if (preparing()) {
                 Video w = working();
                 s.put("togo", secondsLeft());
@@ -668,6 +728,9 @@ final class Core implements SendServer.Listener {
                     total += v.item == null ? 0 : v.item.bytes;
                     ms += v.ms;
                 }
+                if (where != null) s.put("where", where.kind == Address.HOTSPOT ? "hotspot" : "wifi");
+                if (phase.equals("sending") && server != null && SystemClock.elapsedRealtime() - movedAt > 20_000)
+                    s.put("stuck", true).put("given", server.given()).put("tries", server.tries());
                 s.put("saved", saved).put("total", total).put("ms", ms).put("name", current == null ? going.isEmpty() ? "" : going.get(0).name : current.name);
             }
             screen.state(s.toString());

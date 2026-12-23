@@ -14,16 +14,19 @@ import android.util.Log;
 @SuppressLint("MissingPermission") // asked for when pairing; if it was taken away again, there is just no hint
 final class Ready extends AdvertiseCallback {
     private static final ParcelUuid SERVICE = ParcelUuid.fromString("5e0c1a10-7a1b-4c53-9d2e-534c50414952");
+    private static final int COMPANY = 0xFFFF; // the number for things that belong to no company
     private BluetoothLeAdvertiser air;
 
-    void open(Context c) {
+    void open(Context c, Address where) {
         try {
             if (!Pairing.bluetoothOn(c)) return;
             air = c.getSystemService(BluetoothManager.class).getAdapter().getBluetoothLeAdvertiser();
             if (air == null) return;
+            AdvertiseData.Builder data = new AdvertiseData.Builder().addServiceUuid(SERVICE).setIncludeDeviceName(false);
+            if (where != null) data.addManufacturerData(COMPANY, where.hint());
             air.startAdvertising(new AdvertiseSettings.Builder().setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY)
                             .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_MEDIUM).setConnectable(false).setTimeout(0).build(),
-                    new AdvertiseData.Builder().addServiceUuid(SERVICE).setIncludeDeviceName(false).build(), this);
+                    data.build(), this);
         } catch (RuntimeException e) {
             Log.w("SoundSender", "no hint", e);
         }
