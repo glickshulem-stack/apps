@@ -30,7 +30,7 @@ $('list').style.display=pair||set||form||msg?'none':'';$('msg').style.display=ms
 $('browse').textContent=set?'Back to the videos':S.noAccess?'Allow videos':'Browse all videos';$('ag').textContent=S.paired?'Your watch is paired. Tap to pair again':'Needed once, before the first sound';$('ver').textContent='Version '+(S.version||'');
 if(pair){const c=S.code||[];if($('code').dataset.c!==c.join()){$('code').dataset.c=c.join();$('code').innerHTML=c.map(x=>`<div class="en">${x}</div>`).join('')}$('left').textContent=S.left>0?`${Math.floor(S.left/60)}:${String(S.left%60).padStart(2,'0')} left`:''}
 let a,b,l,off=false;const what=n===1?'1 video':n+' videos',size=on.reduce((q,x)=>q+(x.bytes||0),0);
-if(pair){a='Waiting for the watch';b='The numbers work only once';l='Cancel'}
+if(pair){[a,b]=S.step==='here'?['The watch is here','Checking the numbers']:S.step==='wrong'?['Wrong numbers','Turn in these 4 on the watch again']:['Waiting for the watch','Its Wi-Fi is not needed for this'];l='Cancel'}
 else if(form){a='The watch needs these';b='It gets them when you pair';l='Next'}
 else if(S.phase==='sending'){a='Sending '+S.name;b=`${Math.round(S.saved/1048576)} of ${mb(S.total)}, sound only`;l='Stop'}
 else if(S.phase==='waiting'&&S.apOff){a='Mobile Hotspot is off';b='The watch needs it to get the sound';l='Stop'}
