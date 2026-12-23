@@ -13,8 +13,8 @@ vec3 light(vec3 a,float g,vec3 N){
  vec3 R=reflect(-E,N);                                  // a warm window and a dark floor, seen in the metal
  c+=a*g*(1.5*smoothstep(.15,.75,-R.y+.3*R.x)*at+.35*at);
  c+=a*glow*vec3(1.,.72,.36)*max(dot(N,vec3(0,0,1)),0.)*.9;c*=vec3(1.05,.94,.84);return c*1.05/(1.+.55*max(c.r,max(c.g,c.b)));}
-// The watch screen shows brass paler and pinker than it is drawn, so every colour is made deeper here; steel stays grey.
-vec3 brass(vec3 c){c=max(c,0.);float k=smoothstep(.12,.40,1.-c.b/max(c.r,.004));return mix(pow(c,vec3(1.2))*vec3(.95,.93,.91),pow(c,vec3(1.22,1.20,1.42))*vec3(.96,.97,.90),k);}
+// The watch screen shows brass paler and pinker than it is drawn, so every colour is made a little deeper here; steel stays grey.
+vec3 brass(vec3 c){c=max(c,0.);float k=smoothstep(.12,.40,1.-c.b/max(c.r,.004));return mix(pow(c,vec3(1.08))*vec3(.98,.97,.95),pow(c,vec3(1.08,1.05,1.24))*vec3(1.,1.02,.95),k);}
 void main(){
  float z=P.z,near=smoothstep(4.,9.,z),fog=exp(-max(z-250.,0.)/560.);vec3 n=normalize(cross(U,V));if(dot(n,P)>0.)n=-n;
  vec3 a=normalize(U),b=normalize(V);

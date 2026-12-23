@@ -41,7 +41,7 @@ Su's own sound player for the Galaxy Watch 8 Classic, behind a brass combination
 Merge to main: build-apks.yml releases `soundlock-v<ver>`. Watch Vault finds it through `watch/apps.json`.
 
 ## Status
-- 0.11.1 (2026-12-23): brass between the first bright one and the dark one (Su: 0.10.0 was far too dark on the watch, and it looked orange); the screen is never held on, except while pairing.
+- 0.11.1 (2026-12-23): brass a little deeper than the first bright one (Su picked "2. Lighter than the middle", brass-middle.png) (Su: 0.10.0 was far too dark on the watch, and it looked orange); the screen is never held on, except while pairing.
 - 0.11.0 (2026-12-23): full main screen, plate for the last sound, earbud buttons. The buttons are untested on real buds.
 - 0.10.0 (2026-12-23): the flight through the gears, a Lock button in Settings, calmer light, deep old brass (`brass()` in every shader, because the real screen shows it paler and pinker), volume to 300%, steady number wheels, 10 seconds a click, the screen goes dark while playing. Untested on the watch: the loudness and staying in front of the clock. If the watch can't keep up, the flight draws fewer dots by itself (`LockScene.fine`). Checked by replaying the app's own drawing calls in a browser; speed on the real watch unknown.
 - 0.5.0 (2026-12-23): turns on and holds the Wi-Fi, stays open 3 minutes.
