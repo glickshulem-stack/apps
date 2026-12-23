@@ -38,7 +38,7 @@ public class MainActivity extends Activity implements SensorEventListener {
     private static final long OPEN_MS = 10 * 60_000;     // the code is asked again only this long after leaving the app or the screen going dark (Su)
     private static final long LIT_MS = 3 * 60_000;       // the screen stays on this long after the last touch or click
 
-    private enum Mode { CARD, CHOOSE, REPEAT, LOCKED, BUSY, LIST, PLAY, SETTINGS, COUNT, TABLET, GET, WHERE, REMOVE }
+    private enum Mode { CARD, CHOOSE, REPEAT, LOCKED, BUSY, LIST, PLAY, SETTINGS, COUNT, TABLET, GET, WHERE, REMOVE, LINKS, FORGET }
 
     private Mode mode = Mode.CARD;
     private final Combo combo = new Combo();
@@ -250,8 +250,8 @@ public class MainActivity extends Activity implements SensorEventListener {
         where();
     }
 
-    /** Both the sounds and the places to play them slide under the same brass bar. */
-    private boolean rows() { return mode == Mode.LIST || mode == Mode.WHERE; }
+    /** The sounds, the places to play them and the tablet page all slide under the same brass bar. */
+    private boolean rows() { return mode == Mode.LIST || mode == Mode.WHERE || mode == Mode.LINKS; }
 
     // ---------- where to play (Su: ask every time a sound starts) ----------
     private void where() {
@@ -413,8 +413,8 @@ public class MainActivity extends Activity implements SensorEventListener {
         }
         if (mode == Mode.CHOOSE || mode == Mode.REPEAT || mode == Mode.LOCKED) { if (combo.phase > 0) startOver(); }   // a tap = start over
         else if (rows()) {
-            if (ListScene.onCog(x, y)) { tick(VibrationEffect.EFFECT_CLICK); if (mode == Mode.LIST) settings(); else bluetoothPage(); }
-            else if (Math.abs(y) < ListScene.BAR) { if (mode == Mode.LIST) choose(); else playHere(); }
+            if (ListScene.onCog(x, y)) { tick(VibrationEffect.EFFECT_CLICK); if (mode == Mode.WHERE) bluetoothPage(); else settings(); }
+            else if (Math.abs(y) < ListScene.BAR) { if (mode == Mode.LIST) choose(); else if (mode == Mode.WHERE) playHere(); else { tick(VibrationEffect.EFFECT_CLICK); links.get(list.selected()).run(); } }
             else step(y > 0 ? 1 : -1);
         }
         else if (mode == Mode.PLAY && held != PlayScene.NONE) {
@@ -428,7 +428,8 @@ public class MainActivity extends Activity implements SensorEventListener {
     /** Swipe right or the back button: playing or settings, then the list, then out. */
     private void goBack() {
         if (mode == Mode.PLAY || mode == Mode.SETTINGS || mode == Mode.WHERE || mode == Mode.REMOVE) openList();
-        else if (mode == Mode.COUNT || mode == Mode.TABLET || mode == Mode.GET) settings();       // a sound that is coming goes on
+        else if (mode == Mode.COUNT || mode == Mode.TABLET || mode == Mode.GET || mode == Mode.LINKS) settings();       // a sound that is coming goes on
+        else if (mode == Mode.FORGET) links();
         else if (mode == Mode.LIST || mode == Mode.LOCKED) moveTaskToBack(true);
     }
 
@@ -446,11 +447,36 @@ public class MainActivity extends Activity implements SensorEventListener {
         float f = lock.fps();
         String small = version() + (f > 0 ? String.format(Locale.US, " · %.0f", f) : ""), two = link.paired() ? "Get sounds" : "Connect tablet";
         show(new Panel(Panel.SETTINGS, () -> Words.panel("Settings", new Words.Line("Change lock code", 0, -54, 24, 200), new Words.Line(two, 0, 8, 26, 240),
-            new Words.Line("Count bezel clicks", 0, 70, 24, 200), new Words.Line("Back", 0, 139, 21, 54), new Words.Line(small, 0, 154, 11, 48))),
+            new Words.Line("Tablet and Wi-Fi", 0, 70, 24, 200), new Words.Line("Back", 0, 139, 21, 54), new Words.Line(small, 0, 154, 11, 48))),
             new Spot(0, -62, 128, 26, () -> { prefs.edit().clear().apply(); lockUp(); }),
             new Spot(0, 0, 148, 26, () -> { if (link.paired()) { link.fetch(); get(); } else tabletCode(); }, this::tabletCode),   // hold = connect a new tablet
-            new Spot(0, 62, 128, 26, this::count),
+            new Spot(0, 62, 128, 26, this::links),
             new Spot(0, 136, 34, 34, this::openList));
+    }
+
+    // ---------- tablet and Wi-Fi ----------
+    private final List<Runnable> links = new ArrayList<>();      // what each row does
+
+    private void links() {
+        panel = null;
+        mode = Mode.LINKS;
+        List<ListScene.Row> rows = new ArrayList<>();
+        links.clear();
+        boolean on = link.paired();
+        rows.add(new ListScene.Row(on ? "Pair again" : "Pair tablet", "With the 4 numbers")); links.add(this::tabletCode);
+        rows.add(new ListScene.Row("Choose Wi-Fi", "Car, home or hotspot")); links.add(this::wifiPage);
+        if (on) { rows.add(new ListScene.Row("Forget tablet", "Disconnect from it")); links.add(this::askForget); }
+        rows.add(new ListScene.Row("Count clicks", "Of the bezel")); links.add(this::count);
+        list.rows(rows, 0);
+        awake();
+        stage.go(list);
+        listen(true);
+    }
+
+    private void askForget() {
+        mode = Mode.FORGET;
+        panel = new Panel(Panel.MESSAGE, () -> Words.panel(""));
+        two("Forget it?", "This tablet", "Your sounds stay on the watch", "Yes", () -> { link.forget(); links(); }, "No", this::links);
     }
 
     private void count() {
@@ -542,7 +568,7 @@ public class MainActivity extends Activity implements SensorEventListener {
             }
             if (s.why == Link.NO_WIFI || s.why == Link.NOT_FOUND) {
                 boolean wifi = s.why == Link.NO_WIFI;
-                two("Get sounds", wifi ? "No Wi-Fi yet" : "No tablet found", wifi ? "Join the tablet's hotspot" : "Same hotspot? Tap Send sound", "Again", () -> { link.fetch(); get(); });
+                two("Get sounds", wifi ? "No Wi-Fi yet" : "No tablet found", wifi ? "Join the tablet's Wi-Fi" : "Same Wi-Fi? Tap Send sound", "Again", () -> { link.fetch(); get(); });
                 return;
             }
             boolean pair = !link.paired() || s.why == Link.OLD_KEY;
@@ -561,10 +587,11 @@ public class MainActivity extends Activity implements SensorEventListener {
         else if (s.step == Link.GETTING) {
             one();
             panel.fill(s.all > 0 ? s.got / (float) s.all : 0);
-            words(s.name, mb(s.got) + " of " + mb(s.all) + " MB", "Coming from the tablet", null);
+            words(s.name, part(s.got) + " of " + part(s.all) + " MB", s.rate > 0 ? String.format(Locale.US, "%.1f MB a second", s.rate / 1e6) : "Coming from the tablet", null);
             spots(new Spot(0, 110, 47, 47, stop));
         } else if (s.step == Link.LISTENING) two("Get sounds", "Listening...", "Tap Send sound on the tablet", "Stop", stop);
-        else if (s.step == Link.WAITING) two("Get sounds", "Wi-Fi is on", "Tap Send sound on the tablet", "Stop", stop);
+        else if (s.step == Link.WAITING) two("Get sounds", "Wi-Fi is on", s.all > 0 ? "Trying again" : "Tap Send sound on the tablet", "Stop", stop);
+        else if (s.step == Link.QUESTION) two("Get sounds", "Connecting...", "If the watch asks, say yes", "Stop", stop);
         else two("Get sounds", "Connecting...", "Turning the Wi-Fi on", "Stop", stop);
         panel.spin(true);
     }
@@ -594,6 +621,8 @@ public class MainActivity extends Activity implements SensorEventListener {
         }
     }
 
+    /** With one digit behind the point while it is small. */
+    private static String part(long bytes) { return bytes < 99.95e6 ? String.format(Locale.US, "%.1f", bytes / 1e6) : String.valueOf(mb(bytes)); }
     private static long mb(long bytes) { return Math.round(bytes / 1e6); }
 
     // ---------- plates ----------
@@ -607,7 +636,7 @@ public class MainActivity extends Activity implements SensorEventListener {
 
     /** The screen stays on for 3 minutes after the last touch and while pairing, but may go dark while waiting for or getting sounds, to save battery (Su). */
     private void awake() {
-        boolean getting = mode == Mode.GET && link.busy() && !link.pairing();
+        boolean getting = mode == Mode.GET && link.busy() && !link.pairing() && link.state.step != Link.QUESTION;
         stage.setKeepScreenOn(!getting && (lit || mode == Mode.TABLET || mode == Mode.GET && link.busy()));
     }
 
