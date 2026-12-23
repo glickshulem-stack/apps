@@ -150,8 +150,11 @@ final class SoundFile {
                         }
                     } else if (o >= 0) {
                         if (info.size > 0) {
-                            pcm = Pcm.to16(dec.getOutputBuffer(o).position(info.offset).limit(info.offset + info.size).slice().order(ByteOrder.nativeOrder()),
-                                    enc16 == AudioFormat.ENCODING_PCM_FLOAT, inCh, outCh);
+                            ByteBuffer d = dec.getOutputBuffer(o);
+                            d.limit(info.offset + info.size);
+                            d.position(info.offset);
+                            d.order(ByteOrder.nativeOrder());
+                            pcm = Pcm.to16(d, enc16 == AudioFormat.ENCODING_PCM_FLOAT, inCh, outCh);
                             at = 0;
                         }
                         if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) decoded = true;
