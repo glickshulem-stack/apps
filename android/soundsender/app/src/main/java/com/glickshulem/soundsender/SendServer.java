@@ -62,6 +62,7 @@ public final class SendServer {
     private final byte[] key;
     private final Listener listener;
     private final Set<String> seen = new HashSet<>();
+    private final Set<String> arrived = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private final Set<Socket> open = new HashSet<>();
     private volatile List<Item> items = new ArrayList<>();
     private String pairReply;
@@ -74,6 +75,7 @@ public final class SendServer {
     }
 
     public void setItems(List<Item> list) {
+        arrived.clear();
         items = new ArrayList<>(list);
     }
 
@@ -222,8 +224,10 @@ public final class SendServer {
             if (it == null) reply(out, 404, "");
             else if (!m.find()) reply(out, 400, "");
             else {
+                boolean done = DONE.matcher(text).find();
+                if (done) arrived.add(it.id);
                 // Told first, answered second: the watch sends the next one after our answer, so they stay in order.
-                listener.onProgress(it, Math.min(it.bytes, Long.parseLong(m.group(1))), DONE.matcher(text).find());
+                listener.onProgress(it, Math.min(it.bytes, Long.parseLong(m.group(1))), done);
                 reply(out, 200, "{}");
             }
             return;
@@ -252,6 +256,7 @@ public final class SendServer {
         StringBuilder s = new StringBuilder("{\"v\":1,\"items\":[");
         String comma = "";
         for (Item i : items) {
+            if (arrived.contains(i.id)) continue; // the watch asks again until nothing is new
             s.append(comma).append("{\"id\":").append(quote(i.id)).append(",\"name\":").append(quote(i.name))
                     .append(",\"ms\":").append(i.ms).append(",\"bytes\":").append(i.bytes)
                     .append(",\"sha256\":").append(quote(i.sha256)).append('}');

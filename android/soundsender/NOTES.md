@@ -43,7 +43,7 @@ Nothing here is tested on Su's devices yet. Change it here first, then tell the 
 HTTP on the group owner's address, port 47821, only while something is waiting to be sent.
 - `GET /v1/list` -> `{"v":1,"items":[{"id","name","ms","bytes","sha256"}]}`
 - `GET /v1/sound/<id>` with `Range`, so a broken transfer goes on where it stopped
-- `POST /v1/progress/<id>` `{"saved":<bytes>,"done":<bool>}`; `done` only after the sha256 matches. This moves the mercury on the tablet.
+- `POST /v1/progress/<id>` `{"saved":<bytes>,"done":<bool>}`; `done` only after the sha256 matches, and then the sound is off the list. The watch asks for the list again until it is empty. This moves the mercury on the tablet.
 - Header `X-Auth: <unix ms>:<hex HMAC-SHA256(key, method + "\n" + path + "\n" + unix ms)>`. No clock check (the two clocks can differ); repeats are refused.
 
 ### 4. Files
