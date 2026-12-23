@@ -31,13 +31,13 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * Gets sounds from the private tablet app: joins the tablet's own Wi-Fi by itself and fetches what is waiting.
- * Pairing (once) uses 4 numbers from the tablet's screen; after that a long random password and key are used.
+ * Gets sounds from the private tablet app: joins the tablet's Mobile Hotspot by itself and fetches what is waiting.
+ * Connecting (once, over Bluetooth, Hello.java) uses 4 numbers from the tablet's screen and brings the hotspot's name, password and a long random key.
  */
 final class Link {
     static final int IDLE = 0, JOINING = 1, ASKING = 2, GETTING = 3, PAIRED = 4, DONE = 5, FAILED = 6;
-    static final int NO_WIFI = 1, NOT_FOUND = 2, FULL = 3, BROKEN = 4;
-    private static final int PORT = 47821, JOIN_MS = 45_000;
+    static final int NO_WIFI = 1, NOT_FOUND = 2, FULL = 3, BROKEN = 4, NO_BLUETOOTH = 5, NO_ANSWER = 6, WRONG = 7;
+    private static final int PORT = 47821, JOIN_MS = 35_000;
 
     /** Where it is now; never changed after it is made. */
     static final class State {
@@ -67,12 +67,12 @@ final class Link {
         prefs = c.getSharedPreferences("tablet", Context.MODE_PRIVATE);
     }
 
-    boolean paired() { return prefs.contains("key"); }
+    boolean paired() { return prefs.contains("key") && !prefs.getString("ssid", "").startsWith("DIRECT-"); }   // 0.3.0 used the tablet's other Wi-Fi
     boolean busy() { return worker != null; }
 
     /** The 4 numbers on the tablet's screen. */
     void pair(int[] n) {
-        StringBuilder p = new StringBuilder("sl");
+        StringBuilder p = new StringBuilder();
         for (int i = 0; i < 4; i++) p.append(i == 0 ? "" : "-").append(n[i] < 10 ? "0" : "").append(n[i]);
         start(() -> pairing(p.toString()));
     }
@@ -121,19 +121,17 @@ final class Link {
         main.post(() -> { if (worker == from || (worker == null && s.step == IDLE)) { state = s; changed.run(); } });
     }
 
-    private void pairing(String pass) throws Exception {
+    private void pairing(String code) throws Exception {
         Thread me = Thread.currentThread();
-        try (Join j = new Join("DIRECT-SL-pair", pass)) {
-            set(new State(ASKING, 0, 0, "", 0, 0), me);
-            JSONObject o = null;
-            for (int i = 0; o == null; i++) {
-                try { o = new JSONObject(text(call(j, "GET", "/v1/pair", null, null, 0))); }
-                catch (IOException e) { if (i >= 4) throw e; Thread.sleep(1000); }
-            }
-            String ssid = o.getString("ssid"), p = o.getString("pass"), key = o.getString("key");
-            if (key.length() != 64) throw new IOException("key");
-            prefs.edit().putString("ssid", ssid).putString("pass", p).putString("key", key).apply();
-        }
+        JSONObject o;
+        try { o = new JSONObject(new String(Hello.ask(ctx, code), "UTF-8")); }
+        catch (Hello.Off | SecurityException e) { throw new Stop(NO_BLUETOOTH); }
+        catch (Hello.Nobody e) { throw new Stop(NO_ANSWER); }
+        catch (Hello.Wrong e) { throw new Stop(WRONG); }
+        if (worker != me) throw new InterruptedException();
+        String ssid = o.getString("ssid"), p = o.getString("pass"), key = o.getString("key");
+        if (key.length() != 64 || ssid.isEmpty()) throw new IOException("note");
+        prefs.edit().putString("ssid", ssid).putString("pass", p).putString("key", key).remove("wpa").apply();
         set(new State(PAIRED, 0, 0, "", 0, 0), me);
     }
 
@@ -146,7 +144,7 @@ final class Link {
         long[] moved = {0};
         for (int tries = 0; ; ) {
             long before = moved[0];
-            try (Join j = new Join(prefs.getString("ssid", ""), prefs.getString("pass", ""))) {
+            try (Join j = join()) {
                 set(new State(ASKING, 0, count[0], "", 0, 0), me);
                 // Until the tablet has nothing new: something may be added while a sound is coming.
                 while (true) {
@@ -169,6 +167,21 @@ final class Link {
                 Thread.sleep(1500);
             }
         }
+    }
+
+    /** The newer Wi-Fi password kind (WPA3) only if the usual one doesn't work; what worked is remembered. */
+    private Join join() throws Exception {
+        String ssid = prefs.getString("ssid", ""), pass = prefs.getString("pass", "");
+        int wpa = prefs.getInt("wpa", 0);
+        Join j;
+        try { j = new Join(ssid, pass, wpa == 3); }
+        catch (Stop e) {
+            if (e.why != NOT_FOUND || wpa != 0 || worker != Thread.currentThread()) throw e;
+            j = new Join(ssid, pass, true);
+            wpa = 3;
+        }
+        prefs.edit().putInt("wpa", wpa == 3 ? 3 : 2).apply();
+        return j;
     }
 
     /** One sound; true = it is new on the watch now. */
@@ -293,11 +306,13 @@ final class Link {
         volatile Network network;
         volatile String host;
 
-        Join(String ssid, String pass) throws Exception {
+        Join(String ssid, String pass, boolean wpa3) throws Exception {
             if (!ctx.getSystemService(WifiManager.class).isWifiEnabled()) throw new Stop(NO_WIFI);
+            WifiNetworkSpecifier.Builder w = new WifiNetworkSpecifier.Builder().setSsid(ssid);
+            if (!pass.isEmpty()) { if (wpa3) w.setWpa3Passphrase(pass); else w.setWpa2Passphrase(pass); }
             NetworkRequest r = new NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
                 .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                .setNetworkSpecifier(new WifiNetworkSpecifier.Builder().setSsid(ssid).setWpa2Passphrase(pass).build()).build();
+                .setNetworkSpecifier(w.build()).build();
             net.requestNetwork(r, this, JOIN_MS);
             try {
                 ready.await(JOIN_MS + 5000, TimeUnit.MILLISECONDS);
