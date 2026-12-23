@@ -3,6 +3,13 @@ package com.glickshulem.soundlock;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
+import android.graphics.LinearGradient;
+import android.graphics.Paint;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffXfermode;
+import android.graphics.RectF;
+import android.graphics.Shader;
 import android.opengl.GLES30;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -23,8 +30,10 @@ final class Gfx {
     private String vs;
     /** Which way is down (light comes from the other side). */
     float gx = -.2f, gy = .5f;
-    /** Camera: size, turn, shift x. */
-    float camS = 1, camR, camX;
+    /** Camera: size, turn, shift. */
+    float camS = 1, camR, camX, camY;
+    /** Screen size in dots. */
+    private int screenW, screenH;
 
     Gfx(Context c) { ctx = c; }
 
@@ -47,6 +56,8 @@ final class Gfx {
         GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 1);
     }
 
+    void size(int w, int h) { screenW = w; screenH = h; GLES30.glViewport(0, 0, w, h); }
+
     void check() {
         int e = GLES30.glGetError();
         if (e != 0) throw new IllegalStateException("graphics error " + e);
@@ -56,7 +67,7 @@ final class Gfx {
     Prog use(String name) {
         Prog p = progs.get(name);
         if (p == null) {
-            try { p = new Prog(vs, new String(read(name + ".frag"), "UTF-8")); } catch (IOException e) { throw new IllegalStateException(e); }
+            try { p = new Prog(name.equals("fly") ? new String(read("fly.vert"), "UTF-8") : vs, new String(read(name + ".frag"), "UTF-8")); } catch (IOException e) { throw new IllegalStateException(e); }
             progs.put(name, p);
         }
         GLES30.glUseProgram(p.id);
@@ -72,7 +83,7 @@ final class Gfx {
         GLES30.glUniform1f(p.at("ang"), a);
         GLES30.glUniform2f(p.at("lg"), gx, gy);
         GLES30.glUniform1f(p.at("mode"), mode);
-        GLES30.glUniform4f(p.at("cam"), camS, camR, camX, 0);
+        GLES30.glUniform4f(p.at("cam"), camS, camR, camX, camY);
         GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4);
     }
 
@@ -85,13 +96,16 @@ final class Gfx {
     }
 
     /** A gear or the steel plate; mode 1 = only its shadow. */
-    void gear(String t, float x, float y, float r, float a, boolean shadow, float shine, float bump) {
+    void gear(String t, float x, float y, float r, float a, boolean shadow, float shine, float bump) { gear(t, x, y, r, a, shadow, shine, bump, 1); }
+
+    void gear(String t, float x, float y, float r, float a, boolean shadow, float shine, float bump, float solid) {
         Prog p = use("gear");
         pictures(p, "t", t);
         int[] i = tex.get(t);
         GLES30.glUniform2f(p.at("tx"), 1f / i[1], 1f / i[2]);
         GLES30.glUniform1f(p.at("shine"), shadow ? 0 : shine);
         GLES30.glUniform1f(p.at("bump"), shadow ? 0 : bump);
+        GLES30.glUniform1f(p.at("al"), solid);
         quad(p, x, y, r, a, shadow ? 1 : 0);
     }
 
@@ -110,10 +124,10 @@ final class Gfx {
     void cover(float r, float g, float b, float a) {
         Prog p = use("flat");
         GLES30.glUniform4f(p.at("col"), r, g, b, a);
-        float s = camS, t = camR, x = camX;
-        camS = 1; camR = 0; camX = 0;
+        float s = camS, t = camR, x = camX, y = camY;
+        still();
         quad(p, 0, 0, 230, 0, 0);
-        camS = s; camR = t; camX = x;
+        camS = s; camR = t; camX = x; camY = y;
     }
 
     /** A brass piece: middle, size, turn, how deep its words are, how solid. */
@@ -134,6 +148,49 @@ final class Gfx {
         GLES30.glUniform1f(p.at("alpha"), solid);
         quad(p, x, y, w / 2, 1, h / w, a, buttons ? 2 : 1);
     }
+
+    void still() { camS = 1; camR = 0; camX = 0; camY = 0; }
+
+    // ---------- drawing into a picture ----------
+    /** Draws into the picture instead of on the screen, until onScreen(). smaller = it will also be seen from far away. */
+    void into(String name, int side, boolean smaller, float r, float g, float b) {
+        int[] t = tex.get(name);
+        if (t == null || t[1] != side) {
+            drop(name);
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
+            make(name, side, side, smaller);
+            GLES30.glTexStorage2D(GLES30.GL_TEXTURE_2D, smaller ? 32 - Integer.numberOfLeadingZeros(side) : 1, GLES30.GL_RGB8, side, side);
+            t = tex.get(name);
+        }
+        int[] f = new int[1];
+        GLES30.glGenFramebuffers(1, f, 0);
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, f[0]);
+        GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, GLES30.GL_TEXTURE_2D, t[0], 0);
+        target = f[0];
+        GLES30.glViewport(0, 0, side, side);
+        GLES30.glClearColor(r, g, b, 1);
+        GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT);
+    }
+    private int target;
+
+    void onScreen(String name, boolean smaller) {
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0);
+        GLES30.glDeleteFramebuffers(1, new int[] {target}, 0);
+        GLES30.glViewport(0, 0, screenW, screenH);
+        if (smaller) { bind(0, name); GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D); }
+    }
+
+    /** Fills the screen with a picture made by into(); those are upside down. */
+    void fill(String name) {
+        Prog p = use("flat");
+        pictures(p, "t", name);
+        GLES30.glUniform4f(p.at("col"), 0, 0, 0, -1);
+        still();
+        quad(p, 0, 0, 225, 1, -1, 0, 0);
+    }
+
+    float wide(String name) { load(name); return tex.get(name)[1]; }
+    float high(String name) { load(name); return tex.get(name)[2]; }
 
     // ---------- pictures ----------
     void bind(int unit, String name) {
@@ -159,6 +216,7 @@ final class Gfx {
                 case "pn": half(name, 364, 364); break;
                 case "wn": half(name, 200, 1024); break;
                 case "vn": half(name, 105, 3600); break;
+                case "plateh": holed(name); break;
                 default: png(name, name.length() > 2 || name.startsWith("G"));     // gears, steel plate and pointer get smaller copies
             }
         } catch (IOException e) { throw new IllegalStateException(e); }
@@ -191,6 +249,37 @@ final class Gfx {
         make(name, b.getWidth(), b.getHeight(), mips);
         GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA8, b.getWidth(), b.getHeight(), 0, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, px);
         if (mips) GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D);
+        b.recycle();
+    }
+
+    /** The steel plate with a round brass-lined hole: the way in (Flight). */
+    private void holed(String name) throws IOException {
+        int n = 1000;
+        float k = n / 250f, x = (125 + Flight.HX) * k, y = (125 + Flight.HY) * k, r = 17 * k;
+        byte[] d = take("plate.png");
+        BitmapFactory.Options o = new BitmapFactory.Options();
+        o.inScaled = false;
+        Bitmap in = BitmapFactory.decodeByteArray(d, 0, d.length, o), b = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(b);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        c.drawBitmap(in, null, new RectF(0, 0, n, n), p);
+        p.setStyle(Paint.Style.STROKE);
+        p.setColor(0xff120d08); p.setStrokeWidth(6.8f * k); c.drawCircle(x, y, r + 2.6f * k, p);
+        p.setShader(new LinearGradient(x - r, y - r, x + r, y + r, new int[] {0xff6b4d22, 0xffc89b52, 0xff7a5826}, null, Shader.TileMode.CLAMP));
+        p.setStrokeWidth(4.8f * k); c.drawCircle(x, y, r + 2.6f * k, p);
+        p.setShader(null);
+        p.setColor(0x8cffe2a0); p.setStrokeWidth(.5f * k); c.drawCircle(x, y, r + 4.4f * k, p);
+        p.setColor(0xcc1e1206); p.setStrokeWidth(k); c.drawCircle(x, y, r + .4f * k, p);
+        p.setStyle(Paint.Style.FILL);
+        p.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.CLEAR));
+        c.drawCircle(x, y, r, p);
+        ByteBuffer px = ByteBuffer.allocateDirect(b.getByteCount()).order(ByteOrder.nativeOrder());
+        b.copyPixelsToBuffer(px);
+        px.position(0);
+        make(name, n, n, true);
+        GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA8, n, n, 0, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, px);
+        GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D);
+        in.recycle();
         b.recycle();
     }
 
