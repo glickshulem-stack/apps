@@ -13,26 +13,29 @@ const wheels=[...document.querySelectorAll('#gs img')],wheels2=[...document.quer
 
 const time=ms=>{const m=Math.round(ms/60000),h=Math.floor(m/60);return h?`${h} hr ${m%60} min`:m?`${m} min`:`${Math.max(1,Math.round(ms/1000))} sec`};
 const mb=b=>b<1048576?'less than 1 MB':Math.round(b/1048576)+' MB';
-let setOpen=false,form=false,picking=false,sel=new Set(),S={phase:'idle',paired:false,saved:0,total:0,ms:0,name:''},V=[];
+let setOpen=false,form=false,picking=false,out=false,sel=new Set(),S={phase:'idle',paired:false,saved:0,total:0,ms:0,name:''},V=[];
 
 // ---- picking: tick as many as you like, they all start together
 let shown='';
 window.videos=v=>{V=v;const ids=v.map(x=>x.id).join();if(ids!==shown){shown=ids;$('list').innerHTML='';for(const x of v){const r=document.createElement('div');r.className='row';r.innerHTML='<div class="th"></div><div class="nm en" dir="auto"></div><div class="ds en sm"></div><div class="ck"><svg viewBox="0 0 24 24" fill="none" stroke="#20262c" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 13l5 5L20 6"/></svg></div>';
-const i=new Image();i.loading='lazy';i.onerror=()=>i.remove();i.src='thumb/'+x.id;r.firstChild.append(i);r.querySelector('.nm').textContent=x.name;if(/^[^A-Za-z]*[\u0590-\u05ff]/.test(x.name))r.querySelector('.ds').style.textAlign='right';r.onclick=()=>{sel.has(x.id)?sel.delete(x.id):sel.add(x.id);ticks()};$('list').append(r)}}
-[...$('list').children].forEach((r,i)=>r.querySelector('.ds').textContent=v[i].err||time(v[i].ms));ticks();show()};
+const i=new Image();i.loading='lazy';i.onerror=()=>i.remove();i.src='thumb/'+x.id;r.firstChild.append(i);r.querySelector('.nm').textContent=x.name;if(/^[^A-Za-z]*[\u0590-\u05ff]/.test(x.name))r.querySelector('.ds').style.textAlign='right';r.onclick=()=>{if(out)return;sel.has(x.id)?sel.delete(x.id):sel.add(x.id);ticks()};$('list').append(r)}}
+[...$('list').children].forEach((r,i)=>{r.querySelector('.ds').textContent=v[i].err||time(v[i].ms);r.classList.toggle('bad',!!(v[i].on&&v[i].err))});if(out&&!v.some(x=>x.on&&x.err))out=picking=false;ticks();show()};
 const chosen=()=>V.filter(x=>x.on);
+const leftOut=()=>!picking&&!form&&!setOpen&&S.phase!=='waiting'&&S.phase!=='sending'&&S.phase!=='pairing'&&V.some(x=>x.on&&x.err);
 function ticks(){[...$('list').children].forEach((r,i)=>r.classList.toggle('on',!!V[i]&&sel.has(V[i].id)));const n=V.filter(x=>sel.has(x.id)).length;
-$('al').textContent=S.noAccess&&!V.length?'Allow videos':n?`Add ${n===1?'1 video':n+' videos'}`:chosen().length?'Take all away':'Add videos';$('ad').classList.toggle('off',!(S.noAccess&&!V.length)&&!n&&!chosen().length)}
-const pick=v=>{if(v&&(S.phase==='waiting'||S.phase==='sending'||S.phase==='pairing'))return;picking=v;if(v){sel=new Set(chosen().map(x=>x.id));$('list').scrollTop=0;ticks()}show()};
+$('al').textContent=S.noAccess&&!V.length?'Allow videos':n?`Add ${n===1?'1 video':n+' videos'}`:chosen().length?'Take all away':'Add videos';if(out)$('al').textContent='Try again';$('ad').classList.toggle('off',!out&&!(S.noAccess&&!V.length)&&!n&&!chosen().length)}
+const pick=v=>{if(v&&(S.phase==='waiting'||S.phase==='sending'||S.phase==='pairing'))return;picking=v;out=false;if(v){sel=new Set(chosen().map(x=>x.id));$('list').scrollTop=0;ticks()}show()};
 $('hop').onclick=()=>pick(true);$('bk').onclick=()=>pick(false);$('fi').onclick=()=>A.files();
 // chosen in the file manager: ticked on top of what was ticked already
 window.tick=ids=>{for(const x of ids.split(','))if(x)sel.add(x);if(!picking){const s=sel;pick(true);s.forEach(x=>sel.add(x))}$('list').scrollTop=0;ticks()};
+// tapping the plate shows only the videos that were left out, with the reason
+$('t').onclick=()=>{if(!leftOut())return;pick(true);out=picking;ticks();show()};
 $('ad').onclick=()=>{if(S.noAccess&&!V.length)return A.allow();if(!sel.size&&!chosen().length)return;A.choose([...sel].join());pick(false)};
 
 // ---- words
 window.ui=s=>{S=s;show()};
 function show(){const on=V.filter(x=>x.on&&!x.err),n=on.length,ready=on.every(x=>x.ready),busy=S.phase==='waiting'||S.phase==='sending',pair=S.phase==='pairing';
-if(busy||pair)setOpen=form=picking=false;const home=!(pair||form||setOpen);$('stage').classList.toggle('home',home);$('panel').classList.toggle('wide',picking);$('hop').style.visibility=picking?'hidden':'';$('panel').style.display=home&&!picking?'none':'';$('hop').classList.toggle('off',busy);const set=setOpen;$('hd').textContent=pair?'Pair your watch':form?'Your hotspot':set?'Settings':'Pick videos';$('set').style.display=set&&!form?'flex':'none';$('form').style.display=form?'flex':'none';$('hs').textContent=S.hotspot?S.hotspot:'Name and password not typed in yet';$('pair').style.display=pair?'flex':'none';$('foot').style.display=setOpen&&!form&&!pair?'':'none';
+if(busy||pair)setOpen=form=picking=false;const home=!(pair||form||setOpen);$('stage').classList.toggle('home',home);$('panel').classList.toggle('wide',picking);$('panel').classList.toggle('out',out);$('fi').style.display=out?'none':'';$('t').classList.toggle('go',leftOut());$('hop').style.visibility=picking?'hidden':'';$('panel').style.display=home&&!picking?'none':'';$('hop').classList.toggle('off',busy);const set=setOpen;$('hd').textContent=pair?'Pair your watch':form?'Your hotspot':set?'Settings':out?'Left out':'Pick videos';$('set').style.display=set&&!form?'flex':'none';$('form').style.display=form?'flex':'none';$('hs').textContent=S.hotspot?S.hotspot:'Name and password not typed in yet';$('pair').style.display=pair?'flex':'none';$('foot').style.display=setOpen&&!form&&!pair?'':'none';
 const msg=!picking?'':S.noAccess?'Sound Sender needs to see the videos on this tablet.':V.length?'':'No videos on this tablet yet.';
 $('list').style.display=!picking||msg?'none':'';$('msg').style.display=msg?'flex':'none';$('msg').textContent=msg;
 $('ag').textContent=S.paired?'Your watch is paired. Tap to pair again':'Needed once, before the first sound';$('ver').textContent='Version '+(S.version||'');
@@ -40,23 +43,24 @@ if(pair){const c=S.code||[];if($('code').dataset.c!==c.join()){$('code').dataset
 const bad=V.filter(x=>x.on&&x.err),done=on.filter(x=>x.ready).length;let a,b,l,off=false;const what=n===1?'1 video':n+' videos',size=on.reduce((q,x)=>q+(x.bytes||0),0);
 if(pair){[a,b]=S.step==='here'?['The watch is here','Checking the numbers']:S.step==='wrong'?['Wrong numbers','Turn in these 4 on the watch again']:['Waiting for the watch','Its Wi-Fi is not needed for this'];l='Cancel'}
 else if(form){a='The watch needs these';b='It gets them when you pair';l='Next'}
+else if(S.phase==='sending'&&S.stuck){a='The watch gets nothing';const m=x=>Math.round(x/1048576);b=`${m(S.given)} MB sent, ${m(S.saved)} MB arrived, try ${S.tries}`;l='Stop'}
 else if(S.phase==='sending'){a='Sending '+S.name;b=`${Math.round(S.saved/1048576)} of ${mb(S.total)}, sound only`;l='Stop'}
-else if(S.phase==='waiting'&&S.apOff){a='Mobile Hotspot is off';b='The watch needs it to get the sound';l='Stop'}
-else if(S.phase==='waiting'){a=S.link?'Open Get sounds on the watch':'Getting ready';b=S.link?'It starts by itself':'Taking the sound out of the video';l='Stop'}
+else if(S.phase==='waiting'&&S.apOff){a='No Wi-Fi yet';b='Turn on the hotspot or join a Wi-Fi';l='Stop'}
+else if(S.phase==='waiting'){a=S.link?'Open Get sounds on the watch':'Getting ready';b=S.link?S.where==='wifi'?'It must be on the same Wi-Fi as this tablet':S.where==='hotspot'?'It joins your hotspot by itself':'It starts by itself':'Taking the sound out of the video';l='Stop'}
 else if(S.phase==='done'){a='All sent';b=S.count===1?`${S.name} is on your watch`:`${S.count} sounds are on your watch`;l='Send sound';off=!n}
 else if(!S.paired){a='No watch yet';b='Pair it once, then it stays paired';l='Pair the watch'}
-else if(S.apOff){a='Mobile Hotspot is off';b='The watch needs it to get the sound';l='Turn it on'}
+else if(S.apOff){a='No Wi-Fi yet';b='Turn on the hotspot or join a Wi-Fi';l='Hotspot'}
 else if(n&&!ready){a=`Taking out the sound, ${S.percent||0}%`;b=`${done} of ${n} ${done===1?'is':'are'} ready`+(S.togo>=0?S.togo<60?', less than a minute left':`, about ${time(S.togo*1000)} left`:'');l='Send sound';off=true}
-else if(!n&&bad.length){a='Nothing to send';b=bad.length===1?bad[0].err:`${bad.length} videos have no sound I can read`;l='Send sound';off=true}
-else{a=n?'Ready to send':'Pick a video';b=n?`${what}, ${mb(size)}, sound only`+(bad.length?`, ${bad.length} left out`:''):'Only the sound goes to the watch';l='Send sound';off=!n}
+else if(!n&&bad.length){a='Nothing to send';b=`${bad.length===1?'1 video was':bad.length+' videos were'} left out. Tap to see why`;l='Send sound';off=true}
+else{a=n?'Ready to send':'Pick a video';b=n?`${what}, ${mb(size)}`+(bad.length?`. ${bad.length} left out, tap here`:''):'Only the sound goes to the watch';l='Send sound';off=!n}
 if(S.error&&!busy&&!pair&&!form){a=S.error[0];b=S.error[1]}
 $('t1').textContent=a;$('t2').textContent=b;$('bl').textContent=l;$('bt').classList.toggle('off',off);wake()}
 $('bt').onclick=()=>{if(S.phase==='pairing')A.cancelPair();else if(form)next();else if(S.phase==='waiting'||S.phase==='sending')A.stop();else if(!S.paired)pairNow();else if(S.apOff)A.hotspotSettings();else if(V.some(x=>x.on&&!x.err)&&V.every(x=>!x.on||x.err||x.ready))A.send()};
 $('browse').onclick=()=>settings(false);$('again').onclick=()=>pairNow();$('hot').onclick=()=>openForm();
 // name and password of the hotspot, typed once
 const openForm=()=>{form=true;$('hn').value=S.hotspot||S.guess||'';$('hp').value='';$('bad').textContent='';show()};
-const pairNow=()=>S.hotspot?A.pair():openForm();
-const next=()=>{const n=$('hn').value.trim(),p=$('hp').value;const bad=!n?'The name is missing':new TextEncoder().encode(n).length>32?'This name is too long':p.length<8?'A password has at least 8 letters':'';$('bad').textContent=bad;if(bad)return;document.activeElement.blur();form=setOpen=false;A.hotspot(n,p);show()};
+const pairNow=()=>S.typed||S.hotspot?A.pair():openForm();
+const next=()=>{const n=$('hn').value.trim(),p=$('hp').value;const bad=!n&&!p?'':!n?'The name is missing':new TextEncoder().encode(n).length>32?'This name is too long':p.length<8?'A password has at least 8 letters':'';$('bad').textContent=bad;if(bad)return;document.activeElement.blur();form=setOpen=false;A.hotspot(n,p);show()};
 // the keyboard covers the lower half, so the page moves up while typing
 for(const i of [$('hn'),$('hp')]){i.onfocus=()=>document.body.classList.add('typing');i.onblur=()=>document.body.classList.remove('typing')}
 $('hn').onkeydown=e=>{if(e.key==='Enter')$('hp').focus()};$('hp').onkeydown=e=>{if(e.key==='Enter')next()};

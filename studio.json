@@ -64,11 +64,11 @@
       "name": "Sound Sender",
       "icon": "♪",
       "package": "com.glickshulem.soundsender",
-      "version": "0.6.0",
+      "version": "0.7.0",
       "iconUrl": "apps/soundsender/icon.png",
       "tagline": "Sends the sound of a video to your watch",
       "onlyMe": true,
-      "note": "The gears and the time move while the sound is taken out, and it should go faster"
+      "note": "More kinds of movie sound, sending over any Wi-Fi, and why a video was left out"
     },
     {
       "id": "hubstudio",

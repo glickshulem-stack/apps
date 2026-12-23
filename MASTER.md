@@ -40,7 +40,7 @@ Each app folder has a `NOTES.md` with more detail. Read it before starting work 
 | Watch Vault (app store on the watch) | `android/watchvault/` + `watch/apps.json` | 0.3.1 (Wi-Fi held for big downloads, Cancel), Watch Installer 0.2 | testing | Su updates Watch Vault and tests the glide |
 | Watch Browser (tiny web browser on the watch) | `android/watchbrowser/` | 0.2.2 | testing | Su installs it from Watch Vault and tries search, saved sites, ☰ menu |
 | Sound Lock (locked sound player for the watch) | `android/soundlock/` | 0.8.0 (any shared Wi-Fi, pair again, forget tablet) | testing | Su gets one sound on the car's Wi-Fi, plays it on Bluetooth, removes one, counts the bezel clicks |
-| Sound Sender (private tablet app that sends video sound to Sound Lock) | `android/soundsender/` | 0.6.0 | testing | In App Vault Studio only, never published. The watch joins the tablet's own Mobile Hotspot. Su types the hotspot in once, pairs it with Sound Lock 0.4.0 and sends one sound |
+| Sound Sender (private tablet app that sends video sound to Sound Lock) | `android/soundsender/` | 0.7.0 | testing | In App Vault Studio only, never published. The watch joins the tablet's own Mobile Hotspot. Su types the hotspot in once, pairs it with Sound Lock 0.4.0 and sends one sound |
 
 ## How releases work
 New app versions AND App Vault page changes (edit `hub-next/` and `get-next/`, never `hub/` or `get/`) go to App Vault Studio only. Su tries them there and presses Publish, which is the only thing that puts them in the public App Vault. See `README.md`.
