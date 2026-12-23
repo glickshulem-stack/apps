@@ -8,6 +8,8 @@ import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
+import android.media.AudioManager;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
@@ -22,22 +24,30 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 
 /**
- * Sound Lock 0.1: the brass combination lock on its own, to try on the watch.
- * First time: pick 3 numbers, then open the lock with them once. After that the app always starts locked.
+ * Sound Lock: the brass combination lock, then the sounds, then the playing screen.
+ * First time: pick 3 numbers, then open the lock with them once. After that the app always starts locked;
+ * a sound that is playing goes on behind the lock.
  */
-public class MainActivity extends Activity implements SensorEventListener, LockView.Events {
+public class MainActivity extends Activity implements SensorEventListener {
     private static final int GOLD = 0xffe2bc6a, TEXT = 0xfff1ead8, SOFT = 0xffb9a987;
     private static final long REST_MS = 1100;            // this long on the 3rd number = try the code
 
-    private enum Mode { CARD, CHOOSE, REPEAT, LOCKED, BUSY, OPEN }
+    private enum Mode { CARD, CHOOSE, REPEAT, LOCKED, BUSY, LIST, PLAY, SETTINGS }
 
     private Mode mode = Mode.CARD;
     private final Combo combo = new Combo();
     private int[] picked;                                // the new code, until it opened the lock once
-    private LockView lock;
+    private StageView stage;
+    private final LockScene lock = new LockScene(() -> stage.post(this::opened));
+    private final ListScene list = new ListScene();
+    private final PlayScene play = new PlayScene();
+    private Player player;
+    private List<Sound> sounds = new ArrayList<>();
     private FrameLayout root;
     private View card;
     private TextView counter;
@@ -55,38 +65,42 @@ public class MainActivity extends Activity implements SensorEventListener, LockV
         buzz = getSystemService(Vibrator.class);
         u = Math.min(getResources().getDisplayMetrics().widthPixels, getResources().getDisplayMetrics().heightPixels) / 450f;
         root = new FrameLayout(this);
-        lock = new LockView(this, this);
-        root.addView(lock, new FrameLayout.LayoutParams(-1, -1));
+        stage = new StageView(this, this::failed);
+        player = Player.get(this);
+        root.addView(stage, new FrameLayout.LayoutParams(-1, -1));
         setContentView(root);
-        lock.setOnClickListener(v -> {                   // a tap = start over
-            if ((mode == Mode.CHOOSE || mode == Mode.REPEAT || mode == Mode.LOCKED) && combo.phase > 0) startOver();
-        });
+        stage.setOnTouchListener((v, e) -> touch(e));
+        back();
         lockUp();
     }
 
     @Override protected void onResume() {
         super.onResume();
-        lock.onResume();
-        listen(mode != Mode.OPEN);
+        stage.onResume();
+        player.changed = this::sync;
+        listen(mode != Mode.SETTINGS);
     }
 
     @Override protected void onPause() {
         listen(false);
-        lock.onPause();
+        player.changed = () -> { };
+        stage.removeCallbacks(clock);
+        stage.onPause();
         super.onPause();
     }
 
     /** Leaving the app always locks it again. */
     @Override protected void onStop() {
         super.onStop();
-        lock.removeCallbacks(rested);
-        if (mode == Mode.OPEN || mode == Mode.BUSY || mode == Mode.LOCKED) lockUp();
+        stage.removeCallbacks(rested);
+        if (mode != Mode.CARD && mode != Mode.CHOOSE && mode != Mode.REPEAT) lockUp();
     }
 
     // ---------- the steps ----------
     private void lockUp() {
         combo.reset();
         lock.close(combo);
+        stage.go(lock);
         if (prefs.contains("code")) { mode = Mode.LOCKED; card(null); } else chooseCard();
     }
 
@@ -101,22 +115,27 @@ public class MainActivity extends Activity implements SensorEventListener, LockV
         card(c);
     }
 
-    private void begin(Mode m) { card(null); mode = m; combo.reset(); lock.close(combo); }
+    private void begin(Mode m) { card(null); mode = m; combo.reset(); lock.close(combo); stage.go(lock); }
 
     private void startOver() {
-        lock.removeCallbacks(rested);
+        stage.removeCallbacks(rested);
         combo.reset();
-        lock.show(combo);
+        lock.show(combo); stage.requestRender();
         tick(VibrationEffect.EFFECT_TICK);
     }
 
     private void click(int dir) {
-        if (mode == Mode.OPEN) { counted += dir; showCount(); return; }
+        if (mode == Mode.SETTINGS) { counted += dir; showCount(); return; }
+        if (mode == Mode.LIST) { step(dir); return; }
+        if (mode == Mode.PLAY) {
+            getSystemService(AudioManager.class).adjustStreamVolume(AudioManager.STREAM_MUSIC, dir > 0 ? AudioManager.ADJUST_RAISE : AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI);
+            return;
+        }
         if (mode != Mode.CHOOSE && mode != Mode.REPEAT && mode != Mode.LOCKED) return;
-        lock.removeCallbacks(rested);
+        stage.removeCallbacks(rested);
         if (combo.click(dir) == Combo.STOPPED) tick(VibrationEffect.EFFECT_CLICK);
-        lock.show(combo);
-        if (combo.complete()) lock.postDelayed(rested, REST_MS);
+        lock.show(combo); stage.requestRender();
+        if (combo.complete()) stage.postDelayed(rested, REST_MS);
     }
 
     /** Resting on the 3rd number. */
@@ -141,25 +160,139 @@ public class MainActivity extends Activity implements SensorEventListener, LockV
         if (right) {
             if (was == Mode.REPEAT) save(n);
             buzz.vibrate(VibrationEffect.createWaveform(new long[] {0, 35, 70, 60}, new int[] {0, 160, 0, 255}, -1));
-            lock.postDelayed(() -> { if (mode == Mode.BUSY) lock.open(); }, 180);
+            stage.postDelayed(() -> { if (mode == Mode.BUSY) { lock.open(); stage.requestRender(); } }, 180);
         } else {
             buzz.vibrate(VibrationEffect.createWaveform(new long[] {0, 70, 60, 70, 60, 120}, new int[] {0, 220, 0, 220, 0, 255}, -1));
             lock.shake();
-            lock.postDelayed(() -> { if (mode == Mode.BUSY) { mode = was; combo.reset(); lock.show(combo); } }, 520);
+            stage.requestRender();
+            stage.postDelayed(() -> { if (mode == Mode.BUSY) { mode = was; combo.reset(); lock.show(combo); stage.requestRender(); } }, 520);
         }
     }
 
-    @Override public void opened() {
+    private void opened() {
         if (mode != Mode.BUSY) return;
-        mode = Mode.OPEN;
+        if (player.sound != null && player.playing()) openPlaying(); else openList();
+    }
+
+    // ---------- the sounds ----------
+    private void openList() {
+        card(null);
+        mode = Mode.LIST;
+        int at = list.selected();
+        sounds = Sound.all(this);
+        List<ListScene.Row> rows = new ArrayList<>();
+        for (int i = 0; i < sounds.size(); i++) {
+            Sound s = sounds.get(i);
+            boolean on = player.sound != null && player.sound.id.equals(s.id);
+            long p = on ? player.pos() : Player.place(this, s);
+            rows.add(new ListScene.Row(s.name, p > 1000 ? Words.time(s.ms - p) + " left" : Words.time(s.ms)));
+            if (on) at = i;
+        }
+        rows.add(new ListScene.Row("Settings", ""));
+        list.rows(rows, at);
+        stage.go(list);
+        listen(true);
+    }
+
+    private void step(int d) {
+        if (list.step(d)) tick(VibrationEffect.EFFECT_TICK);
+        stage.requestRender();
+    }
+
+    private void choose() {
+        int i = list.selected();
+        if (i >= sounds.size()) { settings(); return; }
+        tick(VibrationEffect.EFFECT_CLICK);
+        if (player.play(sounds.get(i))) { openPlaying(); return; }
+        LinearLayout c = column();
+        c.addView(label("This sound can't be played", 28, GOLD, true));
+        c.addView(button("Back", this::openList));
+        card(c);
+    }
+
+    // ---------- playing ----------
+    private void openPlaying() {
+        card(null);
+        mode = Mode.PLAY;
+        sync();
+        stage.go(play);
+        listen(true);
+    }
+
+    private final Runnable clock = this::sync;
+
+    /** Tells the drawing where the sound is; it counts on by itself in between. */
+    private void sync() {
+        if (mode != Mode.PLAY || player.sound == null) return;
+        play.show(player.sound.name, player.pos(), player.dur(), player.playing());
+        stage.requestRender();
+        stage.removeCallbacks(clock);
+        if (player.playing()) stage.postDelayed(clock, 2000);
+    }
+
+    // ---------- fingers ----------
+    private float downX, downY;
+    private int held;
+    private boolean slid;
+
+    private boolean touch(MotionEvent e) {
+        float x = (e.getX() - stage.getWidth() / 2f) / u, y = (e.getY() - stage.getHeight() / 2f) / u;
+        switch (e.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                downX = x; downY = y; slid = false;
+                held = mode == Mode.PLAY ? PlayScene.button(x, y) : 0;
+                play.press(held);
+                list.press(mode == Mode.LIST && Math.abs(y) < 62);
+                break;
+            case MotionEvent.ACTION_MOVE:
+                if (Math.hypot(x - downX, y - downY) > 22 && !slid) { slid = true; play.press(0); list.press(false); }
+                if (mode == Mode.LIST && slid && Math.abs(y - downY) > 54) { step(y < downY ? 1 : -1); downY = y; downX = x; }
+                break;
+            case MotionEvent.ACTION_CANCEL:
+                play.press(0); list.press(false);
+                break;
+            case MotionEvent.ACTION_UP:
+                play.press(0); list.press(false);
+                if (slid) { if (x - downX > 90 && Math.abs(y - downY) < 90) goBack(); break; }
+                tap(y);
+        }
+        stage.requestRender();
+        return true;
+    }
+
+    private void tap(float y) {
+        if (mode == Mode.CHOOSE || mode == Mode.REPEAT || mode == Mode.LOCKED) { if (combo.phase > 0) startOver(); }   // a tap = start over
+        else if (mode == Mode.LIST) { if (Math.abs(y) < 62) choose(); else step(y > 0 ? 1 : -1); }
+        else if (mode == Mode.PLAY && held != PlayScene.NONE) {
+            tick(VibrationEffect.EFFECT_CLICK);
+            if (held == PlayScene.PLAY) player.toggle(); else player.skip(held == PlayScene.BACK ? -15_000 : 15_000);
+            sync();
+        }
+    }
+
+    /** Swipe right or the back button: playing or settings, then the list, then out. */
+    private void goBack() {
+        if (mode == Mode.PLAY || mode == Mode.SETTINGS) openList(); else if (mode == Mode.LIST || mode == Mode.LOCKED) moveTaskToBack(true);
+    }
+
+    private void back() {
+        if (Build.VERSION.SDK_INT >= 33) getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::goBack);
+    }
+
+    @SuppressWarnings("deprecation")
+    @Override public void onBackPressed() { goBack(); }
+
+    // ---------- settings ----------
+    private void settings() {
+        mode = Mode.SETTINGS;
         listen(false);
         counted = 0;
         LinearLayout c = column();
-        c.addView(label("Open", 44, GOLD, true));
-        c.addView(label("Turn the bezel once\nall the way around", 22, TEXT, false));
-        counter = label("0 clicks", 34, GOLD, true);
+        c.addView(label("Settings", 34, GOLD, true));
+        c.addView(label("Turn the bezel once\nall the way around", 21, TEXT, false));
+        counter = label("0 clicks", 32, GOLD, true);
         c.addView(counter);
-        c.addView(button("Lock", () -> { lockUp(); listen(true); }));
+        c.addView(button("Back", this::openList));
         c.addView(link("New code", () -> { prefs.edit().clear().apply(); lockUp(); listen(true); }));
         float f = lock.fps();
         c.addView(label((f > 0 ? String.format(Locale.US, "%.0f pictures a second  ·  ", f) : "") + "v" + version(), 16, SOFT, false));
@@ -170,7 +303,7 @@ public class MainActivity extends Activity implements SensorEventListener, LockV
         if (counter != null) counter.setText(Math.abs(counted) + (Math.abs(counted) == 1 ? " click" : " clicks"));
     }
 
-    @Override public void failed(String why) {
+    private void failed(String why) {
         mode = Mode.CARD;
         LinearLayout c = column();
         c.addView(label("The lock could not be drawn", 26, GOLD, true));
@@ -212,7 +345,7 @@ public class MainActivity extends Activity implements SensorEventListener, LockV
     }
 
     @Override public void onSensorChanged(SensorEvent e) {
-        lock.tilt(-e.values[0] / SensorManager.GRAVITY_EARTH, e.values[1] / SensorManager.GRAVITY_EARTH);
+        stage.tilt(-e.values[0] / SensorManager.GRAVITY_EARTH, e.values[1] / SensorManager.GRAVITY_EARTH);
     }
 
     @Override public void onAccuracyChanged(Sensor s, int a) { }
@@ -228,7 +361,7 @@ public class MainActivity extends Activity implements SensorEventListener, LockV
         if (card != null) root.removeView(card);
         card = c;
         if (c == null) { counter = null; return; }
-        c.setBackgroundColor(mode == Mode.OPEN ? 0xff0b0805 : 0xd6080503);
+        c.setBackgroundColor(mode == Mode.SETTINGS ? 0xff0b0805 : 0xd6080503);
         c.setClickable(true);
         root.addView(c, new FrameLayout.LayoutParams(-1, -1));
         c.setAlpha(0);

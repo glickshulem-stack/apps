@@ -1,5 +1,5 @@
 plugins { id 'com.android.application' }
-// Sound Lock: a private sound player for the watch behind a brass combination lock (0.1 = the lock only, to test).
+// Sound Lock: a private sound player for the watch behind a brass combination lock.
 // To release a new version: change versionName and versionCode below; the label in the app reads versionName.
 android {
     namespace 'com.glickshulem.soundlock'
@@ -8,8 +8,8 @@ android {
         applicationId 'com.glickshulem.soundlock'
         minSdk 30
         targetSdk 34
-        versionCode 100
-        versionName '0.1.0'
+        versionCode 200
+        versionName '0.2.0'
     }
     signingConfigs {
         release {
