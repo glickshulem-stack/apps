@@ -12,12 +12,14 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.ArrayDeque;
 import java.util.concurrent.CancellationException;
 
 /** Takes the sound out of a video and writes it as .m4a: AAC is copied as it is, anything else is converted. */
 final class SoundFile {
     private static final String AAC = MediaFormat.MIMETYPE_AUDIO_AAC;
     private static final long WAIT = 5000;
+    private static final int AHEAD = 1 << 20; // sound waiting between the decoder and the encoder, in bytes
 
     interface Stop {
         boolean now();
@@ -120,27 +122,32 @@ final class SoundFile {
             mux = new MediaMuxer(out.getPath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
             MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
             int inCh = 0, outCh = 0, rate = 0, enc16 = AudioFormat.ENCODING_PCM_16BIT, track = -1;
-            long frames = 0;
+            long frames = 0, written = 0;
             boolean readAll = false, decoded = false, toldEnd = false, done = false;
-            byte[] pcm = null;
-            int at = 0;
+            ArrayDeque<byte[]> pcm = new ArrayDeque<>();
+            int at = 0, ahead = 0; // at = used bytes of the first piece, ahead = bytes waiting
+            long wait = 0;
+            // Both codecs work on their own. This only keeps the decoder and the encoder filled, and waits when neither moved.
             while (!done) {
                 check(stop);
-                if (!readAll) {
+                boolean moved = false;
+                while (!readAll) {
                     int i = dec.dequeueInputBuffer(0);
-                    if (i >= 0) {
-                        int n = s.ex.readSampleData(dec.getInputBuffer(i), 0);
-                        if (n < 0) {
-                            dec.queueInputBuffer(i, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM);
-                            readAll = true;
-                        } else {
-                            dec.queueInputBuffer(i, 0, n, s.ex.getSampleTime(), 0);
-                            s.ex.advance();
-                        }
+                    if (i < 0) break;
+                    moved = true;
+                    int n = s.ex.readSampleData(dec.getInputBuffer(i), 0);
+                    if (n < 0) {
+                        dec.queueInputBuffer(i, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM);
+                        readAll = true;
+                    } else {
+                        dec.queueInputBuffer(i, 0, n, s.ex.getSampleTime(), 0);
+                        s.ex.advance();
                     }
                 }
-                if (pcm == null && !decoded) {
-                    int o = dec.dequeueOutputBuffer(info, WAIT);
+                while (!decoded && ahead < AHEAD) {
+                    int o = dec.dequeueOutputBuffer(info, moved ? 0 : wait);
+                    if (o == MediaCodec.INFO_TRY_AGAIN_LATER) break;
+                    moved = true;
                     if (o == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                         MediaFormat f = dec.getOutputFormat();
                         inCh = f.getInteger(MediaFormat.KEY_CHANNEL_COUNT);
@@ -158,8 +165,11 @@ final class SoundFile {
                             d.limit(info.offset + info.size);
                             d.position(info.offset);
                             d.order(ByteOrder.nativeOrder());
-                            pcm = Pcm.to16(d, enc16 == AudioFormat.ENCODING_PCM_FLOAT, inCh, outCh);
-                            at = 0;
+                            byte[] piece = Pcm.to16(d, enc16 == AudioFormat.ENCODING_PCM_FLOAT, inCh, outCh);
+                            if (piece.length > 0) {
+                                pcm.add(piece);
+                                ahead += piece.length;
+                            }
                         }
                         if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) decoded = true;
                         dec.releaseOutputBuffer(o, false);
@@ -167,41 +177,59 @@ final class SoundFile {
                 }
                 if (enc == null) {
                     if (decoded) throw new NoSound();
+                    wait = moved ? 0 : WAIT;
                     continue;
                 }
-                if (pcm != null || decoded && !toldEnd) {
-                    int i = enc.dequeueInputBuffer(WAIT);
-                    if (i >= 0) {
-                        long t = frames * 1000000L / rate;
-                        stop.at(t);
-                        if (pcm == null) {
-                            enc.queueInputBuffer(i, 0, 0, t, MediaCodec.BUFFER_FLAG_END_OF_STREAM);
-                            toldEnd = true;
-                        } else {
-                            ByteBuffer b = enc.getInputBuffer(i);
-                            int frame = 2 * outCh, n = Math.min(b.remaining() / frame * frame, pcm.length - at);
-                            b.put(pcm, at, n);
-                            enc.queueInputBuffer(i, 0, n, t, 0);
-                            frames += n / frame;
-                            at += n;
-                            if (at >= pcm.length) pcm = null;
+                while (ahead > 0 || decoded && !toldEnd) {
+                    int i = enc.dequeueInputBuffer(0);
+                    if (i < 0) break;
+                    moved = true;
+                    long t = frames * 1000000L / rate;
+                    stop.at(t);
+                    if (ahead == 0) {
+                        enc.queueInputBuffer(i, 0, 0, t, MediaCodec.BUFFER_FLAG_END_OF_STREAM);
+                        toldEnd = true;
+                        break;
+                    }
+                    ByteBuffer b = enc.getInputBuffer(i);
+                    int frame = 2 * outCh, room = b.remaining() / frame * frame, put = 0;
+                    while (put < room && ahead > 0) {
+                        byte[] piece = pcm.peek();
+                        int n = Math.min(room - put, piece.length - at);
+                        b.put(piece, at, n);
+                        put += n;
+                        at += n;
+                        ahead -= n;
+                        if (at == piece.length) {
+                            pcm.remove();
+                            at = 0;
                         }
                     }
+                    enc.queueInputBuffer(i, 0, put, t, 0);
+                    frames += put / frame;
                 }
                 int o;
-                while ((o = enc.dequeueOutputBuffer(info, toldEnd ? WAIT : 0)) != MediaCodec.INFO_TRY_AGAIN_LATER) {
+                while ((o = enc.dequeueOutputBuffer(info, moved ? 0 : wait)) != MediaCodec.INFO_TRY_AGAIN_LATER) {
+                    moved = true;
                     if (o == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                         track = mux.addTrack(enc.getOutputFormat());
                         mux.start();
                     } else if (o >= 0) {
-                        if (info.size > 0 && (info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) mux.writeSampleData(track, enc.getOutputBuffer(o), info);
+                        if (info.size > 0 && (info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
+                            // One AAC-LC packet is always 1024 samples, so the times are counted here and never go back.
+                            info.presentationTimeUs = written++ * 1024L * 1000000L / rate;
+                            info.flags = MediaCodec.BUFFER_FLAG_KEY_FRAME | info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM;
+                            mux.writeSampleData(track, enc.getOutputBuffer(o), info);
+                        }
+                        boolean last = (info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0;
                         enc.releaseOutputBuffer(o, false);
-                        if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                        if (last) {
                             done = true;
                             break;
                         }
                     }
                 }
+                wait = moved ? 0 : WAIT;
             }
             if (frames == 0) throw new NoSound();
             mux.stop();
@@ -216,7 +244,7 @@ final class SoundFile {
         MediaFormat f = MediaFormat.createAudioFormat(AAC, rate, channels);
         f.setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC);
         f.setInteger(MediaFormat.KEY_BIT_RATE, channels == 1 ? 64000 : 96000);
-        f.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 65536);
+        f.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 16384);
         MediaCodec e = MediaCodec.createEncoderByType(AAC);
         try {
             e.configure(f, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
