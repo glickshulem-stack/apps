@@ -41,16 +41,29 @@ final class Hello extends BluetoothGattCallback {
 
     /** Blocks; the answer is the tablet's note. */
     static byte[] ask(Context c, String code) throws Exception {
-        BluetoothDevice d = find(scanner(c), SERVICE, 20, ScanSettings.SCAN_MODE_LOW_LATENCY);
-        if (d == null) throw new Nobody();
+        ScanResult r = find(scanner(c), SERVICE, 20, ScanSettings.SCAN_MODE_LOW_LATENCY);
+        if (r == null) throw new Nobody();
+        BluetoothDevice d = r.getDevice();
         for (int i = 0; ; i++) {                         // the first try of a Bluetooth connection fails now and then
             try { return new Hello().talk(c, d, code); } catch (IOException e) { if (i >= 2) throw e; Thread.sleep(700); }
         }
     }
 
-    /** True as soon as the tablet says it has a sound ready. Blocks up to this long; no Wi-Fi needed. */
-    static boolean hear(Context c, int seconds, boolean quick) throws Exception {
-        return find(scanner(c), READY, seconds, quick ? ScanSettings.SCAN_MODE_LOW_LATENCY : ScanSettings.SCAN_MODE_BALANCED) != null;
+    /** What the tablet says over Bluetooth while a sound is ready. */
+    static final class Hint {
+        final boolean shared;                            // on another Wi-Fi, like the one in the car, instead of its own hotspot
+        final String host;                               // the tablet's address there; null = it didn't say
+        Hint(byte[] d) {
+            boolean ok = d != null && d.length >= 5;
+            shared = ok && d[0] == 1;
+            host = ok ? (d[1] & 255) + "." + (d[2] & 255) + "." + (d[3] & 255) + "." + (d[4] & 255) : null;
+        }
+    }
+
+    /** Comes back as soon as the tablet says it has a sound ready; null = not within this time. No Wi-Fi needed. */
+    static Hint hear(Context c, int seconds, boolean quick) throws Exception {
+        ScanResult r = find(scanner(c), READY, seconds, quick ? ScanSettings.SCAN_MODE_LOW_LATENCY : ScanSettings.SCAN_MODE_BALANCED);
+        return r == null ? null : new Hint(r.getScanRecord() == null ? null : r.getScanRecord().getManufacturerSpecificData(0xFFFF));
     }
 
     private static BluetoothLeScanner scanner(Context c) throws Off {
@@ -62,9 +75,9 @@ final class Hello extends BluetoothGattCallback {
     }
 
     /** Null = nobody within this time. */
-    private static BluetoothDevice find(BluetoothLeScanner s, UUID what, int seconds, int mode) throws Exception {
-        BlockingQueue<BluetoothDevice> seen = new LinkedBlockingQueue<>();
-        ScanCallback cb = new ScanCallback() { @Override public void onScanResult(int t, ScanResult r) { seen.offer(r.getDevice()); } };
+    private static ScanResult find(BluetoothLeScanner s, UUID what, int seconds, int mode) throws Exception {
+        BlockingQueue<ScanResult> seen = new LinkedBlockingQueue<>();
+        ScanCallback cb = new ScanCallback() { @Override public void onScanResult(int t, ScanResult r) { seen.offer(r); } };
         s.startScan(Collections.singletonList(new ScanFilter.Builder().setServiceUuid(new ParcelUuid(what)).build()),
             new ScanSettings.Builder().setScanMode(mode).build(), cb);
         try {
