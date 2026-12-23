@@ -36,12 +36,12 @@ final class Words {
         return c;
     }
 
-    /** One line, 360 x 50 units. */
-    static Bitmap line(String s) {
-        Bitmap b = Bitmap.createBitmap(720, 100, Bitmap.Config.ALPHA_8);
-        Canvas c = units(b, 360);
-        TextPaint p = pen(30, false);
-        c.drawText(fit(p, s, 300, 24), 0, 9, p);
+    /** A name on a small plate, 292.5 x 73 units. */
+    static Bitmap plate(String s) {
+        Bitmap b = Bitmap.createBitmap(640, 160, Bitmap.Config.ALPHA_8);
+        Canvas c = units(b, 292.5f);
+        TextPaint p = pen(25, true);
+        c.drawText(fit(p, s, 204, 19), 0, 9, p);
         return b;
     }
 
@@ -49,10 +49,10 @@ final class Words {
     static Bitmap bar(String name, String under) {
         Bitmap b = Bitmap.createBitmap(900, 900, Bitmap.Config.ALPHA_8);
         Canvas c = units(b, 450);
-        TextPaint p = pen(39, true);
-        c.drawText(fit(p, name, 310, 27), 0, under.isEmpty() ? 13 : 2, p);
-        p = pen(23, true);
-        c.drawText(under, 0, 35, p);
+        TextPaint p = pen(40, true);
+        c.drawText(fit(p, name, 310, 27), 0, under.isEmpty() ? 13 : 3, p);
+        p = pen(22, true);
+        c.drawText(under, 0, 32, p);
         return b;
     }
 
@@ -60,27 +60,43 @@ final class Words {
     static Bitmap playing(String name, boolean playing) {
         Bitmap b = Bitmap.createBitmap(900, 900, Bitmap.Config.ALPHA_8);
         Canvas c = units(b, 450);
-        TextPaint p = pen(30, true);
-        p.setLetterSpacing(.04f);
-        String s = fit(p, name, 196, 20);
-        float r = 168 - p.getTextSize() * .34f;
-        Path arc = new Path();
-        arc.addArc(new RectF(-r, -r, r, r), 180, 180);
-        c.drawTextOnPath(s, arc, 0, 0, p);
+        TextPaint p = arc(c, name);
         if (playing) { c.drawRect(-18, 88, -5, 132, p); c.drawRect(5, 88, 18, 132, p); }
         else { Path t = new Path(); t.moveTo(-14, 86); t.lineTo(-14, 134); t.lineTo(25, 110); t.close(); c.drawPath(t, p); }
         return b;
     }
 
-    /** Darker towards the rim. */
-    static Bitmap rim() {
-        Bitmap b = Bitmap.createBitmap(128, 128, Bitmap.Config.ALPHA_8);
-        java.nio.ByteBuffer d = java.nio.ByteBuffer.allocate(b.getRowBytes() * 128);
-        for (int y = 0; y < 128; y++) for (int x = 0; x < 128; x++) {
-            double r = Math.hypot(x - 63.5, y - 63.5) / 64, k = Math.max(0, Math.min(1, (r - .30) / .70));
-            d.put(y * b.getRowBytes() + x, (byte) (int) (255 * (.18 + .62 * k)));
+    /** The curved plate at the top. */
+    private static TextPaint arc(Canvas c, String s) {
+        TextPaint p = pen(30, true);
+        p.setLetterSpacing(.04f);
+        s = fit(p, s, 196, 20);
+        float r = 168 - p.getTextSize() * .34f;
+        Path arc = new Path();
+        arc.addArc(new RectF(-r, -r, r, r), 180, 180);
+        c.drawTextOnPath(s, arc, 0, 0, p);
+        return p;
+    }
+
+    /** One line on a plate: text, middle x, baseline y, letter size, widest. "X" with size 0 = the cancel cross. */
+    static final class Line {
+        final String s; final float x, y, size, wide;
+        Line(String s, float x, float y, float size, float wide) { this.s = s; this.x = x; this.y = y; this.size = size; this.wide = wide; }
+    }
+
+    /** All words of one screen. */
+    static Bitmap panel(String title, Line... lines) {
+        Bitmap b = Bitmap.createBitmap(900, 900, Bitmap.Config.ALPHA_8);
+        Canvas c = units(b, 450);
+        arc(c, title);
+        for (Line l : lines) {
+            TextPaint p = pen(l.size, true);
+            if (l.size == 0) {
+                p.setStrokeWidth(10); p.setStrokeCap(Paint.Cap.ROUND);
+                c.drawLine(l.x - 15, l.y - 15, l.x + 15, l.y + 15, p);
+                c.drawLine(l.x - 15, l.y + 15, l.x + 15, l.y - 15, p);
+            } else c.drawText(fit(p, l.s, l.wide, l.size * .7f), l.x, l.y, p);
         }
-        b.copyPixelsFromBuffer(d);
         return b;
     }
 

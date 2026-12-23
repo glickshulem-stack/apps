@@ -2,8 +2,6 @@ package com.glickshulem.soundlock;
 
 import android.app.Activity;
 import android.content.SharedPreferences;
-import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
 import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
@@ -18,9 +16,7 @@ import android.view.Gravity;
 import android.view.InputDevice;
 import android.view.MotionEvent;
 import android.view.View;
-import android.view.ViewGroup;
 import android.widget.FrameLayout;
-import android.widget.LinearLayout;
 import android.widget.TextView;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
@@ -31,13 +27,14 @@ import java.util.Locale;
 /**
  * Sound Lock: the brass combination lock, then the sounds, then the playing screen.
  * First time: pick 3 numbers, then open the lock with them once. After that the app always starts locked;
- * a sound that is playing goes on behind the lock.
+ * a sound that is playing goes on behind the lock. Every word on every screen is engraved in brass (Su).
  */
 public class MainActivity extends Activity implements SensorEventListener {
-    private static final int GOLD = 0xffe2bc6a, TEXT = 0xfff1ead8, SOFT = 0xffb9a987;
     private static final long REST_MS = 1100;            // this long on the 3rd number = try the code
+    private static final long NEXT_MS = 1400;            // this long on one of the tablet's numbers = go to the next
+    private static final long ASK_MS = 25_000;           // Android's Wi-Fi question may cover the app this long before it locks
 
-    private enum Mode { CARD, CHOOSE, REPEAT, LOCKED, BUSY, LIST, PLAY, SETTINGS }
+    private enum Mode { CARD, CHOOSE, REPEAT, LOCKED, BUSY, LIST, PLAY, SETTINGS, COUNT, TABLET, GET }
 
     private Mode mode = Mode.CARD;
     private final Combo combo = new Combo();
@@ -49,9 +46,14 @@ public class MainActivity extends Activity implements SensorEventListener {
     private Player player;
     private List<Sound> sounds = new ArrayList<>();
     private FrameLayout root;
-    private View card;
-    private TextView counter;
+    private Panel panel;                                 // the plate on the screen, if any
+    private final List<Spot> spots = new ArrayList<>();  // what can be tapped on it
     private int counted;
+    private Link link;
+    private final int[] tablet = new int[4];             // the numbers from the tablet's screen
+    private int window;                                  // which of them is being turned
+    private final Runnable next = this::nextNumber;
+    private final Runnable leave = this::lockUp;
     private SensorManager sensors;
     private Vibrator buzz;
     private SharedPreferences prefs;
@@ -67,6 +69,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         root = new FrameLayout(this);
         stage = new StageView(this, this::failed);
         player = Player.get(this);
+        link = Link.get(this);
         root.addView(stage, new FrameLayout.LayoutParams(-1, -1));
         setContentView(root);
         stage.setOnTouchListener((v, e) -> touch(e));
@@ -79,12 +82,16 @@ public class MainActivity extends Activity implements SensorEventListener {
         super.onResume();
         stage.onResume();
         player.changed = this::sync;
-        listen(mode != Mode.SETTINGS);
+        link.changed = this::getting;
+        stage.removeCallbacks(leave);
+        listen(true);
+        getting();
     }
 
     @Override protected void onPause() {
         listen(false);
         player.changed = () -> { };
+        link.changed = () -> { };
         stage.removeCallbacks(clock);
         stage.onPause();
         super.onPause();
@@ -94,29 +101,30 @@ public class MainActivity extends Activity implements SensorEventListener {
     @Override protected void onStop() {
         super.onStop();
         stage.removeCallbacks(rested);
-        if (mode != Mode.CARD && mode != Mode.CHOOSE && mode != Mode.REPEAT) lockUp();
+        stage.removeCallbacks(next);
+        if (!prefs.contains("code")) return;                     // still picking the first code
+        // Android's own "join this Wi-Fi?" question may cover the whole screen; don't make Su unlock again after it.
+        if (mode == Mode.GET && link.busy() && link.state.step == Link.JOINING) stage.postDelayed(leave, ASK_MS); else lockUp();
     }
 
     // ---------- the steps ----------
     private void lockUp() {
         combo.reset();
         lock.close(combo);
-        stage.cut(lock);
-        if (prefs.contains("code")) { mode = Mode.LOCKED; card(null); } else chooseCard();
+        stage.removeCallbacks(leave);
+        panel = null;
+        if (prefs.contains("code")) { mode = Mode.LOCKED; stage.cut(lock); } else chooseCard();
     }
 
     private void chooseCard() {
         mode = Mode.CARD;
         picked = null;
-        LinearLayout c = column();
-        c.addView(label("Pick your code", 34, GOLD, true));
-        c.addView(label("Turn right to number 1\nTurn left to number 2\nTurn right to number 3\nThen wait a second", 24, TEXT, false));
-        c.addView(button("Start", () -> begin(Mode.CHOOSE)));
-        c.addView(label("Tap the lock to start over", 18, SOFT, false));
-        card(c);
+        show(new Panel(Panel.THREE_LINES, () -> Words.panel("Pick your code", new Words.Line("Turn right to number 1", 0, -27, 24, 262),
+            new Words.Line("Turn left to number 2", 0, 3, 24, 262), new Words.Line("Turn right to number 3", 0, 33, 24, 262), new Words.Line("Start", 0, 119, 29, 80))),
+            new Spot(0, 110, 47, 47, () -> begin(Mode.CHOOSE)));
     }
 
-    private void begin(Mode m) { card(null); mode = m; combo.reset(); lock.close(combo); stage.go(lock); }
+    private void begin(Mode m) { panel = null; mode = m; combo.reset(); lock.close(combo); stage.go(lock); }
 
     private void startOver() {
         stage.removeCallbacks(rested);
@@ -126,7 +134,8 @@ public class MainActivity extends Activity implements SensorEventListener {
     }
 
     private void click(int dir) {
-        if (mode == Mode.SETTINGS) { counted += dir; showCount(); return; }
+        if (mode == Mode.COUNT) { counted += dir; countWords(); return; }
+        if (mode == Mode.TABLET) { turnTablet(dir); return; }
         if (mode == Mode.LIST) { step(dir); return; }
         if (mode == Mode.PLAY) {
             getSystemService(AudioManager.class).adjustStreamVolume(AudioManager.STREAM_MUSIC, dir > 0 ? AudioManager.ADJUST_RAISE : AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI);
@@ -146,13 +155,10 @@ public class MainActivity extends Activity implements SensorEventListener {
             mode = Mode.CARD;
             picked = n;
             tick(VibrationEffect.EFFECT_HEAVY_CLICK);
-            LinearLayout c = column();
-            c.addView(label("Your code", 28, SOFT, false));
-            c.addView(label(n[0] + "  ·  " + n[1] + "  ·  " + n[2], 50, GOLD, true));
-            c.addView(label("Remember it.\nNow open the lock with it.", 24, TEXT, false));
-            c.addView(button("Try it", () -> begin(Mode.REPEAT)));
-            c.addView(link("Pick again", this::chooseCard));
-            card(c);
+            Panel p = new Panel(Panel.CODE, () -> Words.panel("Your code", new Words.Line("1st", -78, 20, 15, 60), new Words.Line("2nd", 0, 20, 15, 60), new Words.Line("3rd", 78, 20, 15, 60),
+                new Words.Line("Try it", -52, 113, 25, 74), new Words.Line("New", 52, 113, 25, 74)));
+            p.numbers(n);
+            show(p, new Spot(-52, 105, 44, 44, () -> begin(Mode.REPEAT)), new Spot(52, 105, 44, 44, this::chooseCard));
             return;
         }
         boolean right = mode == Mode.REPEAT ? java.util.Arrays.equals(n, picked) : hash(n, prefs.getString("salt", "")).equals(prefs.getString("code", ""));
@@ -177,7 +183,7 @@ public class MainActivity extends Activity implements SensorEventListener {
 
     // ---------- the sounds ----------
     private void openList() {
-        card(null);
+        panel = null;
         mode = Mode.LIST;
         int at = list.selected();
         sounds = Sound.all(this);
@@ -189,7 +195,6 @@ public class MainActivity extends Activity implements SensorEventListener {
             rows.add(new ListScene.Row(s.name, p > 1000 ? Words.time(s.ms - p) + " left" : Words.time(s.ms)));
             if (on) at = i;
         }
-        rows.add(new ListScene.Row("Settings", ""));
         list.rows(rows, at);
         stage.go(list);
         listen(true);
@@ -202,18 +207,15 @@ public class MainActivity extends Activity implements SensorEventListener {
 
     private void choose() {
         int i = list.selected();
-        if (i >= sounds.size()) { settings(); return; }
         tick(VibrationEffect.EFFECT_CLICK);
         if (player.play(sounds.get(i))) { openPlaying(); return; }
-        LinearLayout c = column();
-        c.addView(label("This sound can't be played", 28, GOLD, true));
-        c.addView(button("Back", this::openList));
-        card(c);
+        mode = Mode.CARD;
+        message("Sorry", "Can't play this", "Send it again from the tablet", "Back", this::openList);
     }
 
     // ---------- playing ----------
     private void openPlaying() {
-        card(null);
+        panel = null;
         mode = Mode.PLAY;
         sync();
         stage.go(play);
@@ -243,27 +245,63 @@ public class MainActivity extends Activity implements SensorEventListener {
                 downX = x; downY = y; slid = false;
                 held = mode == Mode.PLAY ? PlayScene.button(x, y) : 0;
                 play.press(held);
-                list.press(mode == Mode.LIST && Math.abs(y) < 62);
+                list.press(mode == Mode.LIST && Math.abs(y) < ListScene.BAR, mode == Mode.LIST && ListScene.onCog(x, y));
+                spot = spot(x, y);
+                if (spot != null) panel.press(spot.x, spot.y, spot.w, spot.h);
+                stage.removeCallbacks(hold);
+                if (spot != null && spot.hold != null) stage.postDelayed(hold, 900);
                 break;
             case MotionEvent.ACTION_MOVE:
-                if (Math.hypot(x - downX, y - downY) > 22 && !slid) { slid = true; play.press(0); list.press(false); }
+                if (Math.hypot(x - downX, y - downY) > 22 && !slid) { slid = true; up(); }
                 if (mode == Mode.LIST && slid && Math.abs(y - downY) > 54) { step(y < downY ? 1 : -1); downY = y; downX = x; }
                 break;
             case MotionEvent.ACTION_CANCEL:
-                play.press(0); list.press(false);
+                up();
                 break;
             case MotionEvent.ACTION_UP:
-                play.press(0); list.press(false);
+                up();
                 if (slid) { if (x - downX > 90 && Math.abs(y - downY) < 90) goBack(); break; }
-                tap(y);
+                tap(x, y);
         }
         stage.requestRender();
         return true;
     }
 
-    private void tap(float y) {
+    private void up() {
+        play.press(0); list.press(false, false);
+        if (panel != null) panel.release();
+        stage.removeCallbacks(hold);
+    }
+
+    /** Something to tap on a plate: middle, half width and height. */
+    private static final class Spot {
+        final float x, y, w, h; final Runnable go, hold;
+        Spot(float x, float y, float w, float h, Runnable go) { this(x, y, w, h, go, null); }
+        Spot(float x, float y, float w, float h, Runnable go, Runnable hold) { this.x = x; this.y = y; this.w = w; this.h = h; this.go = go; this.hold = hold; }
+    }
+    private Spot spot;
+    private final Runnable hold = () -> { Spot s = spot; spot = null; if (s != null && panel != null) { up(); tick(VibrationEffect.EFFECT_HEAVY_CLICK); s.hold.run(); } };
+
+    private Spot spot(float x, float y) {
+        if (panel == null) return null;
+        for (Spot s : spots) if (Math.abs(x - s.x) < s.w + 4 && Math.abs(y - s.y) < s.h + 4) return s;
+        return null;
+    }
+
+    private void tap(float x, float y) {
+        if (panel != null) {
+            Spot s = spot;
+            spot = null;
+            if (s != null) { tick(VibrationEffect.EFFECT_CLICK); s.go.run(); }
+            else if (mode == Mode.TABLET && Math.abs(y + 14) < 34 && Math.abs(x) < 132) { window = Math.min(3, (int) ((x + 132) / 66)); panel.pointer(window); stage.removeCallbacks(next); }
+            return;
+        }
         if (mode == Mode.CHOOSE || mode == Mode.REPEAT || mode == Mode.LOCKED) { if (combo.phase > 0) startOver(); }   // a tap = start over
-        else if (mode == Mode.LIST) { if (Math.abs(y) < 62) choose(); else step(y > 0 ? 1 : -1); }
+        else if (mode == Mode.LIST) {
+            if (ListScene.onCog(x, y)) { tick(VibrationEffect.EFFECT_CLICK); settings(); }
+            else if (Math.abs(y) < ListScene.BAR) choose();
+            else step(y > 0 ? 1 : -1);
+        }
         else if (mode == Mode.PLAY && held != PlayScene.NONE) {
             tick(VibrationEffect.EFFECT_CLICK);
             if (held == PlayScene.PLAY) player.toggle(); else player.skip(held == PlayScene.BACK ? -15_000 : 15_000);
@@ -273,7 +311,9 @@ public class MainActivity extends Activity implements SensorEventListener {
 
     /** Swipe right or the back button: playing or settings, then the list, then out. */
     private void goBack() {
-        if (mode == Mode.PLAY || mode == Mode.SETTINGS) openList(); else if (mode == Mode.LIST || mode == Mode.LOCKED) moveTaskToBack(true);
+        if (mode == Mode.PLAY || mode == Mode.SETTINGS) openList();
+        else if (mode == Mode.COUNT || mode == Mode.TABLET || mode == Mode.GET) settings();       // a sound that is coming goes on
+        else if (mode == Mode.LIST || mode == Mode.LOCKED) moveTaskToBack(true);
     }
 
     private void back() {
@@ -285,31 +325,141 @@ public class MainActivity extends Activity implements SensorEventListener {
 
     // ---------- settings ----------
     private void settings() {
+        stage.removeCallbacks(next);
         mode = Mode.SETTINGS;
-        listen(false);
-        counted = 0;
-        LinearLayout c = column();
-        c.addView(label("Settings", 34, GOLD, true));
-        c.addView(label("Turn the bezel once\nall the way around", 21, TEXT, false));
-        counter = label("0 clicks", 32, GOLD, true);
-        c.addView(counter);
-        c.addView(button("Back", this::openList));
-        c.addView(link("New code", () -> { prefs.edit().clear().apply(); lockUp(); listen(true); }));
         float f = lock.fps();
-        c.addView(label((f > 0 ? String.format(Locale.US, "%.0f pictures a second  ·  ", f) : "") + "v" + version(), 16, SOFT, false));
-        card(c);
+        String small = version() + (f > 0 ? String.format(Locale.US, " · %.0f", f) : ""), two = link.paired() ? "Get sounds" : "Connect tablet";
+        show(new Panel(Panel.SETTINGS, () -> Words.panel("Settings", new Words.Line("Change lock code", 0, -54, 24, 200), new Words.Line(two, 0, 8, 26, 240),
+            new Words.Line("Count bezel clicks", 0, 70, 24, 200), new Words.Line("Back", 0, 139, 21, 54), new Words.Line(small, 0, 154, 11, 48))),
+            new Spot(0, -62, 128, 26, () -> { prefs.edit().clear().apply(); lockUp(); }),
+            new Spot(0, 0, 148, 26, () -> { if (link.paired()) { link.fetch(); get(); } else tabletCode(); }, this::tabletCode),   // hold = connect a new tablet
+            new Spot(0, 62, 128, 26, this::count),
+            new Spot(0, 136, 34, 34, this::openList));
     }
 
-    private void showCount() {
-        if (counter != null) counter.setText(Math.abs(counted) + (Math.abs(counted) == 1 ? " click" : " clicks"));
+    private void count() {
+        mode = Mode.COUNT;
+        counted = 0;
+        message("Bezel clicks", "", "Turn it once all around", "Done", this::settings);
+        countWords();
     }
 
+    private void countWords() {
+        int n = Math.abs(counted);
+        words("Bezel clicks", n + (n == 1 ? " click" : " clicks"), "Turn it once all around", "Done");
+    }
+
+    // ---------- the tablet ----------
+    /** The 4 numbers on the tablet's screen, turned in with the bezel. */
+    private void tabletCode() {
+        link.cancel();
+        mode = Mode.TABLET;
+        window = 0;
+        java.util.Arrays.fill(tablet, 0);
+        Panel p = new Panel(Panel.TABLET_CODE, () -> Words.panel("Tablet code", new Words.Line("Start", 0, 107, 25, 80), new Words.Line("over", 0, 129, 25, 80)));
+        p.pointer(0);
+        show(p, new Spot(0, 110, 47, 47, () -> {
+            stage.removeCallbacks(next);
+            window = 0;
+            for (int i = 0; i < 4; i++) tablet[i] = Math.round(tablet[i] / (float) Combo.N) * Combo.N;
+            panel.numbers(tablet); panel.pointer(0);
+        }));
+    }
+
+    private void turnTablet(int dir) {
+        tablet[window] += dir;
+        tick(VibrationEffect.EFFECT_TICK);
+        panel.numbers(tablet);
+        stage.requestRender();
+        stage.removeCallbacks(next);
+        stage.postDelayed(next, NEXT_MS);
+    }
+
+    /** Resting on a number: on to the next one; after the last, connect. */
+    private void nextNumber() {
+        if (mode != Mode.TABLET) return;
+        tick(VibrationEffect.EFFECT_CLICK);
+        if (window < 3) { panel.pointer(++window); stage.requestRender(); return; }
+        int[] n = new int[4];
+        for (int i = 0; i < 4; i++) n[i] = Math.floorMod(tablet[i], Combo.N);
+        link.pair(n);
+        get();
+    }
+
+    private void get() {
+        mode = Mode.GET;
+        message("", "", "", "", () -> { });
+        getting();
+    }
+
+    /** Shows how far the tablet's sound is. */
+    private void getting() {
+        if (mode != Mode.GET || panel == null) return;
+        Link.State s = link.state;
+        if (s.step == Link.PAIRED || s.step == Link.DONE || s.step == Link.FAILED) {
+            panel.spin(false);
+            panel.fill(s.step == Link.DONE ? 1 : 0);
+            if (s.step == Link.PAIRED) { words("Tablet", "Connected", "Now send it a sound", "Get"); spots(new Spot(0, 110, 47, 47, () -> { link.fetch(); get(); })); return; }
+            if (s.step == Link.DONE) {
+                words("Get sounds", s.count == 0 ? "Nothing new" : s.count == 1 ? "1 new sound" : s.count + " new sounds", s.count == 0 ? "Send one from the tablet" : "Ready to play", "OK");
+                spots(new Spot(0, 110, 47, 47, this::openList));
+                return;
+            }
+            String[] w = s.why == Link.NO_WIFI ? new String[] {"Wi-Fi is off", "Turn it on in the watch"} : s.why == Link.NOT_FOUND ? new String[] {"No tablet found", link.paired() ? "Open its sender app" : "Check the 4 numbers"}
+                : s.why == Link.FULL ? new String[] {"Watch is full", "Not enough room for it"} : new String[] {"It stopped", "Keep the tablet close by"};
+            words("Get sounds", w[0], w[1], "Again");
+            spots(new Spot(0, 110, 47, 47, () -> { if (link.paired()) { link.fetch(); get(); } else tabletCode(); }));
+            return;
+        }
+        panel.spin(true);
+        spots(new Spot(0, 110, 47, 47, () -> { link.cancel(); settings(); }));
+        if (s.step == Link.GETTING) {
+            panel.fill(s.all > 0 ? s.got / (float) s.all : 0);
+            words(s.name, mb(s.got) + " of " + mb(s.all) + " MB", "Coming from the tablet", null);
+        } else { panel.fill(0); words("Get sounds", s.step == Link.ASKING ? "Asking..." : "Looking...", "Keep the tablet close by", null); }
+    }
+
+    private static long mb(long bytes) { return Math.round(bytes / 1e6); }
+
+    // ---------- plates ----------
+    private void show(Panel p, Spot... s) {
+        panel = p;
+        spot = null;
+        spots(s);
+        stage.go(p);
+    }
+
+    private void spots(Spot... s) { spots.clear(); spots.addAll(java.util.Arrays.asList(s)); }
+
+    private void message(String title, String big, String small, String button, Runnable go) {
+        shown = "";
+        show(new Panel(Panel.MESSAGE, () -> Words.panel(title)), new Spot(0, 110, 47, 47, go));
+        words(title, big, small, button);
+    }
+
+    private String shown = "";
+
+    /** The words of a message; button null = the cancel cross. */
+    private void words(String title, String big, String small, String button) {
+        String all = title + "\n" + big + "\n" + small + "\n" + button;
+        if (!all.equals(shown)) {
+            shown = all;
+            panel.words(() -> Words.panel(title, new Words.Line(big, 0, -7, 37, 262), new Words.Line(small, 0, 20, 19, 262),
+                button == null ? new Words.Line("X", 0, 110, 0, 0) : new Words.Line(button, 0, 119, 27, 80)));
+        }
+        stage.requestRender();
+    }
+
+    /** Only if the graphics chip refuses to draw: then nothing can be engraved. */
     private void failed(String why) {
         mode = Mode.CARD;
-        LinearLayout c = column();
-        c.addView(label("The lock could not be drawn", 26, GOLD, true));
-        c.addView(label(why.length() > 220 ? why.substring(0, 220) : why, 16, TEXT, false));
-        card(c);
+        TextView t = new TextView(this);
+        t.setText("The app could not be drawn\n\n" + (why.length() > 220 ? why.substring(0, 220) : why));
+        t.setTextColor(0xffe2bc6a);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(Math.round(50 * u), 0, Math.round(50 * u), 0);
+        t.setBackgroundColor(0xff0b0805);
+        root.addView(t, new FrameLayout.LayoutParams(-1, -1));
     }
 
     // ---------- code: only a scrambled copy is kept ----------
@@ -355,56 +505,5 @@ public class MainActivity extends Activity implements SensorEventListener {
 
     private String version() {
         try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception e) { return ""; }
-    }
-
-    // ---------- small building blocks ----------
-    private void card(LinearLayout c) {
-        if (card != null) root.removeView(card);
-        card = c;
-        if (c == null) { counter = null; return; }
-        c.setBackgroundColor(mode == Mode.SETTINGS ? 0xff0b0805 : 0xd6080503);
-        c.setClickable(true);
-        root.addView(c, new FrameLayout.LayoutParams(-1, -1));
-        c.setAlpha(0);
-        c.animate().alpha(1).setDuration(260);
-    }
-
-    private LinearLayout column() {
-        LinearLayout c = new LinearLayout(this);
-        c.setOrientation(LinearLayout.VERTICAL);
-        c.setGravity(Gravity.CENTER);
-        return c;
-    }
-
-    private TextView label(String s, float size, int color, boolean strong) {
-        TextView t = new TextView(this);
-        t.setText(s);
-        t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, size * u);
-        t.setTextColor(color);
-        t.setGravity(Gravity.CENTER);
-        t.setTypeface(strong ? Typeface.create("serif", Typeface.BOLD) : Typeface.create("sans-serif", Typeface.NORMAL));
-        t.setPadding(0, Math.round(5 * u), 0, Math.round(5 * u));
-        return t;
-    }
-
-    private TextView button(String s, Runnable go) {
-        TextView t = label(s, 28, 0xff2a1d10, true);
-        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] {0xfff6dc9c, 0xffc9993f});
-        g.setCornerRadius(40 * u);
-        t.setBackground(g);
-        t.setPadding(Math.round(44 * u), Math.round(13 * u), Math.round(44 * u), Math.round(13 * u));
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        p.topMargin = Math.round(10 * u);
-        p.bottomMargin = Math.round(4 * u);
-        t.setLayoutParams(p);
-        t.setOnClickListener(v -> go.run());
-        return t;
-    }
-
-    private TextView link(String s, Runnable go) {
-        TextView t = label(s, 23, GOLD, false);
-        t.setPadding(Math.round(30 * u), Math.round(10 * u), Math.round(30 * u), Math.round(10 * u));
-        t.setOnClickListener(v -> go.run());
-        return t;
     }
 }

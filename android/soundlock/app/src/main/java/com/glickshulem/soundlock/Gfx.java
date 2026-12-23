@@ -116,11 +116,23 @@ final class Gfx {
         camS = s; camR = t; camX = x;
     }
 
-    void words(String t, float x, float y, float r, float w, float h, float red, float green, float blue, float a) {
-        Prog p = use("text");
-        pictures(p, "t", t);
-        GLES30.glUniform4f(p.at("col"), red, green, blue, a);
-        quad(p, x, y, r, w, h, 0, 0);
+    /** A brass piece: middle, size, turn, how deep its words are, how solid. */
+    void metal(Prog p, float x, float y, float w, float h, float a, float depth, float solid) {
+        GLES30.glUniform2f(p.at("org"), x, y);
+        GLES30.glUniform2f(p.at("ext"), w, h);
+        GLES30.glUniform1f(p.at("dep"), depth);
+        GLES30.glUniform1f(p.at("alpha"), solid);
+        GLES30.glUniform3f(p.at("mc"), .80f, .83f, .88f);
+        quad(p, x, y, w / 2, 1, h / w, a, 0);
+    }
+
+    /** Its shadow; buttons = only the raised buttons' part. */
+    void metalShadow(String t, float x, float y, float w, float h, float a, boolean buttons, float solid) {
+        Prog p = use("plate");
+        pictures(p, "sh", t);
+        GLES30.glUniform2f(p.at("ext"), w, h);
+        GLES30.glUniform1f(p.at("alpha"), solid);
+        quad(p, x, y, w / 2, 1, h / w, a, buttons ? 2 : 1);
     }
 
     // ---------- pictures ----------
@@ -141,12 +153,13 @@ final class Gfx {
         if (t != null) return t;
         try {
             switch (name) {
-                case "dn": case "kn": case "ln": half(name, 640, 640); break;
+                case "dn": case "kn": case "ln": case "en": case "hn": case "yn": case "tn": case "rn": half(name, 640, 640); break;
+                case "mn": half(name, 416, 104); break;
+                case "cn": half(name, 128, 128); break;
                 case "pn": half(name, 364, 364); break;
                 case "wn": half(name, 200, 1024); break;
                 case "vn": half(name, 105, 3600); break;
-                case "db": case "pb": case "wb": case "kb": case "lb": case "vb": case "ks": case "ls": png(name, false); break;
-                default: png(name, true);
+                default: png(name, name.length() > 2 || name.startsWith("G"));     // gears, steel plate and pointer get smaller copies
             }
         } catch (IOException e) { throw new IllegalStateException(e); }
         return tex.get(name);
