@@ -173,7 +173,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         if (mode == Mode.TABLET) { turnTablet(dir); return; }
         if (rows()) { step(dir); return; }
         if (mode == Mode.PLAY) {
-            getSystemService(AudioManager.class).adjustStreamVolume(AudioManager.STREAM_MUSIC, dir > 0 ? AudioManager.ADJUST_RAISE : AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI);
+            if (spinning) move(dir); else volume(dir);
             return;
         }
         if (mode != Mode.CHOOSE && mode != Mode.REPEAT && mode != Mode.LOCKED) return;
@@ -324,10 +324,71 @@ public class MainActivity extends Activity implements SensorEventListener {
         two("Remove it?", s.name, Math.max(1, mb(s.bytes())) + " MB on the watch", "Yes", () -> { player.remove(s); openList(); }, "No", this::openList);
     }
 
+    // ---------- the bezel while playing ----------
+    private static final long SAY_MS = 1800, SPIN_MS = 5000;
+    private boolean spinning;                            // the cog is in: a click moves 15 seconds
+    private boolean landed;                              // the sound is already playing where the clicks led
+    private long target, came;                           // where the clicks lead to, and where they began
+    private final Runnable name = () -> { play.say(null); stage.requestRender(); };
+    private final Runnable land = () -> { if (mode == Mode.PLAY) { landed = true; player.seek(target); sync(); } };
+    private final Runnable spinOff = () -> spin(false);
+
+    private void spin(boolean on) {
+        if (spinning && !on) { stage.removeCallbacks(land); if (!landed) land.run(); }
+        spinning = on;
+        came = target = player.pos();
+        landed = true;
+        play.engage(on);
+        play.say(on ? "Spin to move" : null);
+        stage.removeCallbacks(name);
+        stage.removeCallbacks(spinOff);
+        if (on) stage.postDelayed(spinOff, SPIN_MS);
+        stage.requestRender();
+    }
+
+    /** The numbers and the mercury go along at once; the sound follows when the bezel rests for a moment. */
+    private void move(int dir) {
+        long end = Math.max(0, player.dur() - 500);
+        if (landed) { landed = false; long p = player.pos(); came += p - target; target = p; }       // it played on meanwhile
+        long to = Math.max(0, Math.min(end, target + dir * 15_000L));
+        if (to == target) return;
+        target = to;
+        tick(VibrationEffect.EFFECT_TICK);
+        long s = Math.round((target - came) / 1000.0), a = Math.abs(s);
+        play.click(dir);
+        play.say(s == 0 ? "Where it was" : (s < 0 ? "Back " : "Ahead ") + (a < 60 ? a + " sec" : a / 60 + ":" + (a % 60 < 10 ? "0" : "") + a % 60));
+        play.show(player.sound.name, target, player.dur(), false);
+        stage.removeCallbacks(clock);
+        stage.removeCallbacks(land);
+        stage.postDelayed(land, 500);
+        stage.removeCallbacks(spinOff);
+        stage.postDelayed(spinOff, SPIN_MS);
+        stage.requestRender();
+    }
+
+    /** The watch's own volume first; past its top the sound itself gets louder, up to twice (Su). */
+    private void volume(int dir) {
+        AudioManager a = getSystemService(AudioManager.class);
+        int top = a.getStreamMaxVolume(AudioManager.STREAM_MUSIC), v = a.getStreamVolume(AudioManager.STREAM_MUSIC), b = player.boost();
+        if (v >= top && (dir > 0 || b > 100)) {
+            if (player.boost(Math.max(100, Math.min(200, b + dir * 10)))) b = player.boost();
+        } else {
+            if (b > 100) { player.boost(100); b = 100; }
+            a.adjustStreamVolume(AudioManager.STREAM_MUSIC, dir > 0 ? AudioManager.ADJUST_RAISE : AudioManager.ADJUST_LOWER, 0);
+            v = a.getStreamVolume(AudioManager.STREAM_MUSIC);
+        }
+        play.say("Volume " + (v >= top ? b : Math.round(100f * v / top)) + "%");
+        stage.removeCallbacks(name);
+        stage.postDelayed(name, SAY_MS);
+        stage.requestRender();
+    }
+
     // ---------- playing ----------
     private void openPlaying() {
         panel = null;
         mode = Mode.PLAY;
+        spinning = false;
+        spin(false);
         sync();
         stage.go(play);
         listen(true);
@@ -419,6 +480,8 @@ public class MainActivity extends Activity implements SensorEventListener {
         }
         else if (mode == Mode.PLAY && held != PlayScene.NONE) {
             tick(VibrationEffect.EFFECT_CLICK);
+            if (held == PlayScene.COG) { spin(!spinning); return; }
+            if (spinning) spin(false);
             if (held == PlayScene.PLAY && !player.playing() && player.outGone()) { chosen = player.sound; where(); return; }
             if (held == PlayScene.PLAY) player.toggle(); else player.skip(held == PlayScene.BACK ? -15_000 : 15_000);
             sync();
@@ -427,6 +490,7 @@ public class MainActivity extends Activity implements SensorEventListener {
 
     /** Swipe right or the back button: playing or settings, then the list, then out. */
     private void goBack() {
+        if (mode == Mode.PLAY && spinning) spin(false);
         if (mode == Mode.PLAY || mode == Mode.SETTINGS || mode == Mode.WHERE || mode == Mode.REMOVE) openList();
         else if (mode == Mode.COUNT || mode == Mode.TABLET || mode == Mode.GET || mode == Mode.LINKS) settings();       // a sound that is coming goes on
         else if (mode == Mode.FORGET) links();

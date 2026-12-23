@@ -4,11 +4,12 @@ import android.opengl.GLES30;
 
 /** The playing screen: time left on number wheels, a mercury ring for how far it is, gears that turn while it plays. */
 final class PlayScene implements Scene {
-    static final int NONE = 0, BACK = 1, PLAY = 2, AHEAD = 3;
+    static final int NONE = 0, BACK = 1, PLAY = 2, AHEAD = 3, COG = 4;
     static final Object[][] GEARS = {
         {"Ga", 50, -44, -92, 2, 1, .0f}, {"Gc", 42, 40, -97, 2, -1, .2f}, {"Gb", 15, 0, -134, 3, -1, 0f}, {"Gf", 19, -104, -74, 3, -1, 0f},
         {"Ge", 21, 98, -76, 3, 1, 0f}, {"Gg", 50, -62, 96, 2, -1, .3f}, {"Gd", 62, 46, 112, 2, 1, .1f}, {"Gh", 30, -140, 52, 1, 1, 0f},
         {"Gb", 24, 134, 60, 3, -1, .4f}, {"Gf", 22, -22, 160, 3, 1, 0f}, {"Gc", 26, 112, 150, 1, -1, 0f}};
+    private static final float COG_Y = -101, TOOTH = (float) Math.PI / 4;
     private static final float W = 24, Z = .52f;                // wheels: a quick jump with a small bounce
     private static final long NEXT = 130_000_000L;              // seconds, then minutes, then hours
 
@@ -17,10 +18,14 @@ final class PlayScene implements Scene {
     private long pos, dur = 1, at;
     private boolean playing;
     private int pressed;
+    private String says;                                // on the curved plate instead of the name for a moment: the volume, how far it moved
+    private boolean engaged;                            // the cog is in: the bezel moves through the sound
+    private int clicks;
     // Drawing thread only.
     private String engraved = "";
     private final float[] x = new float[3], v = new float[3], press = new float[3];
     private final long[] want = new long[3], due = new long[3], go = new long[3];
+    private float cog, cogTurn, cogV;
     private float fill, fillV, slosh, sloshV, time = 3, turn, speed;
     private boolean start;
 
@@ -28,24 +33,31 @@ final class PlayScene implements Scene {
         this.name = name; this.pos = pos; this.dur = Math.max(1, dur); this.playing = playing; at = System.nanoTime();
     }
     synchronized void press(int button) { pressed = button; }
+    /** Null = the name again. */
+    synchronized void say(String s) { says = s; }
+    synchronized void engage(boolean on) { engaged = on; }
+    /** One bezel click turns the cog by one tooth. */
+    synchronized void click(int dir) { clicks += dir; }
 
     static int button(float x, float y) {
         if (Math.hypot(x, y - 110) < 50) return PLAY;
         if (Math.hypot(x + 103, y - 91) < 42) return BACK;
         if (Math.hypot(x - 103, y - 91) < 42) return AHEAD;
+        if (Math.hypot(x, y - COG_Y) < 42) return COG;
         return NONE;
     }
 
     @Override public void enter(Gfx g) { start = true; engraved = ""; }
 
     @Override public boolean draw(Gfx g, long now, float dt) {
-        String nm; long p, d; boolean on; int pr;
-        synchronized (this) { nm = name; d = dur; on = playing; pr = pressed; p = Math.min(d, pos + (on ? (now - at) / 1_000_000L : 0)); }
+        String nm; long p, d; boolean on, in; int pr, cl;
+        synchronized (this) { nm = says != null ? says : name; in = engaged; cl = clicks; d = dur; on = playing; pr = pressed; p = Math.min(d, pos + (on ? (now - at) / 1_000_000L : 0)); }
         long left = (d - p + 500) / 1000;
         long[] n = {left, left / 60, left / 3600};
         if (start) {
             start = false;
-            fill = fillV = 0;
+            fill = fillV = cogV = 0;
+            cogTurn = cl * TOOTH;
             for (int i = 0; i < 3; i++) { x[i] = want[i] = go[i] = n[i]; v[i] = 0; }
         }
         boolean moving = false;
@@ -65,7 +77,12 @@ final class PlayScene implements Scene {
             fill = Math.max(0, fill + fillV * h);
             sloshV += ((g.gx * .9f + fillV * 2.2f - slosh) * 60 - 2.77f * sloshV) * h;
             slosh += sloshV * h;
+            cogV += ((cl * TOOTH - cogTurn) * 400 - 26 * cogV) * h;
+            cogTurn += cogV * h;
         }
+        float tc = in || pr == COG ? 1 : 0;
+        cog += (tc - cog) * Math.min(1, dt * 18);
+        if (Math.abs(tc - cog) > .01f || Math.abs(cogV) > .01f) moving = true;
         for (int i = 0; i < 3; i++) {
             if (Math.abs(go[i] - x[i]) > .002f || Math.abs(v[i]) > .02f) moving = true;
             float to = pr == i + 1 ? 1 : 0;
@@ -82,7 +99,17 @@ final class PlayScene implements Scene {
         if (!e.equals(engraved) || !g.has("title")) { g.put("title", Words.playing(nm, on)); engraved = e; }
         g.gear("plate", 0, 0, 205, 0, false, .22f, .5f);
         g.gears(GEARS, turn, 50);
-        Gfx.Prog q = g.use("play");
+        // The cog that puts the bezel on the time: it sinks in while it is on.
+        float size = 80 * (1 - .05f * cog), high = 14 * (1 - .6f * cog);
+        g.metalShadow("cs", g.gx * high, COG_Y + g.gy * high, size, size, cogTurn, true, 1);
+        Gfx.Prog q = g.use("plate");
+        g.pictures(q, "n", "cn", "b", "cb");
+        GLES30.glUniform1f(q.at("fill"), -1);
+        GLES30.glUniform4f(q.at("wh"), 0, 1, 0, 0);
+        GLES30.glUniform4f(q.at("hit"), 0, COG_Y, 40, 40);
+        GLES30.glUniform1f(q.at("push"), cog);
+        g.metal(q, 0, COG_Y, size, size, cogTurn, 0, 1);
+        q = g.use("play");
         g.pictures(q, "sh", "ks");
         g.quad(q, g.gx * 15, g.gy * 15, 225, 0, 1);
         g.quad(q, g.gx * 20, g.gy * 20, 225, 0, 2);
