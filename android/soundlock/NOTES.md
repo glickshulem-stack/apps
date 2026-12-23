@@ -12,7 +12,7 @@ Su's own sound player for the Galaxy Watch 8 Classic, behind a brass combination
 
 ## Sounds and playing (looks picked by Su, 2026-12-22)
 - RULE (Su, 2026-12-23): every word on every screen is engraved in the brass, never plain text on top.
-- List: the chosen name is engraved in a brass bar, its neighbours on small plates that slide out from under it; bezel click or swipe = next name, tap the bar = play. Settings = the thick cog between two gears at the bottom (not a name in the list). Two samples show until real sounds are in `files/sounds`.
+- List: the chosen name is engraved in a brass bar, its neighbours on small plates that slide out from under it; bezel click or swipe = next name, tap the bar = play. Settings = the thick cog at the bottom (not a name in the list); it drives 32 gears that touch each other and always turn (Su: 10 looked empty). A small plate at the top shows the sound played last and how much is left; a tap goes on from there. Two samples show until real sounds are in `files/sounds`.
 - Settings: Change lock code, Connect tablet (after connecting: Get sounds; hold it to connect a new tablet), Tablet and Wi-Fi, Lock (locks at once), Back. The Back button also shows the version and the measured pictures per second.
 - Playing: time left on number wheels; the seconds turn as steadily as the gears, never number by number (Su), and carry the minutes and hours along, everything engraved with real shadows, gears turn while it plays, progress ring = silver mercury in one unbroken stream (no seams). Steel disc behind the gears stays still. Bezel = volume, 10 s skips (buttons and cog), swipe right = back to the list.
 - Sound goes on with the screen off and behind the lock; the notification never shows the name. The place in each sound is kept.
@@ -25,6 +25,7 @@ Su's own sound player for the Galaxy Watch 8 Classic, behind a brass combination
 - Settings > Tablet and Wi-Fi: Pair again, Choose Wi-Fi, Forget tablet, Count clicks.
 - Where to play (Where.java, Su): asked every time a sound starts. Speaker, connected devices, then known ones. Android doesn't let an app connect a device, so those open the watch's Bluetooth page; when one connects, the sound starts on it.
 - Hold a sound for a second to remove it.
+- Earbuds (Su: Galaxy Buds 4 Pro): play, pause and the double tap come through the media session. After a pause the service stays 30 minutes, because Android freezes an app without one and the button then does nothing; later `Buds.java` starts it again. The button never starts a sound aloud. Taking a bud out = the pause the buds send themselves. The media session has a session activity, so the sign on the watch face opens the app.
 - Bezel while playing = volume; past the watch's top it goes on to 300%, 1 dB for each 10% (Su: 200% at 6 dB was not loud enough; DynamicsProcessing squeezes the loud parts so nothing crackles, LoudnessEnhancer where that is missing), back to 100% when another speaker or earbuds are chosen. The cog at the top puts the bezel on the time: 10 seconds a click; the curved plate adds up one turn (Ahead 30 sec), shows it for 1 second after the last click and begins again at 10 when the bezel turns the other way; off after 5 seconds or another tap (Su).
 - Connecting, once: 4 numbers from the tablet's screen, turned in with the bezel; resting 1.4 s goes to the next number, a tap on a number goes back to it. This first talk goes over Bluetooth and brings the hotspot's name and password (Su types them once on the tablet) and a long random key, sealed so nobody listening can read them.
 - A broken transfer goes on where it stopped; each file is checked with sha256. It goes on in the background and behind the lock.
@@ -40,6 +41,7 @@ Su's own sound player for the Galaxy Watch 8 Classic, behind a brass combination
 Merge to main: build-apks.yml releases `soundlock-v<ver>`. Watch Vault finds it through `watch/apps.json`.
 
 ## Status
+- 0.11.0 (2026-12-23): full main screen, plate for the last sound, earbud buttons. The buttons are untested on real buds.
 - 0.10.0 (2026-12-23): the flight through the gears, a Lock button in Settings, calmer light, deep old brass (`brass()` in every shader, because the real screen shows it paler and pinker), volume to 300%, steady number wheels, 10 seconds a click, the screen goes dark while playing. Untested on the watch: the loudness and staying in front of the clock. If the watch can't keep up, the flight draws fewer dots by itself (`LockScene.fine`). Checked by replaying the app's own drawing calls in a browser; speed on the real watch unknown.
 - 0.5.0 (2026-12-23): turns on and holds the Wi-Fi, stays open 3 minutes.
 - 0.6.0 (2026-12-23): stays open 10 minutes, screen stays on while in use.

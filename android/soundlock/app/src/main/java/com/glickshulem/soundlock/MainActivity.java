@@ -271,6 +271,23 @@ public class MainActivity extends Activity implements SensorEventListener {
             if (on) at = i;
         }
         list.rows(rows, at);
+        left();
+    }
+
+    /** The small plate at the top: the last sound, if it was begun. */
+    private void left() {
+        Sound s = player.last();
+        long p = s == null ? 0 : player.sound != null ? player.pos() : Player.place(this, s);
+        if (player.playing()) list.left(s.name, "Playing now"); else if (p > 1000) list.left(s.name, Words.time(s.ms - p) + " left"); else list.left(null, null);
+    }
+
+    private void goOn() {
+        tick(VibrationEffect.EFFECT_CLICK);
+        chosen = player.last();
+        if (chosen == null) return;
+        if (!player.ready(chosen)) { where(); return; }
+        if (!player.playing()) player.resume();
+        openPlaying();
     }
 
     private void step(int d) {
@@ -443,6 +460,7 @@ public class MainActivity extends Activity implements SensorEventListener {
     /** Tells the drawing where the sound is; it counts on by itself in between. */
     private void sync() {
         awake();
+        if (mode == Mode.LIST) { left(); stage.requestRender(); }
         if (mode != Mode.PLAY || player.sound == null) return;
         play.show(player.sound.name, player.pos(), player.dur(), player.playing());
         stage.requestRender();
@@ -464,6 +482,7 @@ public class MainActivity extends Activity implements SensorEventListener {
                 held = mode == Mode.PLAY ? PlayScene.button(x, y) : 0;
                 play.press(held);
                 list.press(rows() && Math.abs(y) < ListScene.BAR, rows() && ListScene.onCog(x, y));
+                list.pressLeft(rows() && list.onLeft(x, y));
                 stage.removeCallbacks(holdSound);
                 if (mode == Mode.LIST && Math.abs(y) < ListScene.BAR) stage.postDelayed(holdSound, 900);
                 spot = spot(x, y);
@@ -488,7 +507,7 @@ public class MainActivity extends Activity implements SensorEventListener {
     }
 
     private void up() {
-        play.press(0); list.press(false, false);
+        play.press(0); list.press(false, false); list.pressLeft(false);
         if (panel != null) panel.release();
         stage.removeCallbacks(hold);
         stage.removeCallbacks(holdSound);
@@ -520,7 +539,8 @@ public class MainActivity extends Activity implements SensorEventListener {
         }
         if (mode == Mode.CHOOSE || mode == Mode.REPEAT || mode == Mode.LOCKED) { if (combo.phase > 0) startOver(); }   // a tap = start over
         else if (rows()) {
-            if (ListScene.onCog(x, y)) { tick(VibrationEffect.EFFECT_CLICK); if (mode == Mode.WHERE) bluetoothPage(); else settings(); }
+            if (list.onLeft(x, y)) goOn();
+            else if (ListScene.onCog(x, y)) { tick(VibrationEffect.EFFECT_CLICK); if (mode == Mode.WHERE) bluetoothPage(); else settings(); }
             else if (Math.abs(y) < ListScene.BAR) { if (mode == Mode.LIST) choose(); else if (mode == Mode.WHERE) playHere(); else { tick(VibrationEffect.EFFECT_CLICK); links.get(list.selected()).run(); } }
             else step(y > 0 ? 1 : -1);
         }

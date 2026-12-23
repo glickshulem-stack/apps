@@ -87,9 +87,32 @@ final class Player {
         m.setOnErrorListener((x, a, b) -> { stop(); changed.run(); return true; });
         mp = m;
         sound = s;
+        Sound.prefs(ctx).edit().putString("last", s.id).apply();
         boost(boost);
         resume();
         return true;
+    }
+
+    /** The sound that played last, also after the app was closed; null = none or not on the watch any more. */
+    Sound last() {
+        if (sound != null) return sound;
+        String id = Sound.prefs(ctx).getString("last", "");
+        for (Sound s : Sound.all(ctx)) if (s.id.equals(id)) return s;
+        return null;
+    }
+
+    /** Can go on at once in the same place, without asking where to play. */
+    boolean ready(Sound s) { return mp != null && sound != null && sound.id.equals(s.id) && !outGone(); }
+
+    /** The play button of the earbuds. Never starts aloud: after the app was closed it plays only on what is connected. */
+    void button() {
+        if (playing() || outGone()) return;
+        if (mp == null) {
+            Sound s = last();
+            AudioDeviceInfo buds = null;
+            for (AudioDeviceInfo d : audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) if (Where.bluetooth(d)) buds = d;
+            if (s != null && buds != null) play(s, buds);
+        } else resume();
     }
 
     void resume() {

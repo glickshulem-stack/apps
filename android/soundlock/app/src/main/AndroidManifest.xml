@@ -26,6 +26,9 @@
             </intent-filter>
         </activity>
         <service android:name=".PlayService" android:exported="false" android:foregroundServiceType="mediaPlayback" />
+        <receiver android:name=".Buds" android:exported="true">
+            <intent-filter><action android:name="android.intent.action.MEDIA_BUTTON" /></intent-filter>
+        </receiver>
         <service android:name=".GetService" android:exported="false" android:foregroundServiceType="dataSync" />
     </application>
 </manifest>
