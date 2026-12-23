@@ -25,6 +25,7 @@ Su's own sound player for the Galaxy Watch 8 Classic, behind a brass combination
 - Settings > Tablet and Wi-Fi: Pair again, Choose Wi-Fi, Forget tablet, Count clicks.
 - Where to play (Where.java, Su): asked every time a sound starts. Speaker, connected devices, then known ones. Android doesn't let an app connect a device, so those open the watch's Bluetooth page; when one connects, the sound starts on it.
 - Hold a sound for a second to remove it.
+- Bezel while playing = volume; past the watch's top it goes on to 200% (LoudnessEnhancer), back to 100% when another speaker or earbuds are chosen. The cog at the top puts the bezel on the time: 15 seconds a click, the curved plate adds it up, off after 5 seconds or another tap (Su).
 - Connecting, once: 4 numbers from the tablet's screen, turned in with the bezel; resting 1.4 s goes to the next number, a tap on a number goes back to it. This first talk goes over Bluetooth and brings the hotspot's name and password (Su types them once on the tablet) and a long random key, sealed so nobody listening can read them.
 - A broken transfer goes on where it stopped; each file is checked with sha256. It goes on in the background and behind the lock.
 - Tested 2026-12-23 on a computer against a pretend tablet: the sealed first talk (not the Bluetooth itself), wrong numbers, cancel, dropped connections, a damaged file, nothing new. NOT yet tested on the real watch: Bluetooth, joining the hotspot, whether Android's "Allow" question comes back, speed.
@@ -43,6 +44,7 @@ Merge to main: build-apks.yml releases `soundlock-v<ver>`. Watch Vault finds it 
 - 0.6.0 (2026-12-23): stays open 10 minutes, screen stays on while in use.
 - 0.7.0 (2026-12-23): Wi-Fi only while a sound comes, where to play, remove a sound.
 - 0.8.0 (2026-12-23): any shared Wi-Fi, pair again and forget, shows the speed, tries again after 8 seconds of silence.
+- 0.9.0 (2026-12-23): spin to move 15 seconds, volume past 100%.
 - 0.4.0 (2026-12-23): connects through the tablet's Mobile Hotspot.
 - 0.3.0 (2026-12-23): everything engraved, Settings cog, connecting to the tablet and getting sounds.
 - 0.2.0 (2026-12-22): sound list, playing screen, two sample sounds.

@@ -7,6 +7,7 @@ import android.media.AudioDeviceInfo;
 import android.media.AudioFocusRequest;
 import android.media.AudioManager;
 import android.media.MediaPlayer;
+import android.media.audiofx.LoudnessEnhancer;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
@@ -22,6 +23,8 @@ final class Player {
     private final AudioAttributes kind = new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MOVIE).build();
     private final AudioFocusRequest focus;
     private MediaPlayer mp;
+    private LoudnessEnhancer louder;
+    private int boost = 100;                             // percent; above 100 = louder than the watch's own full volume
     private boolean again;                               // paused by a call or alarm: go on afterwards
     Sound sound;
     private AudioDeviceInfo out;                         // where it plays, as chosen when it started
@@ -53,6 +56,7 @@ final class Player {
 
     /** False = this sound can't be played. */
     boolean play(Sound s, AudioDeviceInfo on) {
+        if (on == null || out == null || on.getId() != out.getId()) boost(100);      // never a sudden loud start in someone's ears
         out = on;
         if (mp != null) mp.setPreferredDevice(on);
         return play(s);
@@ -81,6 +85,7 @@ final class Player {
         m.setOnErrorListener((x, a, b) -> { stop(); changed.run(); return true; });
         mp = m;
         sound = s;
+        boost(boost);
         resume();
         return true;
     }
@@ -106,9 +111,25 @@ final class Player {
 
     void toggle() { if (playing()) { again = false; pause(); audio.abandonAudioFocusRequest(focus); } else resume(); }
 
-    void skip(long by) {
+    int boost() { return boost; }
+
+    /** 100 to 200 percent of the watch's full volume. False = this watch can't. */
+    boolean boost(int percent) {
+        boost = percent;
+        if (mp == null || louder == null && percent <= 100) return true;
+        try {
+            if (louder == null) louder = new LoudnessEnhancer(mp.getAudioSessionId());
+            louder.setTargetGain((int) Math.round(2000 * Math.log10(percent / 100.0)));      // hundredths of a decibel
+            louder.setEnabled(percent > 100);
+            return true;
+        } catch (RuntimeException e) { boost = 100; return false; }
+    }
+
+    void skip(long by) { seek(pos() + by); }
+
+    void seek(long to) {
         if (mp == null) return;
-        mp.seekTo(Math.max(0, Math.min(dur() - 500, pos() + by)), MediaPlayer.SEEK_CLOSEST);
+        mp.seekTo(Math.max(0, Math.min(dur() - 500, to)), MediaPlayer.SEEK_CLOSEST);
         changed.run();
     }
 
@@ -117,6 +138,7 @@ final class Player {
     void stop() {
         if (mp == null) return;
         pause();
+        if (louder != null) { louder.release(); louder = null; }
         mp.release();
         mp = null;
     }
