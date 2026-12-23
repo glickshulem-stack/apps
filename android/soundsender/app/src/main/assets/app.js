@@ -46,7 +46,7 @@ else if(S.phase==='waiting'){a=S.link?'Open Get sounds on the watch':'Getting re
 else if(S.phase==='done'){a='All sent';b=S.count===1?`${S.name} is on your watch`:`${S.count} sounds are on your watch`;l='Send sound';off=!n}
 else if(!S.paired){a='No watch yet';b='Pair it once, then it stays paired';l='Pair the watch'}
 else if(S.apOff){a='Mobile Hotspot is off';b='The watch needs it to get the sound';l='Turn it on'}
-else if(n&&!ready){a=`Taking out the sound, ${S.percent||0}%`;b=`${done} of ${n} ${done===1?'is':'are'} ready`;l='Send sound';off=true}
+else if(n&&!ready){a=`Taking out the sound, ${S.percent||0}%`;b=`${done} of ${n} ${done===1?'is':'are'} ready`+(S.togo>=0?S.togo<60?', less than a minute left':`, about ${time(S.togo*1000)} left`:'');l='Send sound';off=true}
 else if(!n&&bad.length){a='Nothing to send';b=bad.length===1?bad[0].err:`${bad.length} videos have no sound I can read`;l='Send sound';off=true}
 else{a=n?'Ready to send':'Pick a video';b=n?`${what}, ${mb(size)}, sound only`+(bad.length?`, ${bad.length} left out`:''):'Only the sound goes to the watch';l='Send sound';off=!n}
 if(S.error&&!busy&&!pair&&!form){a=S.error[0];b=S.error[1]}
@@ -65,18 +65,20 @@ window.back=()=>{if(picking){pick(false);return true}if(form){form=false;show();
 const settings=v=>{form=false;if(S.phase==='waiting'||S.phase==='sending'||S.phase==='pairing')return;setOpen=v;M.sp=v?1.6:-1.6;show()};$('cog').onclick=()=>settings(!setOpen);
 
 // ---- the moving parts: they run only while something moves
-let pipe,watch,face='',M={a:0,sp:0,m:0,fl:0,fv:0,sh:0,t:0},last=0,on=false,calm=0;
-const faceName=()=>S.phase==='sending'||S.phase==='done'?S.name||'':(V.find(x=>x.on&&!x.err)||{}).name||'Sound Lock';
+let pipe,watch,face='',M={a:0,sp:0,m:0,fl:0,fv:0,sh:0,t:0,p:0},last=0,who='',on=false,calm=0;
+const taking=()=>S.phase!=='waiting'&&S.phase!=='sending'&&S.phase!=='pairing'&&V.some(x=>x.on&&!x.err&&!x.ready);
+const faceName=()=>taking()&&S.work?S.work:S.phase==='sending'||S.phase==='done'?S.name||'':(V.find(x=>x.on&&!x.err)||{}).name||'Sound Lock';
 function step(dt){const run=S.phase==='sending',full=S.phase==='done',flow=run||full;M.t+=dt;
-M.sp+=((run?1:0)-M.sp)*(1-Math.exp(-dt*2.8));M.a+=M.sp*.63*dt;
+const take=taking();if(S.work!==who){who=S.work;M.p=0}M.p+=((take?S.at||0:0)-M.p)*(1-Math.exp(-dt*2.5));if(!take&&M.p<900)M.p=0;
+M.sp+=((run||take?1:0)-M.sp)*(1-Math.exp(-dt*2.8));M.a+=M.sp*.63*dt;
 // first the pipe fills, then the ring follows what the watch has really saved
 if(flow)M.m=Math.min(1,M.m+dt/1.2);
 const goal=!flow?0:M.m<1?0:full?1:S.total?clamp(S.saved/S.total)*.995:0,W=3.2;M.fv+=((goal-M.fl)*W*W-2*W*M.fv)*dt;M.fl=clamp(M.fl+M.fv*dt);if(full&&M.fl>.997){M.fl=1;M.fv=0}
 if(!flow){M.fl=Math.max(0,M.fl-dt*1.2);if(M.fl<=.001){M.fl=0;M.fv=0;M.m=Math.max(0,M.m-dt/.7)}}
-return Math.abs(M.sp)>.004||flow&&(M.m<1||M.fl<1)||!flow&&M.m>0||run}
+return Math.abs(M.sp)>.004||flow&&(M.m<1||M.fl<1)||!flow&&M.m>0||run||take||M.p>0}
 function paint(){wheels.forEach((d,i)=>d.style.transform=`rotate(${PH[i][0]+PH[i][1]*M.a}rad)`);wheels2.forEach((d,i)=>d.style.transform=wheels[i].style.transform);
 if(pipe)pipe.draw(M.m,M.fl>.0005?M.fl:0,M.t%600);
-if(watch&&watch.ready){const f=faceName();if(f!==face){face=f;watch.name(f)}const T=M.fl*(S.ms||0)/1000,h=T/3600|0,m=(T/60|0)%60,s=T%60;watch.draw(.5,.55,M.a*70,[h,m,M.fl>=1?Math.floor(s):s],0,0,0)}}
+if(watch&&watch.ready){const f=faceName();if(f!==face){face=f;watch.name(f)}const T=M.p>0&&!M.fl?M.p/1000:M.fl*(S.ms||0)/1000,h=T/3600|0,m=(T/60|0)%60,s=T%60;watch.draw(.5,.55,M.a*70,[h,m,M.fl>=1?Math.floor(s):s],0,0,0)}}
 function frame(now){const dt=Math.min(.05,(now-last)/1000||.016);last=now;const moving=step(dt);paint();calm=moving?0:calm+1;if(calm<4)requestAnimationFrame(frame);else on=false}
 function wake(){calm=0;if(!on&&pipe){on=true;last=performance.now();requestAnimationFrame(frame)}}
 window.test={pick,settings,openForm,M,step,paint};

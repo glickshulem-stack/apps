@@ -73,7 +73,7 @@ final class Core implements SendServer.Listener {
     private final Context app;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
-    private final ExecutorService takers = Executors.newFixedThreadPool(2); // two videos at a time
+    private final ExecutorService takers = Executors.newFixedThreadPool(3); // three videos at a time
     private final SharedPreferences prefs;
     private final File dir;
     private final List<Video> list = new ArrayList<>();
@@ -86,6 +86,7 @@ final class Core implements SendServer.Listener {
     private String[] error;
     private boolean linkOpen, noAccess, hotspotOff;
     private boolean serviceUp;
+    private long tookAt, tookFrom; // when the taking out began, and how much was done by then
     private int[] code;
     private String step = ""; // while pairing: "", "here" or "wrong"
     private long pairEnds, lastSeen;
@@ -248,6 +249,7 @@ final class Core implements SendServer.Listener {
         if (busy()) return;
         clearDone();
         error = null;
+        if (!preparing()) tookAt = 0;
         for (Video v : list) {
             boolean want = ids.contains(v.id);
             if (want && (!v.on || v.err != null)) {
@@ -342,7 +344,31 @@ final class Core implements SendServer.Listener {
         }
     };
 
+    /** The one whose time the watch shows: the first that is being worked on. */
+    private Video working() {
+        for (Video v : list) if (v.on && v.item == null && v.err == null && v.at > 0) return v;
+        return null;
+    }
+
+    /** Seconds to go, or -1 while that can't be said yet. */
+    private long secondsLeft() {
+        long[] d = amount();
+        long now = SystemClock.elapsedRealtime();
+        if (tookAt == 0) {
+            tookAt = now;
+            tookFrom = d[0];
+        }
+        long time = now - tookAt, did = d[0] - tookFrom;
+        return time < 6000 || did <= 0 ? -1 : (d[1] - d[0]) * time / did / 1000;
+    }
+
     private int percent() {
+        long[] d = amount();
+        return d[1] == 0 ? 0 : (int) Math.min(99, d[0] * 100 / d[1]);
+    }
+
+    /** Sound taken out and sound in all, in ms. */
+    private long[] amount() {
         long at = 0, all = 0;
         for (Video v : list) {
             if (!v.on || v.err != null) continue;
@@ -350,7 +376,7 @@ final class Core implements SendServer.Listener {
             all += ms;
             at += v.item != null ? ms : Math.min(ms, v.at);
         }
-        return all == 0 ? 0 : (int) Math.min(99, at * 100 / all);
+        return new long[]{at, all};
     }
 
     // ---- sending
@@ -622,6 +648,11 @@ final class Core implements SendServer.Listener {
             JSONObject s = new JSONObject();
             s.put("phase", phase).put("paired", paired()).put("version", version()).put("noAccess", noAccess && list.isEmpty()).put("link", linkOpen)
                     .put("hotspot", prefs.getString("name", "")).put("apOff", hotspotOff).put("percent", percent());
+            if (preparing()) {
+                Video w = working();
+                s.put("togo", secondsLeft());
+                if (w != null) s.put("at", w.at).put("work", w.name);
+            }
             String guess = Settings.Global.getString(app.getContentResolver(), Settings.Global.DEVICE_NAME);
             if (guess != null) s.put("guess", guess); // most hotspots are named after the tablet
             if (error != null) s.put("error", new JSONArray(error));
