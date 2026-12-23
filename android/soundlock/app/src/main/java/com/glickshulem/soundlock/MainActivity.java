@@ -33,7 +33,8 @@ import java.util.Locale;
 public class MainActivity extends Activity implements SensorEventListener {
     private static final long REST_MS = 1100;            // this long on the 3rd number = try the code
     private static final long NEXT_MS = 1400;            // this long on one of the tablet's numbers = go to the next
-    private static final long OPEN_MS = 180_000;         // the app stays open this long after leaving it (Su)
+    private static final long OPEN_MS = 10 * 60_000;     // the code is asked again only this long after leaving the app or the screen going dark (Su)
+    private static final long LIT_MS = 3 * 60_000;       // the screen stays on this long after the last touch or click
 
     private enum Mode { CARD, CHOOSE, REPEAT, LOCKED, BUSY, LIST, PLAY, SETTINGS, COUNT, TABLET, GET }
 
@@ -78,7 +79,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         stage.setOnTouchListener((v, e) -> touch(e));
         back();
         if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false);   // no picture of the sounds in the recent apps
-        lockUp();
+        if (stillOpen()) openList(); else lockUp();
     }
 
     @Override protected void onResume() {
@@ -100,15 +101,24 @@ public class MainActivity extends Activity implements SensorEventListener {
         super.onPause();
     }
 
-    /** The app stays open for 3 minutes after leaving it, then it locks again. */
+    /** The app stays open for a while after leaving it, then it locks again. */
     @Override protected void onStop() {
         super.onStop();
         stage.removeCallbacks(rested);
         stage.removeCallbacks(next);
         leftAt = SystemClock.elapsedRealtime();
         if (!prefs.contains("code")) return;                     // still picking the first code
-        if (mode == Mode.LOCKED || mode == Mode.BUSY) lockUp(); else stage.postDelayed(leave, OPEN_MS);
+        if (mode == Mode.LOCKED || mode == Mode.BUSY) lockUp();
+        else { prefs.edit().putLong("left", leftAt).putInt("boot", boot()).apply(); stage.postDelayed(leave, OPEN_MS); }
     }
+
+    /** Android may close the app meanwhile; it is still open if it was left a short time ago, since the same start of the watch. */
+    private boolean stillOpen() {
+        long gone = SystemClock.elapsedRealtime() - prefs.getLong("left", Long.MIN_VALUE / 2);
+        return prefs.contains("code") && prefs.contains("left") && gone >= 0 && gone < OPEN_MS && prefs.getInt("boot", -1) == boot();
+    }
+
+    private int boot() { return android.provider.Settings.Global.getInt(getContentResolver(), android.provider.Settings.Global.BOOT_COUNT, 0); }
 
     /** The timer above can sleep with the watch, so look at the clock too. */
     @Override protected void onStart() {
@@ -116,6 +126,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         stage.removeCallbacks(leave);
         if (leftAt != 0 && SystemClock.elapsedRealtime() - leftAt >= OPEN_MS && prefs.contains("code")) lockUp();
         leftAt = 0;
+        lit();
     }
 
     // ---------- the steps ----------
@@ -123,6 +134,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         combo.reset();
         lock.close(combo);
         stage.removeCallbacks(leave);
+        prefs.edit().remove("left").apply();
         panel = null;
         if (prefs.contains("code")) { mode = Mode.LOCKED; awake(); stage.cut(lock); } else chooseCard();
     }
@@ -145,6 +157,7 @@ public class MainActivity extends Activity implements SensorEventListener {
     }
 
     private void click(int dir) {
+        lit();
         if (mode == Mode.COUNT) { counted += dir; countWords(); return; }
         if (mode == Mode.TABLET) { turnTablet(dir); return; }
         if (mode == Mode.LIST) { step(dir); return; }
@@ -254,6 +267,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         float x = (e.getX() - stage.getWidth() / 2f) / u, y = (e.getY() - stage.getHeight() / 2f) / u;
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
+                lit();
                 downX = x; downY = y; slid = false;
                 held = mode == Mode.PLAY ? PlayScene.button(x, y) : 0;
                 play.press(held);
@@ -497,9 +511,18 @@ public class MainActivity extends Activity implements SensorEventListener {
         stage.go(p);
     }
 
-    /** The screen stays on while turning in the numbers and while a sound comes. */
-    private void awake() { stage.setKeepScreenOn(mode == Mode.TABLET || mode == Mode.GET && !SHOWN_END.contains(link.state.step)); }
-    private static final List<Integer> SHOWN_END = java.util.Arrays.asList(Link.DONE, Link.FAILED);
+    /** The screen stays on for 3 minutes after the last touch, and as long as a sound comes or the tablet's numbers are turned in. */
+    private void awake() { stage.setKeepScreenOn(lit || mode == Mode.TABLET || mode == Mode.GET && link.busy()); }
+
+    private boolean lit;
+    private final Runnable dim = () -> { lit = false; awake(); };
+
+    private void lit() {
+        lit = true;
+        awake();
+        stage.removeCallbacks(dim);
+        stage.postDelayed(dim, LIT_MS);
+    }
 
     private void spots(Spot... s) { spots.clear(); spots.addAll(java.util.Arrays.asList(s)); }
 

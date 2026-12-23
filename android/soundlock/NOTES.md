@@ -8,7 +8,7 @@ Su's own sound player for the Galaxy Watch 8 Classic, behind a brass combination
 - Three number wheels: all roll to the 1st; turning back stops wheel 1; turning again stops wheel 2. In the last part turning back only corrects the 3rd number.
 - Resting 1.1 s on the 3rd number tries the code. Wrong = buzz, shake, back to 0. Right = fly in through the gears. A tap on the lock starts over.
 - Light and shadows follow only the tilt of the watch (gravity sensor, only while the lock shows). No shadow inside the engraved numbers.
-- After leaving the app it stays open for 3 minutes, then it locks (Su, 2026-12-23). Only a salted hash of the code is saved. Forgotten code: uninstall and install again.
+- After leaving the app, or the screen going dark, it stays open for 10 minutes, then it locks (Su, 2026-12-23: not a code every time the screen turns off). This holds even if Android closed the app meanwhile, but not after the watch restarts. The screen stays on for 3 minutes after the last touch or click. Only a salted hash of the code is saved. Forgotten code: uninstall and install again.
 
 ## Sounds and playing (looks picked by Su, 2026-12-22)
 - RULE (Su, 2026-12-23): every word on every screen is engraved in the brass, never plain text on top.
@@ -36,6 +36,7 @@ Merge to main: build-apks.yml releases `soundlock-v<ver>`. Watch Vault finds it 
 
 ## Status
 - 0.5.0 (2026-12-23): turns on and holds the Wi-Fi, stays open 3 minutes.
+- 0.6.0 (2026-12-23): stays open 10 minutes, screen stays on while in use.
 - 0.4.0 (2026-12-23): connects through the tablet's Mobile Hotspot.
 - 0.3.0 (2026-12-23): everything engraved, Settings cog, connecting to the tablet and getting sounds.
 - 0.2.0 (2026-12-22): sound list, playing screen, two sample sounds.
