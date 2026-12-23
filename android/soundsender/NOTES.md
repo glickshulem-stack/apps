@@ -14,6 +14,7 @@ A private tablet app that takes the sound out of a video and sends it to Sound L
 - A ticked video gets its sound taken out right away, so Send starts at once. Files are deleted after sending.
 
 ## Status
+- 0.3.0 (2026-12-23), after the first real test, where pairing never finished: numbers 1 to 23 (a 0 left nothing to turn on the watch), 10 minutes instead of 2, the screen stays on, and the tablet says how far pairing is.
 - 0.2.0 (2026-12-23): the tablet's normal Mobile Hotspot stays on and the watch joins it (Su: "connect the watch to the tablet's hotspot"). 0.1.x opened its own Wi-Fi Direct group, which made Android ask to turn the hotspot off: don't go back to that.
 - Server, sound mixing and the pairing codes are tested on a computer. Not yet on real devices: Bluetooth pairing, the watch joining the hotspot, a real transfer, speed.
 - Whether the hotspot is on comes from a message Android sends but doesn't document. If it never comes, the app just doesn't warn.
@@ -31,7 +32,7 @@ Agreed with the Sound Lock thread. Change it here first, then tell that thread. 
 
 ### 2. Pairing, once, over Bluetooth LE
 The watch cannot join before it knows the password, so the first hello goes over Bluetooth. Su sees the same as now: 4 numbers on the tablet, turned in on the watch. Both apps ask once for "Nearby devices".
-- Tablet, while the numbers show (2 minutes): advertise service `5e0c1a00-7a1b-4c53-9d2e-534c50414952`, with a GATT server. Same UUID with `5e0c1a01`, `02`, `03` for the characteristics:
+- Tablet, while the numbers show (10 minutes, each number 1 to 23): advertise service `5e0c1a00-7a1b-4c53-9d2e-534c50414952`, with a GATT server. Same UUID with `5e0c1a01`, `02`, `03` for the characteristics:
   - `01` hello, read: the tablet's fresh P-256 public key, T (X.509 encoding, 91 bytes).
   - `02` proof, write with response: the watch's fresh P-256 public key, W (91 bytes) + proof (32 bytes). Wrong proof = GATT error 0x80; after 5 wrong ones the tablet makes new numbers.
   - `03` gift, read, only after a right proof and only once: 12 bytes IV + AES-256-GCM (16-byte tag) of `{"v":2,"ssid":"...","pass":"...","key":"<32 random bytes, hex>"}`. At most 512 bytes.
