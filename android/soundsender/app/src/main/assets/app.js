@@ -76,7 +76,7 @@ function step(dt){const run=S.phase==='sending',full=S.phase==='done',flow=run||
 const take=taking();
 // taking the sound out: the time runs down to nothing, and drops of mercury fill the ring with the percentage
 const left=take?S.sound||0:0;if(take&&!M.p)M.p=left;M.p+=(left-M.p)*(1-Math.exp(-dt*2.5));if(!take&&M.p<900)M.p=0;
-M.dr=clamp(M.dr+(take?dt:-dt)*1.5);const pool=take?(S.percent||0)/100:!flow&&S.phase==='idle'&&V.some(x=>x.on&&x.ready)?1:0;
+M.dr=clamp(M.dr+(take?dt:-dt)*1.5);const pool=M.m>0?0:take?(S.percent||0)/100:!flow&&S.phase==='idle'&&V.some(x=>x.on&&x.ready)?1:0;
 M.d+=clamp((pool-M.d)*(1-Math.exp(-dt*2.2)),-dt*1.1,dt*.6);if(Math.abs(pool-M.d)<.002)M.d=pool;
 M.sp+=((run||take?1:0)-M.sp)*(1-Math.exp(-dt*2.8));M.a+=M.sp*.63*dt;
 // first the pipe fills, then the ring follows what the watch has really saved
