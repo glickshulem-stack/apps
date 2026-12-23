@@ -64,11 +64,11 @@
       "name": "Sound Sender",
       "icon": "♪",
       "package": "com.glickshulem.soundsender",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "iconUrl": "apps/soundsender/icon.png",
       "tagline": "Sends the sound of a video to your watch",
       "onlyMe": true,
-      "note": "Easier pairing: the numbers stay 10 minutes and the tablet says how far it is"
+      "note": "Pick many videos at once, no list on the main screen, and the sounds are ready before the watch is called"
     },
     {
       "id": "hubstudio",

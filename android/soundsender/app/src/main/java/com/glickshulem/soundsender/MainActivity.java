@@ -5,7 +5,6 @@ import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.bluetooth.BluetoothAdapter;
 import android.content.ActivityNotFoundException;
-import android.content.ClipData;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
@@ -28,12 +27,15 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /** Shows assets/index.html and passes taps to Core. The page can load nothing from outside the app. */
 public final class MainActivity extends Activity implements Core.Screen {
     private static final String HOME = "https://soundsender.invalid/";
-    private static final int SEE = 1, NEAR = 2, BROWSE = 3;
+    private static final int SEE = 1, NEAR = 2;
     private Core core;
     private WebView web;
     private boolean ready, asked;
@@ -153,16 +155,6 @@ public final class MainActivity extends Activity implements Core.Screen {
     }
 
     @Override
-    protected void onActivityResult(int request, int result, Intent data) {
-        if (request != BROWSE || result != RESULT_OK || data == null) return;
-        List<Uri> chosen = new ArrayList<>();
-        ClipData many = data.getClipData();
-        if (many != null) for (int i = 0; i < many.getItemCount(); i++) chosen.add(many.getItemAt(i).getUri());
-        else if (data.getData() != null) chosen.add(data.getData());
-        core.picked(chosen);
-    }
-
-    @Override
     public void state(String json) {
         // The 4 numbers must not go dark while Su turns them in on the watch.
         if (core.pairing()) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -192,8 +184,9 @@ public final class MainActivity extends Activity implements Core.Screen {
         }
 
         @JavascriptInterface
-        public void toggle(String id) {
-            runOnUiThread(() -> core.toggle(id));
+        public void choose(String ids) {
+            Set<String> all = new HashSet<>(Arrays.asList(ids.split(",")));
+            runOnUiThread(() -> core.choose(all));
         }
 
         @JavascriptInterface
@@ -237,12 +230,6 @@ public final class MainActivity extends Activity implements Core.Screen {
         @JavascriptInterface
         public void refresh() {
             runOnUiThread(() -> core.refresh(seesVideos()));
-        }
-
-        @JavascriptInterface
-        public void browse() {
-            runOnUiThread(() -> startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                    .setType("video/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true), BROWSE));
         }
     }
 

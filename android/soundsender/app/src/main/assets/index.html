@@ -13,14 +13,15 @@ body{background:radial-gradient(circle at 50% 40%,#37312c,#15110e 75%)}
 .scr{position:absolute;width:20px;height:20px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#f0cd85,#8a6426 60%,#3b270d);box-shadow:0 2px 3px #000a}
 .scr i{position:absolute;left:3px;right:3px;top:9px;height:2.5px;background:#2a1a0a;transform:rotate(35deg)}
 h1{font-size:40px;line-height:46px;text-align:center;margin-bottom:18px}
-#list{height:524px;overflow-y:auto;overscroll-behavior:contain;border-radius:12px}#list::-webkit-scrollbar{display:none}
-.row{display:flex;align-items:center;gap:18px;height:122px;margin-bottom:12px;padding:0 16px;border-radius:12px;box-shadow:inset 0 3px 7px #0009,inset 0 -1px 0 #ffe0a066;background:#0000001f}
-.th{width:130px;height:84px;border-radius:10px;background:linear-gradient(135deg,#6b4a2a,#1c1c26);position:relative;flex:none;overflow:hidden}
+#panel.wide{width:1208px;z-index:5}#panel.wide h1{margin-bottom:14px}
+#list{height:520px;display:grid;grid-template-columns:repeat(4,268px);grid-auto-rows:236px;justify-content:space-between;gap:14px;overflow-y:auto;overscroll-behavior:contain;border-radius:12px}#list::-webkit-scrollbar{display:none}
+.row{height:236px;border-radius:14px;padding:10px;position:relative;box-shadow:inset 0 3px 7px #0009,inset 0 -1px 0 #ffe0a066;background:#0000001f;content-visibility:auto;contain-intrinsic-size:268px 236px}
+.th{width:248px;height:142px;border-radius:10px;background:linear-gradient(135deg,#6b4a2a,#1c1c26);position:relative;overflow:hidden}
 .th img{width:100%;height:100%;object-fit:cover;display:block}
-.th:after{content:"";position:absolute;left:56px;top:31px;border-left:20px solid #fffc;border-top:11px solid #0000;border-bottom:11px solid #0000}
-.tx{flex:1;min-width:0}.nm{font-size:29px;line-height:34px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-bottom:2px}.ds{font-size:20px;margin-top:2px}
-.ck{width:38px;height:38px;border-radius:50%;flex:none;display:grid;place-items:center;box-shadow:inset 0 3px 6px #000b,0 1px 0 #ffe0a088;background:#0005}
-.ck svg{width:22px;display:none}.on .ck{background:radial-gradient(circle at 40% 30%,#fff,#aeb6c0 45%,#4c535c)}.on .ck svg{display:block}
+.th:after{content:"";position:absolute;left:112px;top:58px;border-left:20px solid #fffc;border-top:11px solid #0000;border-bottom:11px solid #0000}
+.nm{font-size:29px;line-height:34px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-bottom:2px}.ds{font-size:20px;margin-top:2px}.row .nm{font-size:24px;line-height:30px;margin-top:8px}.row .ds{font-size:18px;margin-top:0}
+.ck{position:absolute;right:18px;top:18px;width:46px;height:46px;border-radius:50%;display:grid;place-items:center;box-shadow:inset 0 3px 6px #000b,0 1px 0 #ffe0a088;background:#0009}
+.ck svg{width:26px;display:none}.on .ck{background:radial-gradient(circle at 40% 30%,#fff,#aeb6c0 45%,#4c535c)}.on .ck svg{display:block}
 #foot{position:absolute;left:28px;right:28px;bottom:28px;height:46px}
 #browse{height:46px;line-height:46px;font-size:23px;text-align:center}
 #msg{height:524px;display:none;flex-direction:column;justify-content:center;align-items:center;gap:30px;text-align:center;font-size:29px;line-height:40px;padding:0 24px}
@@ -39,6 +40,10 @@ body{transition:transform .2s}body.typing{transform:translateY(-24vh)}#form{disp
 #set{display:none;flex-direction:column;gap:14px}.big{display:block;padding:20px 22px;border-radius:12px;box-shadow:inset 0 3px 7px #0009,inset 0 -1px 0 #ffe0a066;background:#0000001f}.big .nm{font-size:29px}.big .ds{font-size:20px}
 #bt{position:absolute;left:844px;top:680px;width:342px;height:88px;border-radius:46px;display:grid;place-items:center;font-size:37px;transition:transform .12s,filter .12s}
 #bt.off{filter:brightness(.55)}#bt:active{transform:scale(.95);filter:brightness(.78)}
+#mid{position:absolute;left:0;top:0;width:1280px;height:800px;transition:transform .45s cubic-bezier(.3,.1,.2,1)}.home #mid{transform:translateX(-375px)}
+#gs2{position:absolute;left:2030px;top:0;width:1280px;height:0;transform:scaleX(-1);transform-origin:0 0;opacity:0;transition:opacity .3s}.home #gs2{opacity:1}
+#hop{position:absolute;left:28px;top:34px;width:190px;height:100px;border-radius:16px;display:grid;place-items:center;text-align:center;font-size:30px;line-height:34px;opacity:0;pointer-events:none;transition:transform .12s,filter .12s,opacity .3s}.home #hop{opacity:1;pointer-events:auto}#hop:active{transform:scale(.95);filter:brightness(.78)}#hop.off{filter:brightness(.55)}
+#pf{display:none;position:absolute;left:0;right:0;bottom:24px;height:76px}.wide #pf{display:block}#pf div{position:absolute;top:0;height:76px;border-radius:40px;display:grid;place-items:center;font-size:34px;transition:transform .12s,filter .12s}#pf div:active{transform:scale(.95);filter:brightness(.78)}#pf .off{filter:brightness(.55)}#bk{left:56px;width:190px}#ad{left:434px;width:340px}
 </style></head><body><svg width="0" height="0" style="position:absolute"><defs><filter id="eng" x="-5%" y="-15%" width="110%" height="135%" color-interpolation-filters="sRGB">
 <feFlood flood-color="#3a220d"/><feComposite in2="SourceAlpha" operator="in" result="floor"/>
 <feOffset in="SourceAlpha" dx="2.2" dy="2.53"/><feGaussianBlur stdDeviation="0.7" result="o"/><feComposite in="SourceAlpha" in2="o" operator="out" result="wall"/><feFlood flood-color="#050200" flood-opacity=".96"/><feComposite in2="wall" operator="in" result="shade"/>
@@ -49,11 +54,12 @@ body{transition:transform .2s}body.typing{transform:translateY(-24vh)}#form{disp
 <feOffset in="SourceAlpha" dx="1.1" dy="1.26"/><feGaussianBlur stdDeviation="0.4" result="o"/><feComposite in="SourceAlpha" in2="o" operator="out" result="wall"/><feFlood flood-color="#050200" flood-opacity=".96"/><feComposite in2="wall" operator="in" result="shade"/>
 <feOffset in="SourceAlpha" dx="0.8" dy="0.96"/><feGaussianBlur stdDeviation=".35"/><feComposite in2="SourceAlpha" operator="out" result="lip"/><feFlood flood-color="#ffe6a6" flood-opacity=".9"/><feComposite in2="lip" operator="in" result="light"/>
 <feOffset in="SourceAlpha" dx="-0.56" dy="-0.64"/><feGaussianBlur stdDeviation=".5"/><feComposite in2="SourceAlpha" operator="out" result="up"/><feFlood flood-color="#3a2208" flood-opacity=".55"/><feComposite in2="up" operator="in" result="edge"/>
-<feMerge><feMergeNode in="edge"/><feMergeNode in="light"/><feMergeNode in="floor"/><feMergeNode in="shade"/></feMerge></filter></defs></svg><div id="stage"><div id="gs"></div><canvas id="w" width="1000" height="1000"></canvas><canvas id="pc"></canvas>
+<feMerge><feMergeNode in="edge"/><feMergeNode in="light"/><feMergeNode in="floor"/><feMergeNode in="shade"/></feMerge></filter></defs></svg><div id="stage"><div id="mid"><div id="gs"></div><div id="gs2"></div><canvas id="w" width="1000" height="1000"></canvas><canvas id="pc"></canvas>
+<div class="br" id="cog"><span class="en sm">Settings</span></div><div class="br" id="t"><div id="t1" class="en"></div><div id="t2" class="en sm"></div></div><div class="br" id="bt"><span class="en" id="bl"></span></div></div><div class="br" id="hop"><span class="en">Pick<br>videos</span></div>
 <div class="br" id="panel"><h1 class="en" id="hd">Pick videos</h1><div id="list"></div><div id="msg" class="en"></div>
 <div id="pair"><div class="st en"><b>1</b>In Sound Lock on the watch, open Settings and tap Connect tablet.</div><div class="st en"><b>2</b>Turn in these 4 numbers with the ring of the watch.</div><div id="code"></div><div id="left" class="en"></div></div>
 <div id="set"><div class="big" id="again"><div class="nm en">Pair the watch</div><div class="ds en sm" id="ag"></div></div><div class="big" id="hot"><div class="nm en">Mobile Hotspot</div><div class="ds en sm" id="hs"></div></div><div class="big" id="ref"><div class="nm en">Look for new videos</div><div class="ds en sm">Reads the videos on this tablet again</div></div><div class="big"><div class="nm en">Sound Sender</div><div class="ds en sm" id="ver"></div></div></div>
 <div id="form"><p class="en">Type them once, the same as in the tablet's Mobile Hotspot settings.</p><label class="en">Hotspot name</label><div class="in"><input class="en" id="hn" maxlength="32" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="next"></div><label class="en">Password</label><div class="in"><input class="en" id="hp" maxlength="63" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done"></div><div id="bad" class="en"></div></div>
-<div id="foot"><div id="browse" class="en">Browse all videos</div></div></div>
-<div class="br" id="cog"><span class="en sm">Settings</span></div><div class="br" id="t"><div id="t1" class="en"></div><div id="t2" class="en sm"></div></div><div class="br" id="bt"><span class="en" id="bl"></span></div></div>
+<div id="pf"><div class="br" id="bk"><span class="en">Back</span></div><div class="br" id="ad"><span class="en" id="al"></span></div></div><div id="foot"><div id="browse" class="en">Back</div></div></div>
+</div>
 <script src="pipe.js"></script><script src="watch.js"></script><script src="app.js"></script></body></html>
