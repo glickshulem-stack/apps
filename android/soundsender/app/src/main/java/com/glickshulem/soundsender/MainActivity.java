@@ -17,6 +17,7 @@ import android.util.Size;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
+import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebResourceRequest;
@@ -163,6 +164,9 @@ public final class MainActivity extends Activity implements Core.Screen {
 
     @Override
     public void state(String json) {
+        // The 4 numbers must not go dark while Su turns them in on the watch.
+        if (core.pairing()) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         if (ready) web.evaluateJavascript("ui(" + json + ")", null);
     }
 

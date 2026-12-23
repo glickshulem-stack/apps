@@ -49,7 +49,7 @@ final class Core implements SendServer.Listener {
     // Not in Android's public list, but Android sends it. Where it doesn't come, we just don't know about the hotspot.
     private static final String AP_CHANGED = "android.net.wifi.WIFI_AP_STATE_CHANGED", AP_STATE = "wifi_state";
     private static final int AP_DISABLING = 10, AP_DISABLED = 11;
-    private static final long PAIR_MS = 120_000, IDLE_MS = 600_000;
+    private static final long PAIR_MS = 600_000, IDLE_MS = 600_000;
     private static final int MOST = 300;
     private static Core core;
 
@@ -78,6 +78,7 @@ final class Core implements SendServer.Listener {
     private String[] error;
     private boolean linkOpen, noAccess, hotspotOff;
     private int[] code;
+    private String step = ""; // while pairing: "", "here" or "wrong"
     private long pairEnds, lastSeen;
     private int doneCount, files;
     private long doneMs;
@@ -116,6 +117,10 @@ final class Core implements SendServer.Listener {
 
     boolean busy() {
         return phase.equals("waiting") || phase.equals("sending");
+    }
+
+    boolean pairing() {
+        return phase.equals("pairing");
     }
 
     // ---- the videos
@@ -463,6 +468,7 @@ final class Core implements SendServer.Listener {
         code = newCode();
         error = null;
         phase = "pairing";
+        step = "";
         pairEnds = 0;
         push();
         String gift = "{\"v\":2,\"ssid\":" + SendServer.quote(name) + ",\"pass\":" + SendServer.quote(prefs.getString("password", "")) + ",\"key\":\"" + SendServer.hex(key) + "\"}";
@@ -471,6 +477,19 @@ final class Core implements SendServer.Listener {
             public void onReady() {
                 pairEnds = SystemClock.elapsedRealtime() + PAIR_MS;
                 tick.run();
+            }
+
+            @Override
+            public void onHere(boolean here) {
+                if (here) step = "here";
+                else if (step.equals("here")) step = "";
+                push();
+            }
+
+            @Override
+            public void onWrong() {
+                step = "wrong";
+                push();
             }
 
             @Override
@@ -496,7 +515,9 @@ final class Core implements SendServer.Listener {
 
     private static int[] newCode() {
         SecureRandom r = new SecureRandom();
-        return new int[]{r.nextInt(24), r.nextInt(24), r.nextInt(24), r.nextInt(24)};
+        int[] c = new int[4];
+        for (int i = 0; i < 4; i++) c[i] = 1 + r.nextInt(23); // never 0: the watch's windows start at 00, so there would be nothing to turn
+        return c;
     }
 
     private static String words(int[] c) {
@@ -543,7 +564,7 @@ final class Core implements SendServer.Listener {
             if (guess != null) s.put("guess", guess); // most hotspots are named after the tablet
             if (error != null) s.put("error", new JSONArray(error));
             if (phase.equals("pairing")) {
-                s.put("code", new JSONArray(code));
+                s.put("code", new JSONArray(code)).put("step", step);
                 s.put("left", pairEnds == 0 ? 0 : Math.max(0, (pairEnds - SystemClock.elapsedRealtime() + 999) / 1000));
             }
             if (phase.equals("done")) s.put("name", doneName).put("count", doneCount).put("ms", doneMs);

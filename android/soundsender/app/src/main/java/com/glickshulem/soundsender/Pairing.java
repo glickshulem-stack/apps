@@ -30,6 +30,11 @@ final class Pairing extends BluetoothGattServerCallback {
     interface Listener {
         void onReady();
 
+        /** The watch is connected, or it has gone again. */
+        void onHere(boolean here);
+
+        void onWrong();
+
         void onTooManyWrong();
 
         void onPaired();
@@ -63,7 +68,7 @@ final class Pairing extends BluetoothGattServerCallback {
     private Handshake shake;
     private BluetoothGattServer server;
     private BluetoothLeAdvertiser air;
-    private BluetoothDevice friend;
+    private BluetoothDevice friend, guest;
     private ByteArrayOutputStream parts;
     private BluetoothDevice partsFrom;
     private byte[] gift;
@@ -155,7 +160,8 @@ final class Pairing extends BluetoothGattServerCallback {
     @Override
     public void onConnectionStateChange(BluetoothDevice device, int status, int state) {
         main.post(() -> {
-            if (state != BluetoothProfile.STATE_DISCONNECTED) return;
+            if (state != BluetoothProfile.STATE_DISCONNECTED) return; // the tablet has other Bluetooth things too: only who reads our key is the watch
+            if (!closed && !given && device.equals(guest)) listener.onHere(false);
             if (device.equals(partsFrom)) parts = null;
             if (device.equals(friend) && !given) {
                 friend = null; // it left before it had everything: it may start again
@@ -173,6 +179,10 @@ final class Pairing extends BluetoothGattServerCallback {
             if (all == null || given) {
                 server.sendResponse(device, id, WRONG, 0, null);
                 return;
+            }
+            if (!isGift && offset == 0) {
+                guest = device;
+                listener.onHere(true);
             }
             if (offset > all.length) {
                 server.sendResponse(device, id, BluetoothGatt.GATT_INVALID_OFFSET, 0, null);
@@ -245,8 +255,11 @@ final class Pairing extends BluetoothGattServerCallback {
             gift = sealed;
             return true;
         }
-        if (++wrong >= TRIES) main.post(() -> {
-            if (!closed) listener.onTooManyWrong();
+        boolean tooMany = ++wrong >= TRIES;
+        main.post(() -> {
+            if (closed) return;
+            listener.onWrong();
+            if (tooMany) listener.onTooManyWrong();
         });
         return false;
     }
