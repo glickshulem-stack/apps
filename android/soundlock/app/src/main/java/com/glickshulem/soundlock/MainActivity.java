@@ -38,7 +38,6 @@ public class MainActivity extends Activity implements SensorEventListener {
     private static final long REST_MS = 1100;            // this long on the 3rd number = try the code
     private static final long NEXT_MS = 1400;            // this long on one of the tablet's numbers = go to the next
     private static final long OPEN_MS = 10 * 60_000;     // the code is asked again only this long after leaving the app or the screen going dark (Su)
-    private static final long LIT_MS = 3 * 60_000;       // the screen stays on this long after the last touch or click
 
     private enum Mode { CARD, CHOOSE, REPEAT, LOCKED, BUSY, LIST, PLAY, SETTINGS, COUNT, TABLET, GET, WHERE, REMOVE, LINKS, FORGET }
 
@@ -161,7 +160,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         stage.removeCallbacks(leave);
         if (leftAt != 0 && SystemClock.elapsedRealtime() - leftAt >= OPEN_MS && prefs.contains("code")) lockUp();
         leftAt = 0;
-        lit();
+        awake();
     }
 
     // ---------- the steps ----------
@@ -192,7 +191,7 @@ public class MainActivity extends Activity implements SensorEventListener {
     }
 
     private void click(int dir) {
-        lit();
+        awake();
         if (mode == Mode.COUNT) { counted += dir; countWords(); return; }
         if (mode == Mode.TABLET) { turnTablet(dir); return; }
         if (rows()) { step(dir); return; }
@@ -477,7 +476,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         float x = (e.getX() - stage.getWidth() / 2f) / u, y = (e.getY() - stage.getHeight() / 2f) / u;
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
-                lit();
+                awake();
                 downX = x; downY = y; slid = false;
                 held = mode == Mode.PLAY ? PlayScene.button(x, y) : 0;
                 play.press(held);
@@ -766,21 +765,8 @@ public class MainActivity extends Activity implements SensorEventListener {
     }
 
     /** The screen stays on for 3 minutes after the last touch and while pairing, but may go dark while waiting for or getting sounds, to save battery (Su). */
-    private void awake() {
-        boolean getting = mode == Mode.GET && link.busy() && !link.pairing() && link.state.step != Link.QUESTION;
-        boolean playing = player.playing() && !spinning && mode != Mode.TABLET && mode != Mode.GET;      // then the watch may go dark as it likes; the sound goes on (Su)
-        stage.setKeepScreenOn(!getting && !playing && (lit || mode == Mode.TABLET || mode == Mode.GET && link.busy()));
-    }
-
-    private boolean lit;
-    private final Runnable dim = () -> { lit = false; awake(); };
-
-    private void lit() {
-        lit = true;
-        awake();
-        stage.removeCallbacks(dim);
-        stage.postDelayed(dim, LIT_MS);
-    }
+    /** Su: like any other app, it never keeps the screen on. Only while pairing, when the numbers are turned in and sent. */
+    private void awake() { stage.setKeepScreenOn(mode == Mode.TABLET || mode == Mode.GET && link.pairing()); }
 
     private void spots(Spot... s) { spots.clear(); spots.addAll(java.util.Arrays.asList(s)); }
 

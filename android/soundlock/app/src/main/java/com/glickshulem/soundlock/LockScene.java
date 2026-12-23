@@ -65,7 +65,7 @@ final class LockScene implements Scene {
         to = null;
         if (!g.has("back") || !moving && Math.abs(g.gx - backX) + Math.abs(g.gy - backY) > .1f) {      // the gears you see through the hole
             backX = g.gx; backY = g.gy;
-            g.into("back", 450, false, .0135f, .0057f, .0004f);
+            g.into("back", 450, false, 0.048f, 0.033f, 0.007f);
             flight.look(0);
             flight.maze(g, 0, null);
             g.onScreen("back", false);
@@ -101,12 +101,12 @@ final class LockScene implements Scene {
         float t = Math.min(s, Flight.SECONDS);
         flight.look(t);
         if (fine < 1 && t < Flight.SECONDS - .35f) {
-            g.into("low", Math.round(450 * fine), false, .0135f, .0057f, .0004f);
+            g.into("low", Math.round(450 * fine), false, 0.048f, 0.033f, 0.007f);
             flight.maze(g, t, "next");
             g.onScreen("low", false);
             g.fill("low");
         } else {
-            GLES30.glClearColor(.0135f, .0057f, .0004f, 1);
+            GLES30.glClearColor(0.048f, 0.033f, 0.007f, 1);
             GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT);
             flight.maze(g, t, "next");
         }

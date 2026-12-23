@@ -8,7 +8,7 @@ Su's own sound player for the Galaxy Watch 8 Classic, behind a brass combination
 - Three number wheels: all roll to the 1st; turning back stops wheel 1; turning again stops wheel 2. In the last part turning back only corrects the 3rd number.
 - Resting 1.1 s on the 3rd number tries the code. Wrong = buzz, shake, back to 0. Right = the flight (`Flight.java`, 2.5 s): between the spokes of the big gear, through a round hole in the steel plate, past layers of spinning gears, onto the face of the next screen. Su: never blank, a few near misses, calm speed, and the eye never goes through metal. A tap skips it. A tap on the lock starts over.
 - Light and shadows follow only the tilt of the watch, calmly: 0.4 of the tilt, smoothed (Su: 0.8 was too sensitive) (gravity sensor, only while the lock shows). No shadow inside the engraved numbers.
-- After leaving the app, or the screen going dark, it stays open for 10 minutes, then it locks (Su, 2026-12-23: not a code every time the screen turns off). This holds even if Android closed the app meanwhile, but not after the watch restarts. The screen stays on for 3 minutes after the last touch or click, except while a sound plays: then it goes dark as the watch likes (Su), the drawing and the sensor rest, and Wear OS 5+ keeps the app in front of the clock because its media session is playing. Only a salted hash of the code is saved. Forgotten code: uninstall and install again.
+- After leaving the app, or the screen going dark, it stays open for 10 minutes, then it locks (Su, 2026-12-23: not a code every time the screen turns off). This holds even if Android closed the app meanwhile, but not after the watch restarts. The app NEVER keeps the screen on, except while pairing (Su: no more priority than any other app). In the dark the drawing and the sensor rest, and Wear OS 5+ keeps the app in front of the clock because its media session is playing. Only a salted hash of the code is saved. Forgotten code: uninstall and install again.
 
 ## Sounds and playing (looks picked by Su, 2026-12-22)
 - RULE (Su, 2026-12-23): every word on every screen is engraved in the brass, never plain text on top.
@@ -41,6 +41,7 @@ Su's own sound player for the Galaxy Watch 8 Classic, behind a brass combination
 Merge to main: build-apks.yml releases `soundlock-v<ver>`. Watch Vault finds it through `watch/apps.json`.
 
 ## Status
+- 0.11.1 (2026-12-23): brass a little deeper than the first bright one (Su picked "2. Lighter than the middle", brass-middle.png) (Su: 0.10.0 was far too dark on the watch, and it looked orange); the screen is never held on, except while pairing.
 - 0.11.0 (2026-12-23): full main screen, plate for the last sound, earbud buttons. The buttons are untested on real buds.
 - 0.10.0 (2026-12-23): the flight through the gears, a Lock button in Settings, calmer light, deep old brass (`brass()` in every shader, because the real screen shows it paler and pinker), volume to 300%, steady number wheels, 10 seconds a click, the screen goes dark while playing. Untested on the watch: the loudness and staying in front of the clock. If the watch can't keep up, the flight draws fewer dots by itself (`LockScene.fine`). Checked by replaying the app's own drawing calls in a browser; speed on the real watch unknown.
 - 0.5.0 (2026-12-23): turns on and holds the Wi-Fi, stays open 3 minutes.

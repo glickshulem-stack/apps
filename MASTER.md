@@ -39,7 +39,7 @@ Each app folder has a `NOTES.md` with more detail. Read it before starting work 
 | Quillsong Watch (Wear OS app for the Quillsong website) | `android/quillwatch/` + `watch-installer/` | app 0.4.1, Watch Installer 0.2 | testing | Su installs 0.3.0 with the Watch Installer and tests the gliding covers, glow, downloads |
 | Watch Vault (app store on the watch) | `android/watchvault/` + `watch/apps.json` | 0.3.1 (Wi-Fi held for big downloads, Cancel), Watch Installer 0.2 | testing | Su updates Watch Vault and tests the glide |
 | Watch Browser (tiny web browser on the watch) | `android/watchbrowser/` | 0.2.2 | testing | Su installs it from Watch Vault and tries search, saved sites, ☰ menu |
-| Sound Lock (locked sound player for the watch) | `android/soundlock/` | 0.11.0 (full main screen, plate for the last sound, earbud buttons) | testing | Su tries the Galaxy Buds button, the flight, the brass color and 300% volume, plays it on Bluetooth, removes one, counts the bezel clicks |
+| Sound Lock (locked sound player for the watch) | `android/soundlock/` | 0.11.1 (lighter brass; full main screen, plate for the last sound, earbud buttons) | testing | Su tries the Galaxy Buds button, the flight, the brass color and 300% volume, plays it on Bluetooth, removes one, counts the bezel clicks |
 | Sound Sender (private tablet app that sends video sound to Sound Lock) | `android/soundsender/` | 0.8.0 | testing | In App Vault Studio only, never published. The watch joins the tablet's own Mobile Hotspot. Su types the hotspot in once, pairs it with Sound Lock 0.4.0 and sends one sound |
 
 ## How releases work

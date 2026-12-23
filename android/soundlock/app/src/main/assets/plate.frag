@@ -18,8 +18,8 @@ float e=dot(R.xy,up),q=dot(R.xy,vec2(up.y,-up.x));float env=.10+.95*smoothstep(-
 vec3 f=a*(.10+.34*d*lit)+g*a*env*1.15*mix(.55,1.,lit);f+=g*lit*(a*1.5*pow(h,12.)+(a*1.2+.22)*pow(h,90.)*.8);return f;}
 float E(vec2 p){return dep<.01?0.:texture2D(eg,p/ext+.5).r*dep;}
 float march(vec2 p,float z){vec2 l=fro(-lg);float ll=length(l);vec2 d=l/max(ll,.01);float tn=.80/max(ll,.05),lit=1.;for(int k=1;k<=16;k++){float s=float(k)*.62;lit=min(lit,1.-clamp((texture2D(n,(p+d*s)/ext+.5).z-2.3*E(p+d*s)-z-s*tn)/.6,0.,1.));}return lit;}
-// The watch screen shows brass paler and pinker than it is drawn, so every colour is made deeper here; steel stays grey.
-vec3 brass(vec3 c){c=max(c,0.);float k=smoothstep(.12,.40,1.-c.b/max(c.r,.004));return mix(pow(c,vec3(1.5))*vec3(.92,.88,.86),pow(c,vec3(1.5,1.55,1.9))*vec3(.92,.90,.80),k);}
+// The watch screen shows brass paler and pinker than it is drawn, so every colour is made a little deeper here; steel stays grey.
+vec3 brass(vec3 c){c=max(c,0.);float k=smoothstep(.12,.40,1.-c.b/max(c.r,.004));return mix(pow(c,vec3(1.08))*vec3(.98,.97,.95),pow(c,vec3(1.08,1.05,1.24))*vec3(1.,1.02,.95),k);}
 void main(){vec2 o=(uv-.5)*ext;
 if(mode>.5){vec4 q=texture2D(sh,uv);gl_FragColor=vec4(0.,0.,0.,.8*alpha*(mode>1.5?q.g:q.r));return;}
 vec4 m=texture2D(n,uv);if(m.a<.003)discard;vec4 c=texture2D(b,uv);float en=E(o);m.xy-=2.3*vec2(E(o+vec2(.5,0.))-E(o-vec2(.5,0.)),E(o+vec2(0.,.5))-E(o-vec2(0.,.5)));m.z-=2.3*en;float ek=smoothstep(.4,.95,en);c.rgb=mix(c.rgb,vec3(.035,.022,.012),ek*.9);c.a*=1.-.9*ek;float lit=march(o,m.z);vec2 p=to(o)+org;m.xy=to(m.xy);vec3 col=metal(c.rgb,c.a,m.xy,p,mix(.10,1.,lit));
