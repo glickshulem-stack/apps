@@ -1,25 +1,25 @@
 package com.glickshulem.soundsender;
 
+import android.content.BroadcastReceiver;
 import android.content.ContentUris;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.database.Cursor;
-import android.location.LocationManager;
 import android.net.Uri;
-import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
+import android.provider.Settings;
 import android.util.Log;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
@@ -42,10 +42,13 @@ final class Core implements SendServer.Listener {
 
         void videos(String json);
 
-        void wifiPanel();
+        void bluetoothOff();
     }
 
-    private static final String TAG = "SoundSender", PAIR_NAME = "DIRECT-SL-pair";
+    private static final String TAG = "SoundSender";
+    // Not in Android's public list, but Android sends it. Where it doesn't come, we just don't know about the hotspot.
+    private static final String AP_CHANGED = "android.net.wifi.WIFI_AP_STATE_CHANGED", AP_STATE = "wifi_state";
+    private static final int AP_DISABLING = 10, AP_DISABLED = 11;
     private static final long PAIR_MS = 120_000, IDLE_MS = 600_000;
     private static final int MOST = 300;
     private static Core core;
@@ -65,15 +68,15 @@ final class Core implements SendServer.Listener {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final SharedPreferences prefs;
-    private final Link link;
     private final File dir;
     private final List<Video> list = new ArrayList<>();
     private List<Video> going = new ArrayList<>();
     private Screen screen;
     private SendServer server;
+    private Pairing pairing;
     private String phase = "idle", doneName = "";
     private String[] error;
-    private boolean linkOpen, opening, noAccess;
+    private boolean linkOpen, noAccess, hotspotOff;
     private int[] code;
     private long pairEnds, lastSeen;
     private int doneCount, files;
@@ -88,11 +91,21 @@ final class Core implements SendServer.Listener {
     private Core(Context app) {
         this.app = app;
         prefs = app.getSharedPreferences("watch", Context.MODE_PRIVATE);
-        link = new Link(app);
         dir = new File(app.getFilesDir(), "sounds");
         dir.mkdirs();
         File[] old = dir.listFiles();
         if (old != null) for (File f : old) f.delete();
+        BroadcastReceiver hotspot = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context c, Intent i) {
+                int state = i.getIntExtra(AP_STATE, -1);
+                hotspotOff = state == AP_DISABLING || state == AP_DISABLED;
+                push();
+            }
+        };
+        IntentFilter changed = new IntentFilter(AP_CHANGED);
+        if (Build.VERSION.SDK_INT >= 33) app.registerReceiver(hotspot, changed, Context.RECEIVER_EXPORTED);
+        else app.registerReceiver(hotspot, changed);
     }
 
     void screen(Screen s) {
@@ -290,7 +303,7 @@ final class Core implements SendServer.Listener {
         if (busy() || phase.equals("pairing") || !paired()) return;
         List<Video> go = new ArrayList<>();
         for (Video v : list) if (v.on && v.err == null) go.add(v);
-        if (go.isEmpty() || !wifiReady()) return;
+        if (go.isEmpty()) return;
         if (server != null) finish("idle", null, null); // still saying goodbye after the last time
         going = go;
         for (Video v : going) {
@@ -306,7 +319,7 @@ final class Core implements SendServer.Listener {
     }
 
     private void openWhenReady() {
-        if (opening || !phase.equals("waiting")) return;
+        if (linkOpen || !phase.equals("waiting")) return;
         List<SendServer.Item> items = new ArrayList<>();
         List<Video> good = new ArrayList<>();
         for (Video v : going) {
@@ -322,37 +335,21 @@ final class Core implements SendServer.Listener {
             finish("idle", "Nothing to send", "These videos have no sound I can read");
             return;
         }
-        opening = true;
-        link.open(prefs.getString("ssid", ""), prefs.getString("pass", ""), new Link.Listener() {
-            @Override
-            public void onOpen(InetAddress a) {
-                if (!serve(a, unhex(prefs.getString("key", "")), items)) return;
-                linkOpen = true;
-                touch();
-                push();
-            }
-
-            @Override
-            public void onFail(String why) {
-                finish("idle", "Didn't send", why);
-            }
-        });
-    }
-
-    private boolean serve(InetAddress a, byte[] key, List<SendServer.Item> items) {
-        server = new SendServer(key, this);
+        server = new SendServer(unhex(prefs.getString("key", "")), this);
         server.setItems(items);
         try {
-            server.start(a, SendServer.PORT);
-            return true;
+            server.start(null, SendServer.PORT); // every address: only Android knows which one the hotspot has
         } catch (IOException e) {
             Log.w(TAG, "server", e);
             finish("idle", "Didn't work", "Close Sound Sender and try again");
-            return false;
+            return;
         }
+        linkOpen = true;
+        touch();
+        push();
     }
 
-    /** Gives up when the watch hasn't shown itself for 10 minutes, so the Wi-Fi doesn't stay on. */
+    /** Gives up when the watch hasn't shown itself for 10 minutes, so the tablet can sleep again. */
     private void touch() {
         lastSeen = SystemClock.elapsedRealtime();
         main.removeCallbacks(idle);
@@ -370,10 +367,11 @@ final class Core implements SendServer.Listener {
     private void finish(String next, String head, String text) {
         main.removeCallbacks(idle);
         main.removeCallbacks(tick);
-        link.close();
+        if (pairing != null) pairing.close();
+        pairing = null;
         if (server != null) server.stop();
         server = null;
-        linkOpen = opening = false;
+        linkOpen = false;
         code = null;
         error = head == null ? null : new String[]{head, text};
         phase = next;
@@ -430,7 +428,7 @@ final class Core implements SendServer.Listener {
         error = null;
         pushVideos();
         push();
-        // A moment for the watch to say goodbye before its Wi-Fi goes away.
+        // A moment for the watch to say goodbye before the server goes away.
         main.removeCallbacks(idle);
         SendServer mine = server;
         main.postDelayed(() -> {
@@ -441,30 +439,51 @@ final class Core implements SendServer.Listener {
     // ---- pairing
 
     private boolean paired() {
-        return prefs.contains("key");
+        return prefs.contains("key") && prefs.contains("name");
+    }
+
+    /** Su typed in the name and password of the tablet's Mobile Hotspot. Android lets no app read them. */
+    void hotspot(String name, String password) {
+        prefs.edit().putString("name", name).putString("password", password).apply();
+        push();
     }
 
     void pair() {
-        if (busy() || phase.equals("pairing") || !wifiReady()) return;
+        String name = prefs.getString("name", "");
+        if (busy() || phase.equals("pairing") || name.isEmpty()) return;
+        if (!Pairing.bluetoothOn(app)) {
+            error = new String[]{"Bluetooth is off", "Turn it on, then tap again"};
+            push();
+            if (screen != null) screen.bluetoothOff();
+            return;
+        }
         if (server != null) finish("idle", null, null);
-        SecureRandom r = new SecureRandom();
-        code = new int[]{r.nextInt(24), r.nextInt(24), r.nextInt(24), r.nextInt(24)};
         byte[] key = new byte[32];
-        r.nextBytes(key);
-        String ssid = "DIRECT-" + letters(r, 2) + "-SoundLock", pass = letters(r, 32);
+        new SecureRandom().nextBytes(key);
+        code = newCode();
         error = null;
         phase = "pairing";
         pairEnds = 0;
         push();
-        opening = true;
-        link.open(PAIR_NAME, String.format(Locale.ROOT, "sl%02d-%02d-%02d-%02d", code[0], code[1], code[2], code[3]), new Link.Listener() {
+        String gift = "{\"v\":2,\"ssid\":" + SendServer.quote(name) + ",\"pass\":" + SendServer.quote(prefs.getString("password", "")) + ",\"key\":\"" + SendServer.hex(key) + "\"}";
+        pairing = new Pairing(app, words(code), gift, new Pairing.Listener() {
             @Override
-            public void onOpen(InetAddress a) {
-                if (!serve(a, key, new ArrayList<>())) return;
-                server.startPairing(ssid, pass);
-                pending = new String[]{ssid, pass, SendServer.hex(key)};
+            public void onReady() {
                 pairEnds = SystemClock.elapsedRealtime() + PAIR_MS;
                 tick.run();
+            }
+
+            @Override
+            public void onTooManyWrong() {
+                code = newCode();
+                pairing.newCode(words(code));
+                push();
+            }
+
+            @Override
+            public void onPaired() {
+                prefs.edit().putString("key", SendServer.hex(key)).apply();
+                finish("idle", "Watch is paired", "You can send sounds now");
             }
 
             @Override
@@ -472,9 +491,17 @@ final class Core implements SendServer.Listener {
                 finish("idle", "Didn't pair", why);
             }
         });
+        pairing.open();
     }
 
-    private String[] pending;
+    private static int[] newCode() {
+        SecureRandom r = new SecureRandom();
+        return new int[]{r.nextInt(24), r.nextInt(24), r.nextInt(24), r.nextInt(24)};
+    }
+
+    private static String words(int[] c) {
+        return String.format(Locale.ROOT, "%02d-%02d-%02d-%02d", c[0], c[1], c[2], c[3]);
+    }
 
     private final Runnable tick = new Runnable() {
         @Override
@@ -493,36 +520,7 @@ final class Core implements SendServer.Listener {
         if (phase.equals("pairing")) finish("idle", null, null);
     }
 
-    @Override
-    public void onPaired() {
-        main.post(() -> {
-            if (!phase.equals("pairing") || pending == null) return;
-            prefs.edit().putString("ssid", pending[0]).putString("pass", pending[1]).putString("key", pending[2]).apply();
-            pending = null;
-            main.removeCallbacks(tick);
-            main.postDelayed(() -> {
-                if (phase.equals("pairing")) finish("idle", "Watch is paired", "You can send sounds now");
-            }, 1500);
-        });
-    }
-
     // ---- small things
-
-    private boolean wifiReady() {
-        WifiManager w = app.getSystemService(WifiManager.class);
-        if (!w.isWifiEnabled()) {
-            error = new String[]{"Wi-Fi is off", "Turn it on, then tap again"};
-            push();
-            if (screen != null) screen.wifiPanel();
-            return false;
-        }
-        if (Build.VERSION.SDK_INT < 33 && !app.getSystemService(LocationManager.class).isLocationEnabled()) {
-            error = new String[]{"Location is off", "This Android needs it on for Wi-Fi"};
-            push();
-            return false;
-        }
-        return true;
-    }
 
     void refused() {
         error = new String[]{"Not allowed yet", "Allow nearby devices for the watch"};
@@ -539,7 +537,10 @@ final class Core implements SendServer.Listener {
         if (screen == null) return;
         try {
             JSONObject s = new JSONObject();
-            s.put("phase", phase).put("paired", paired()).put("version", version()).put("noAccess", noAccess && list.isEmpty()).put("link", linkOpen);
+            s.put("phase", phase).put("paired", paired()).put("version", version()).put("noAccess", noAccess && list.isEmpty()).put("link", linkOpen)
+                    .put("hotspot", prefs.getString("name", "")).put("apOff", hotspotOff);
+            String guess = Settings.Global.getString(app.getContentResolver(), Settings.Global.DEVICE_NAME);
+            if (guess != null) s.put("guess", guess); // most hotspots are named after the tablet
             if (error != null) s.put("error", new JSONArray(error));
             if (phase.equals("pairing")) {
                 s.put("code", new JSONArray(code));
@@ -583,13 +584,6 @@ final class Core implements SendServer.Listener {
         } catch (android.content.pm.PackageManager.NameNotFoundException e) {
             return "";
         }
-    }
-
-    private static String letters(SecureRandom r, int n) {
-        String all = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
-        StringBuilder s = new StringBuilder();
-        for (int i = 0; i < n; i++) s.append(all.charAt(r.nextInt(all.length())));
-        return s.toString();
     }
 
     private static byte[] unhex(String s) {

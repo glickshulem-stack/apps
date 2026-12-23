@@ -10,37 +10,40 @@ A private tablet app that takes the sound out of a video and sends it to Sound L
 
 ## How it works
 - `assets/`: the screen (a page inside the app). `app.js` = words, list, movement; `pipe.js` = pipe and mercury shader; `watch.js` = the watch face with Sound Lock's shaders. Draws only while something moves. Font: Liberation Serif Bold (SIL Open Font License), has Hebrew.
-- `Core.java` = everything the app knows and does; `SoundFile.java` = video to .m4a (AAC copied, other sound converted to 96 kb/s); `Link.java` = the Wi-Fi; `SendServer.java` = what the watch talks to; `SendService.java` keeps it going with the screen off.
+- `Core.java` = everything the app knows and does; `SoundFile.java` = video to .m4a (AAC copied, other sound converted to 96 kb/s); `Pairing.java` = Bluetooth, `Handshake.java` = its codes; `SendServer.java` = what the watch talks to; `SendService.java` keeps it going with the screen off.
 - A ticked video gets its sound taken out right away, so Send starts at once. Files are deleted after sending.
 
 ## Status
-- 0.1.0 (2026-12-23): first version. Server and sound mixing tested on a computer. Not yet run on a real tablet: Wi-Fi Direct, taking out the sound, speed of the picture.
+- 0.2.0 (2026-12-23): the tablet's normal Mobile Hotspot stays on and the watch joins it (Su: "connect the watch to the tablet's hotspot"). 0.1.x opened its own Wi-Fi Direct group, which made Android ask to turn the hotspot off: don't go back to that.
+- Server, sound mixing and the pairing codes are tested on a computer. Not yet on real devices: Bluetooth pairing, the watch joining the hotspot, a real transfer, speed.
+- Whether the hotspot is on comes from a message Android sends but doesn't document. If it never comes, the app just doesn't warn.
 - The icon is temporary.
 
-## To-do
-- Pair and send with the real watch (tests A to D below).
-- Normal hotspot as a fallback is not built; only if the tablet's own Wi-Fi doesn't work.
-
 ## Connection
-Nothing here is tested on Su's devices yet. Change it here first, then tell the other thread.
-
-### Decided by Su
-- Sound only, never video. Over the tablet's own Wi-Fi/hotspot. Su never opens the watch's Wi-Fi settings.
-- The tablet app is private: App Vault Studio only, never Published.
+Agreed with the Sound Lock thread. Change it here first, then tell that thread. Su never opens the watch's Wi-Fi settings. Nothing secret is in the code (the repo is public).
 
 ### 1. The Wi-Fi
-- The tablet app opens a Wi-Fi Direct group itself: `WifiP2pManager.createGroup` with `WifiP2pConfig.Builder.setNetworkName` + `setPassphrase` (public since Android 10). Names must look like `DIRECT-xy...`; the password is 8 to 63 characters.
-- The watch joins it as normal Wi-Fi: `WifiNetworkSpecifier` + `requestNetwork`; all requests go through that Network.
-- Fallback if the group doesn't work on Su's tablet: the normal hotspot, same transfer.
+- The tablet's normal Mobile Hotspot stays on, as Su set it. No Wi-Fi Direct at all.
+- Android gives apps no way to read the hotspot's name or password. So Su types them ONCE into Sound Sender (keep them in the app's private storage).
+- The tablet's server listens on 0.0.0.0:47821 while something is waiting. It never opens or closes any Wi-Fi.
+- The watch joins with `WifiNetworkSpecifier(name, password)` and talks to the network's DHCP server address, which is the tablet. WPA2 is tried first, then WPA3.
+- Hotspot off: the tablet app says so and offers a button to the hotspot settings; the watch says "No tablet found / Is its hotspot on?".
 
-### 2. Pairing, once
-- Tablet opens a pairing group for 2 minutes. Name `DIRECT-SL-pair`. Password `sl` + 4 numbers from 0 to 23, two digits each, joined with `-`, for example `sl04-18-09-21`.
-- The tablet shows the 4 numbers; Su turns them in on the watch with the bezel.
-- Watch: `GET /v1/pair` -> `{"v":1,"ssid":"DIRECT-xx-...","pass":"<long random>","key":"<32 random bytes, hex>"}`. Answered only in the pairing group, and only once.
-- After that only the permanent group is used. Nothing secret is in the code (the repo is public).
+### 2. Pairing, once, over Bluetooth LE
+The watch cannot join before it knows the password, so the first hello goes over Bluetooth. Su sees the same as now: 4 numbers on the tablet, turned in on the watch. Both apps ask once for "Nearby devices".
+- Tablet, while the numbers show (2 minutes): advertise service `5e0c1a00-7a1b-4c53-9d2e-534c50414952`, with a GATT server. Same UUID with `5e0c1a01`, `02`, `03` for the characteristics:
+  - `01` hello, read: the tablet's fresh P-256 public key, T (X.509 encoding, 91 bytes).
+  - `02` proof, write with response: the watch's fresh P-256 public key, W (91 bytes) + proof (32 bytes). Wrong proof = GATT error 0x80; after 5 wrong ones the tablet makes new numbers.
+  - `03` gift, read, only after a right proof and only once: 12 bytes IV + AES-256-GCM (16-byte tag) of `{"v":2,"ssid":"...","pass":"...","key":"<32 random bytes, hex>"}`. At most 512 bytes.
+- Z = the raw ECDH secret. code = `04-18-09-21`. M = ASCII bytes of code, then T, then W.
+  - proof = HMAC-SHA256(Z, "proof" + M)
+  - gift key = HMAC-SHA256(Z, "gift" + M)
+- The watch asks for MTU 247 first. Someone only listening learns nothing.
+- `key` is used for X-Auth exactly as now. `/v1/pair` goes away.
+- Hotspot name or password changed later: Su corrects it in the tablet's Settings and pairs again.
 
 ### 3. Fetching
-HTTP on the group owner's address, port 47821, only while something is waiting to be sent.
+HTTP on the tablet's address, port 47821, only while something is waiting to be sent.
 - `GET /v1/list` -> `{"v":1,"items":[{"id","name","ms","bytes","sha256"}]}`
 - `GET /v1/sound/<id>` with `Range`, so a broken transfer goes on where it stopped
 - `POST /v1/progress/<id>` `{"saved":<bytes>,"done":<bool>}`; `done` only after the sha256 matches, and then the sound is off the list. The watch asks for the list again until it is empty. This moves the mercury on the tablet.
@@ -51,6 +54,3 @@ HTTP on the group owner's address, port 47821, only while something is waiting t
 
 ### 5. On the watch
 The watch app has to be open on "Get sounds" (after unlocking) for a transfer to start; it goes on in the background.
-
-### Test before building the rest
-A: the tablet can open the group with our own name and password. B: the watch joins it from the app, and does "Allow" come back every time? C: the watch keeps that Wi-Fi while it is also on the phone's Bluetooth. D: speed for a 60 MB file.

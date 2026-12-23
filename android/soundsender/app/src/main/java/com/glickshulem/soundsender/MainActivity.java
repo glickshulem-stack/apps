@@ -3,6 +3,8 @@ package com.glickshulem.soundsender;
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.bluetooth.BluetoothAdapter;
+import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -103,16 +105,39 @@ public final class MainActivity extends Activity implements Core.Screen {
         requestPermissions(Build.VERSION.SDK_INT >= 34 ? new String[]{p, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED} : new String[]{p}, SEE);
     }
 
-    /** Runs the step once the app may use Wi-Fi to nearby devices. */
+    /** Runs the step once the app may call the watch over Bluetooth. Android 11 doesn't ask for that. */
     private void near(Runnable step) {
-        String p = Build.VERSION.SDK_INT < 33 ? Manifest.permission.ACCESS_FINE_LOCATION : Manifest.permission.NEARBY_WIFI_DEVICES;
-        if (has(p)) {
+        if (Build.VERSION.SDK_INT < 31 || has(Manifest.permission.BLUETOOTH_CONNECT) && has(Manifest.permission.BLUETOOTH_ADVERTISE)) {
             step.run();
             return;
         }
         afterNear = step;
-        requestPermissions(Build.VERSION.SDK_INT < 33 ? new String[]{p, Manifest.permission.ACCESS_COARSE_LOCATION}
-                : new String[]{p, Manifest.permission.POST_NOTIFICATIONS}, NEAR);
+        List<String> ask = new ArrayList<>(List.of(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_ADVERTISE));
+        if (Build.VERSION.SDK_INT >= 33) ask.add(Manifest.permission.POST_NOTIFICATIONS);
+        requestPermissions(ask.toArray(new String[0]), NEAR);
+    }
+
+    private void hotspotSettings() {
+        // The first opens the hotspot page itself on most tablets, the second is Android's own page above it.
+        Intent[] pages = {new Intent().setClassName("com.android.settings", "com.android.settings.TetherSettings"),
+                new Intent(Settings.ACTION_WIRELESS_SETTINGS), new Intent(Settings.ACTION_SETTINGS)};
+        for (Intent i : pages) {
+            try {
+                startActivity(i);
+                return;
+            } catch (ActivityNotFoundException | SecurityException e) {
+                // try the next one
+            }
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    @Override
+    public void onBackPressed() {
+        if (!ready) super.onBackPressed();
+        else web.evaluateJavascript("back()", used -> {
+            if (!"true".equals(used)) moveTaskToBack(true);
+        });
     }
 
     @Override
@@ -146,9 +171,10 @@ public final class MainActivity extends Activity implements Core.Screen {
         if (ready) web.evaluateJavascript("videos(" + json + ")", null);
     }
 
+    @SuppressLint("MissingPermission") // near() asked before
     @Override
-    public void wifiPanel() {
-        startActivity(new Intent(Settings.Panel.ACTION_WIFI));
+    public void bluetoothOff() {
+        startActivity(new Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE));
     }
 
     /** What the page can call. These arrive on another thread. */
@@ -168,7 +194,7 @@ public final class MainActivity extends Activity implements Core.Screen {
 
         @JavascriptInterface
         public void send() {
-            runOnUiThread(() -> near(core::send));
+            runOnUiThread(core::send);
         }
 
         @JavascriptInterface
@@ -179,6 +205,19 @@ public final class MainActivity extends Activity implements Core.Screen {
         @JavascriptInterface
         public void pair() {
             runOnUiThread(() -> near(core::pair));
+        }
+
+        @JavascriptInterface
+        public void hotspot(String name, String password) {
+            runOnUiThread(() -> {
+                core.hotspot(name, password);
+                near(core::pair);
+            });
+        }
+
+        @JavascriptInterface
+        public void hotspotSettings() {
+            runOnUiThread(MainActivity.this::hotspotSettings);
         }
 
         @JavascriptInterface
