@@ -14,7 +14,7 @@ Su's own sound player for the Galaxy Watch 8 Classic, behind a brass combination
 - RULE (Su, 2026-12-23): every word on every screen is engraved in the brass, never plain text on top.
 - List: the chosen name is engraved in a brass bar, its neighbours on small plates that slide out from under it; bezel click or swipe = next name, tap the bar = play. Settings = the thick cog between two gears at the bottom (not a name in the list). Two samples show until real sounds are in `files/sounds`.
 - Settings: Change lock code, Connect tablet (after connecting: Get sounds; hold it to connect a new tablet), Tablet and Wi-Fi, Lock (locks at once), Back. The Back button also shows the version and the measured pictures per second.
-- Playing: time left on number wheels; the seconds turn as steadily as the gears, never number by number (Su), and carry the minutes and hours along, everything engraved with real shadows, gears turn while it plays, progress ring = silver mercury in one unbroken stream (no seams). Steel disc behind the gears stays still. Bezel = volume, 15 s skips, swipe right = back to the list.
+- Playing: time left on number wheels; the seconds turn as steadily as the gears, never number by number (Su), and carry the minutes and hours along, everything engraved with real shadows, gears turn while it plays, progress ring = silver mercury in one unbroken stream (no seams). Steel disc behind the gears stays still. Bezel = volume, 10 s skips (buttons and cog), swipe right = back to the list.
 - Sound goes on with the screen off and behind the lock; the notification never shows the name. The place in each sound is kept.
 
 ## Getting sounds (`Link.java`, `Hello.java`, `Secret.java`, `GetService.java`)

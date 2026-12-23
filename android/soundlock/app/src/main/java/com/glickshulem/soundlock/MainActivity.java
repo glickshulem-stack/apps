@@ -529,7 +529,7 @@ public class MainActivity extends Activity implements SensorEventListener {
             if (held == PlayScene.COG) { spin(!spinning); return; }
             if (spinning) spin(false);
             if (held == PlayScene.PLAY && !player.playing() && player.outGone()) { chosen = player.sound; where(); return; }
-            if (held == PlayScene.PLAY) player.toggle(); else player.skip(held == PlayScene.BACK ? -15_000 : 15_000);
+            if (held == PlayScene.PLAY) player.toggle(); else player.skip(held == PlayScene.BACK ? -10_000 : 10_000);
             sync();
         }
     }
