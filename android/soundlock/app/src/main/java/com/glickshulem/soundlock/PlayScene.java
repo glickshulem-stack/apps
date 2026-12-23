@@ -5,7 +5,7 @@ import android.opengl.GLES30;
 /** The playing screen: time left on number wheels, a mercury ring for how far it is, gears that turn while it plays. */
 final class PlayScene implements Scene {
     static final int NONE = 0, BACK = 1, PLAY = 2, AHEAD = 3;
-    private static final Object[][] GEARS = {
+    static final Object[][] GEARS = {
         {"Ga", 50, -44, -92, 2, 1, .0f}, {"Gc", 42, 40, -97, 2, -1, .2f}, {"Gb", 15, 0, -134, 3, -1, 0f}, {"Gf", 19, -104, -74, 3, -1, 0f},
         {"Ge", 21, 98, -76, 3, 1, 0f}, {"Gg", 50, -62, 96, 2, -1, .3f}, {"Gd", 62, 46, 112, 2, 1, .1f}, {"Gh", 30, -140, 52, 1, 1, 0f},
         {"Gb", 24, 134, 60, 3, -1, .4f}, {"Gf", 22, -22, 160, 3, 1, 0f}, {"Gc", 26, 112, 150, 1, -1, 0f}};

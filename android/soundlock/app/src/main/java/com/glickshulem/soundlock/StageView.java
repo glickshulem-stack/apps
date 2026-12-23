@@ -54,7 +54,7 @@ final class StageView extends GLSurfaceView implements GLSurfaceView.Renderer {
         last = 0;
         try {
             g.begin();
-            g.readAhead("ln.bin", "lb.png", "ls.png", "kn.bin", "kb.png", "vn.bin", "vb.png", "ks.png");
+            g.readAhead("ln.bin", "lb.png", "ls.png", "mn.bin", "mb.png", "cn.bin", "cb.png", "kn.bin", "kb.png", "vn.bin", "vb.png", "ks.png");
         } catch (Exception e) { fail(e); }
         if (now != null) now.enter(g);
     }
