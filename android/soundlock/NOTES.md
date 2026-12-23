@@ -20,7 +20,9 @@ Su's own sound player for the Galaxy Watch 8 Classic, behind a brass combination
 ## Getting sounds (`Link.java`, `Hello.java`, `Secret.java`, `GetService.java`)
 - Su (2026-12-23): the tablet's normal Mobile Hotspot stays on and the watch joins THAT hotspot. No Wi-Fi Direct, not a shared Wi-Fi.
 - A Galaxy Watch turns its Wi-Fi OFF while it is on the phone's Bluetooth, and `isWifiEnabled()` is then false: never stop on that (0.4.0 did, "Wi-Fi is off"). Asking Android for "any Wi-Fi" turns it on, joins a Wi-Fi the watch knows and holds it; only if none comes, the app asks for the hotspot by name (WPA2, then WPA3). That question's OK button was cut off on a round Galaxy Watch 4.
-- It keeps asking the tablet for 3 minutes, so Get sounds may be opened before Send sound, and lets the Wi-Fi go 3 minutes after the last use. The Wi-Fi button opens the watch's own Wi-Fi page. HTTP, port 47821. Agreed with the tablet thread in its CONNECTION.md.
+- Battery (Su, 2026-12-23): the Wi-Fi stays off until the tablet says over Bluetooth that a sound is ready (empty advert, service 5e0c1a10-..., only a hint; Sound Sender 0.4.0 and later). It listens for up to 10 minutes, then Wi-Fi on, fetch, Wi-Fi let go right after. After 30 seconds without the hint it tries the Wi-Fi once, for older tablet apps. If the known Wi-Fi has no tablet on it (the one at home), it asks for the hotspot by name. The screen may go dark while it waits and downloads. The Wi-Fi button opens the watch's own Wi-Fi page. HTTP, port 47821. Agreed with the tablet thread in its CONNECTION.md.
+- Where to play (Where.java, Su): asked every time a sound starts. Speaker, connected devices, then known ones. Android doesn't let an app connect a device, so those open the watch's Bluetooth page; when one connects, the sound starts on it.
+- Hold a sound for a second to remove it.
 - Connecting, once: 4 numbers from the tablet's screen, turned in with the bezel; resting 1.4 s goes to the next number, a tap on a number goes back to it. This first talk goes over Bluetooth and brings the hotspot's name and password (Su types them once on the tablet) and a long random key, sealed so nobody listening can read them.
 - A broken transfer goes on where it stopped; each file is checked with sha256. It goes on in the background and behind the lock.
 - Tested 2026-12-23 on a computer against a pretend tablet: the sealed first talk (not the Bluetooth itself), wrong numbers, cancel, dropped connections, a damaged file, nothing new. NOT yet tested on the real watch: Bluetooth, joining the hotspot, whether Android's "Allow" question comes back, speed.
@@ -37,6 +39,7 @@ Merge to main: build-apks.yml releases `soundlock-v<ver>`. Watch Vault finds it 
 ## Status
 - 0.5.0 (2026-12-23): turns on and holds the Wi-Fi, stays open 3 minutes.
 - 0.6.0 (2026-12-23): stays open 10 minutes, screen stays on while in use.
+- 0.7.0 (2026-12-23): Wi-Fi only while a sound comes, where to play, remove a sound.
 - 0.4.0 (2026-12-23): connects through the tablet's Mobile Hotspot.
 - 0.3.0 (2026-12-23): everything engraved, Settings cog, connecting to the tablet and getting sounds.
 - 0.2.0 (2026-12-22): sound list, playing screen, two sample sounds.

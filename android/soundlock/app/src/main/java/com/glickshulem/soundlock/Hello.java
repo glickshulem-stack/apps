@@ -31,6 +31,7 @@ final class Hello extends BluetoothGattCallback {
     static final class Nobody extends Exception { }
 
     private static final String ID = "-7a1b-4c53-9d2e-534c50414952";
+    private static final UUID READY = UUID.fromString("5e0c1a10" + ID);     // the tablet has a finished sound waiting; no data in it, only a hint
     private static final UUID SERVICE = UUID.fromString("5e0c1a00" + ID), HELLO = UUID.fromString("5e0c1a01" + ID),
         PROOF = UUID.fromString("5e0c1a02" + ID), GIFT = UUID.fromString("5e0c1a03" + ID);
     private static final int DROPPED = -1, CONNECTED = 1, MTU = 2, FOUND = 3, READ = 4, WRITTEN = 5;
@@ -40,25 +41,34 @@ final class Hello extends BluetoothGattCallback {
 
     /** Blocks; the answer is the tablet's note. */
     static byte[] ask(Context c, String code) throws Exception {
-        BluetoothManager m = c.getSystemService(BluetoothManager.class);
-        BluetoothAdapter a = m == null ? null : m.getAdapter();
-        BluetoothLeScanner s = a == null || !a.isEnabled() ? null : a.getBluetoothLeScanner();
-        if (s == null) throw new Off();
-        BluetoothDevice d = find(s);
+        BluetoothDevice d = find(scanner(c), SERVICE, 20, ScanSettings.SCAN_MODE_LOW_LATENCY);
+        if (d == null) throw new Nobody();
         for (int i = 0; ; i++) {                         // the first try of a Bluetooth connection fails now and then
             try { return new Hello().talk(c, d, code); } catch (IOException e) { if (i >= 2) throw e; Thread.sleep(700); }
         }
     }
 
-    private static BluetoothDevice find(BluetoothLeScanner s) throws Exception {
+    /** True as soon as the tablet says it has a sound ready. Blocks up to this long; no Wi-Fi needed. */
+    static boolean hear(Context c, int seconds, boolean quick) throws Exception {
+        return find(scanner(c), READY, seconds, quick ? ScanSettings.SCAN_MODE_LOW_LATENCY : ScanSettings.SCAN_MODE_BALANCED) != null;
+    }
+
+    private static BluetoothLeScanner scanner(Context c) throws Off {
+        BluetoothManager m = c.getSystemService(BluetoothManager.class);
+        BluetoothAdapter a = m == null ? null : m.getAdapter();
+        BluetoothLeScanner s = a == null || !a.isEnabled() ? null : a.getBluetoothLeScanner();
+        if (s == null) throw new Off();
+        return s;
+    }
+
+    /** Null = nobody within this time. */
+    private static BluetoothDevice find(BluetoothLeScanner s, UUID what, int seconds, int mode) throws Exception {
         BlockingQueue<BluetoothDevice> seen = new LinkedBlockingQueue<>();
         ScanCallback cb = new ScanCallback() { @Override public void onScanResult(int t, ScanResult r) { seen.offer(r.getDevice()); } };
-        s.startScan(Collections.singletonList(new ScanFilter.Builder().setServiceUuid(new ParcelUuid(SERVICE)).build()),
-            new ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), cb);
+        s.startScan(Collections.singletonList(new ScanFilter.Builder().setServiceUuid(new ParcelUuid(what)).build()),
+            new ScanSettings.Builder().setScanMode(mode).build(), cb);
         try {
-            BluetoothDevice d = seen.poll(20, TimeUnit.SECONDS);
-            if (d == null) throw new Nobody();
-            return d;
+            return seen.poll(seconds, TimeUnit.SECONDS);
         } finally { try { s.stopScan(cb); } catch (IllegalStateException e) { /* Bluetooth was just turned off */ } }
     }
 

@@ -19,6 +19,16 @@ final class Sound {
 
     private Sound(String id, String name, File file, long ms) { this.id = id; this.name = name; this.file = file; this.ms = ms; }
 
+    /** The samples inside the app stay. */
+    boolean removable() { return file != null; }
+    long bytes() { return file == null ? 0 : file.length(); }
+
+    /** Takes it off the watch for good. */
+    void remove(Context c) {
+        if (file == null || !file.delete() && file.exists()) return;
+        prefs(c).edit().remove("name_" + id).remove("sha_" + id).remove("ms_" + id).remove("pos_" + id).apply();
+    }
+
     interface Source { void set(java.io.FileDescriptor f, long start, long length) throws IOException; }
 
     void open(Context c, Source s) throws IOException {
