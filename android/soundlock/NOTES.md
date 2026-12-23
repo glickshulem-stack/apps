@@ -17,11 +17,12 @@ Su's own sound player for the Galaxy Watch 8 Classic, behind a brass combination
 - Playing: time left on number wheels that spring from one number to the next (seconds, then minutes, then hours), everything engraved with real shadows, gears turn while it plays, progress ring = silver mercury in one unbroken stream (no seams). Steel disc behind the gears stays still. Bezel = volume, 15 s skips, swipe right = back to the list.
 - Sound goes on with the screen off and behind the lock; the notification never shows the name. The place in each sound is kept.
 
-## Getting sounds (`Link.java` + `GetService.java`)
-- The watch joins the tablet's own Wi-Fi by itself (`WifiNetworkSpecifier`) and fetches over HTTP, port 47821. Agreed with the tablet thread in its CONNECTION.md.
-- Connecting, once: 4 numbers from the tablet's screen, turned in with the bezel; resting 1.4 s goes to the next number, a tap on a number goes back to it. After that a long random password and key from the tablet are used.
+## Getting sounds (`Link.java`, `Hello.java`, `Secret.java`, `GetService.java`)
+- Su (2026-12-23): the tablet's normal Mobile Hotspot stays on and the watch joins THAT hotspot. No Wi-Fi Direct, not a shared Wi-Fi.
+- The watch joins it by itself (`WifiNetworkSpecifier`, WPA2 first, then WPA3) and fetches over HTTP, port 47821. Agreed with the tablet thread in its CONNECTION.md.
+- Connecting, once: 4 numbers from the tablet's screen, turned in with the bezel; resting 1.4 s goes to the next number, a tap on a number goes back to it. This first talk goes over Bluetooth and brings the hotspot's name and password (Su types them once on the tablet) and a long random key, sealed so nobody listening can read them.
 - A broken transfer goes on where it stopped; each file is checked with sha256. It goes on in the background and behind the lock.
-- Tested 2026-12-23 on a computer against a pretend tablet: wrong numbers, cancel, dropped connections, a damaged file, nothing new. NOT yet tested on the real watch: joining the Wi-Fi, whether Android's "Allow" question comes back, speed.
+- Tested 2026-12-23 on a computer against a pretend tablet: the sealed first talk (not the Bluetooth itself), wrong numbers, cancel, dropped connections, a damaged file, nothing new. NOT yet tested on the real watch: Bluetooth, joining the hotspot, whether Android's "Allow" question comes back, speed.
 
 ## How it works
 - Native Java, `android/soundlock/`, minSdk 30, OpenGL ES 3, no libraries.
@@ -33,6 +34,7 @@ Su's own sound player for the Galaxy Watch 8 Classic, behind a brass combination
 Merge to main: build-apks.yml releases `soundlock-v<ver>`. Watch Vault finds it through `watch/apps.json`.
 
 ## Status
+- 0.4.0 (2026-12-23): connects through the tablet's Mobile Hotspot.
 - 0.3.0 (2026-12-23): everything engraved, Settings cog, connecting to the tablet and getting sounds.
 - 0.2.0 (2026-12-22): sound list, playing screen, two sample sounds.
 - 0.1.0 (2026-12-22): first test of the lock.
