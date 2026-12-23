@@ -13,7 +13,6 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.provider.MediaStore;
-import android.provider.OpenableColumns;
 import android.provider.Settings;
 import android.util.Log;
 import java.io.File;
@@ -27,6 +26,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -50,23 +50,25 @@ final class Core implements SendServer.Listener {
     private static final String AP_CHANGED = "android.net.wifi.WIFI_AP_STATE_CHANGED", AP_STATE = "wifi_state";
     private static final int AP_DISABLING = 10, AP_DISABLED = 11;
     private static final long PAIR_MS = 600_000, IDLE_MS = 600_000;
-    private static final int MOST = 300;
+    private static final int MOST = 1000;
     private static Core core;
 
     private static final class Video {
         String id, name;
         Uri uri;
         long ms, saved;
-        boolean on, sent, picked;
+        boolean on, sent;
         String err;
         SendServer.Item item;
         volatile File file;
+        volatile long at; // how much of the sound is taken out, in ms
     }
 
     final Map<String, Uri> uris = new ConcurrentHashMap<>();
     private final Context app;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private final ExecutorService takers = Executors.newFixedThreadPool(2); // two videos at a time
     private final SharedPreferences prefs;
     private final File dir;
     private final List<Video> list = new ArrayList<>();
@@ -74,9 +76,11 @@ final class Core implements SendServer.Listener {
     private Screen screen;
     private SendServer server;
     private Pairing pairing;
+    private final Ready ready = new Ready();
     private String phase = "idle", doneName = "";
     private String[] error;
     private boolean linkOpen, noAccess, hotspotOff;
+    private boolean serviceUp;
     private int[] code;
     private String step = ""; // while pairing: "", "here" or "wrong"
     private long pairEnds, lastSeen;
@@ -165,12 +169,10 @@ final class Core implements SendServer.Listener {
     private void merge(List<Video> found) {
         if (busy()) return;
         List<Video> next = new ArrayList<>();
-        for (Video v : list) if (v.picked) next.add(v);
         for (Video f : found) {
             Video same = null;
             for (Video v : list) if (v.id.equals(f.id)) same = v;
-            if (same == null) next.add(f);
-            else if (!same.picked) next.add(same);
+            next.add(same == null ? f : same);
         }
         for (Video v : list) if (!next.contains(v)) drop(v);
         list.clear();
@@ -181,72 +183,27 @@ final class Core implements SendServer.Listener {
         push();
     }
 
-    /** Videos chosen in the tablet's own file picker: they go on top, already ticked. */
-    void picked(List<Uri> chosen) {
-        worker.execute(() -> {
-            List<Video> add = new ArrayList<>();
-            for (Uri u : chosen) {
-                String name = null;
-                try (Cursor c = app.getContentResolver().query(u, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
-                    if (c != null && c.moveToFirst()) name = c.getString(0);
-                } catch (RuntimeException e) {
-                    Log.w(TAG, "name", e);
-                }
-                long ms = 0;
-                android.media.MediaMetadataRetriever r = new android.media.MediaMetadataRetriever();
-                try {
-                    r.setDataSource(app, u);
-                    String d = r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION);
-                    if (d != null) ms = Long.parseLong(d);
-                } catch (RuntimeException e) {
-                    Log.w(TAG, "length", e);
-                } finally {
-                    try {
-                        r.release();
-                    } catch (IOException e) {
-                        // nothing to do
-                    }
-                }
-                Video v = video(u, name, ms);
-                v.picked = true;
-                add.add(v);
-            }
-            main.post(() -> {
-                if (busy()) return;
-                clearDone();
-                for (Video v : add) {
-                    Video same = find(v.id);
-                    if (same == null) {
-                        list.add(0, v);
-                        uris.put(v.id, v.uri);
-                        same = v;
-                    }
-                    if (!same.on) {
-                        same.on = true;
-                        prepare(same);
-                    }
-                }
-                pushVideos();
-                push();
-            });
-        });
-    }
-
-    private Video find(String id) {
-        for (Video v : list) if (v.id.equals(id)) return v;
-        return null;
-    }
-
-    void toggle(String id) {
-        Video v = find(id);
-        if (v == null || busy()) return;
+    /** The videos ticked on the picking screen, all at once. What was ticked before and isn't any more goes away again. */
+    void choose(Set<String> ids) {
+        if (busy()) return;
         clearDone();
         error = null;
-        v.on = !v.on;
-        if (v.on) prepare(v);
-        else drop(v);
+        for (Video v : list) {
+            boolean want = ids.contains(v.id);
+            if (want && (!v.on || v.err != null)) {
+                v.on = true;
+                prepare(v);
+            } else if (!want && v.on) drop(v);
+        }
+        service();
         pushVideos();
         push();
+    }
+
+    /** Taking the sound out of something right now. */
+    boolean preparing() {
+        for (Video v : list) if (v.on && v.item == null && v.err == null) return true;
+        return false;
     }
 
     private void clearDone() {
@@ -266,14 +223,27 @@ final class Core implements SendServer.Listener {
     /** Takes the sound out right away, so that Send can start at once. */
     private void prepare(Video v) {
         v.err = null;
+        v.at = 0;
+        main.removeCallbacks(percent);
+        main.postDelayed(percent, 300);
         File f = new File(dir, v.id + "-" + (++files) + ".m4a");
         v.file = f;
-        worker.execute(() -> {
+        takers.execute(() -> {
             SendServer.Item item = null;
             String err = null;
             try {
                 if (v.file != f) throw new CancellationException();
-                SoundFile.make(app, v.uri, f, () -> v.file != f);
+                SoundFile.make(app, v.uri, f, new SoundFile.Stop() {
+                    @Override
+                    public boolean now() {
+                        return v.file != f;
+                    }
+
+                    @Override
+                    public void at(long us) {
+                        if (v.file == f) v.at = us / 1000;
+                    }
+                });
                 String sum = hash(f);
                 item = new SendServer.Item(sum.substring(0, 16), v.name, v.ms, f, sum);
             } catch (CancellationException e) {
@@ -295,6 +265,7 @@ final class Core implements SendServer.Listener {
                 }
                 v.item = i;
                 v.err = x;
+                service();
                 pushVideos();
                 push();
                 if (phase.equals("waiting")) openWhenReady();
@@ -302,12 +273,36 @@ final class Core implements SendServer.Listener {
         });
     }
 
+    /** Moves the percentage while sounds are being taken out. */
+    private final Runnable percent = new Runnable() {
+        @Override
+        public void run() {
+            push();
+            if (preparing()) main.postDelayed(this, 300);
+        }
+    };
+
+    private int percent() {
+        long at = 0, all = 0;
+        for (Video v : list) {
+            if (!v.on || v.err != null) continue;
+            long ms = Math.max(1, v.ms);
+            all += ms;
+            at += v.item != null ? ms : Math.min(ms, v.at);
+        }
+        return all == 0 ? 0 : (int) Math.min(99, at * 100 / all);
+    }
+
     // ---- sending
 
     void send() {
         if (busy() || phase.equals("pairing") || !paired()) return;
         List<Video> go = new ArrayList<>();
-        for (Video v : list) if (v.on && v.err == null) go.add(v);
+        for (Video v : list) {
+            if (!v.on || v.err != null) continue;
+            if (v.item == null) return; // first the sound, then the watch
+            go.add(v);
+        }
         if (go.isEmpty()) return;
         if (server != null) finish("idle", null, null); // still saying goodbye after the last time
         going = go;
@@ -318,7 +313,7 @@ final class Core implements SendServer.Listener {
         current = null;
         error = null;
         phase = "waiting";
-        serviceOn(true);
+        service();
         push();
         openWhenReady();
     }
@@ -350,6 +345,7 @@ final class Core implements SendServer.Listener {
             return;
         }
         linkOpen = true;
+        ready.open(app);
         touch();
         push();
     }
@@ -372,6 +368,7 @@ final class Core implements SendServer.Listener {
     private void finish(String next, String head, String text) {
         main.removeCallbacks(idle);
         main.removeCallbacks(tick);
+        ready.close();
         if (pairing != null) pairing.close();
         pairing = null;
         if (server != null) server.stop();
@@ -380,7 +377,7 @@ final class Core implements SendServer.Listener {
         code = null;
         error = head == null ? null : new String[]{head, text};
         phase = next;
-        serviceOn(false);
+        service();
         push();
     }
 
@@ -548,10 +545,15 @@ final class Core implements SendServer.Listener {
         push();
     }
 
-    private void serviceOn(boolean on) {
-        Intent i = new Intent(app, SendService.class);
-        if (on) app.startForegroundService(i);
-        else SendService.stop(app);
+    /** Keeps the app going with the screen off, as long as there is something to do. */
+    private void service() {
+        if (busy() || preparing()) {
+            if (!serviceUp) app.startForegroundService(new Intent(app, SendService.class));
+            serviceUp = true;
+        } else {
+            if (serviceUp) SendService.stop(app);
+            serviceUp = false;
+        }
     }
 
     private void push() {
@@ -559,7 +561,7 @@ final class Core implements SendServer.Listener {
         try {
             JSONObject s = new JSONObject();
             s.put("phase", phase).put("paired", paired()).put("version", version()).put("noAccess", noAccess && list.isEmpty()).put("link", linkOpen)
-                    .put("hotspot", prefs.getString("name", "")).put("apOff", hotspotOff);
+                    .put("hotspot", prefs.getString("name", "")).put("apOff", hotspotOff).put("percent", percent());
             String guess = Settings.Global.getString(app.getContentResolver(), Settings.Global.DEVICE_NAME);
             if (guess != null) s.put("guess", guess); // most hotspots are named after the tablet
             if (error != null) s.put("error", new JSONArray(error));

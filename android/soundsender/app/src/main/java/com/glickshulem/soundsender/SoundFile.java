@@ -21,6 +21,9 @@ final class SoundFile {
 
     interface Stop {
         boolean now();
+
+        /** How far it is, in microseconds of sound. */
+        void at(long us);
     }
 
     static final class NoSound extends IOException {}
@@ -95,6 +98,7 @@ final class SoundFile {
                 check(stop);
                 long t = s.ex.getSampleTime();
                 if (first < 0) first = t;
+                stop.at(t);
                 info.set(0, n, Math.max(0, t - first), MediaCodec.BUFFER_FLAG_KEY_FRAME);
                 mux.writeSampleData(track, buf, info);
                 s.ex.advance();
@@ -169,6 +173,7 @@ final class SoundFile {
                     int i = enc.dequeueInputBuffer(WAIT);
                     if (i >= 0) {
                         long t = frames * 1000000L / rate;
+                        stop.at(t);
                         if (pcm == null) {
                             enc.queueInputBuffer(i, 0, 0, t, MediaCodec.BUFFER_FLAG_END_OF_STREAM);
                             toldEnd = true;
