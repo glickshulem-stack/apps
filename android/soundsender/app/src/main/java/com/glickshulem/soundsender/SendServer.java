@@ -29,7 +29,8 @@ import javax.crypto.spec.SecretKeySpec;
  */
 public final class SendServer {
     public static final int PORT = 47821;
-    private static final int MAX_HEAD = 8192, MAX_BODY = 1024;
+    private static final int MAX_HEAD = 8192, MAX_BODY = 1024, PIECE = 16384;
+    private static final long STUCK_NS = 10_000_000_000L;
     private static final Pattern RANGE = Pattern.compile("bytes=(\\d{1,18})-(\\d{0,18})");
     private static final Pattern SAVED = Pattern.compile("\"saved\"\\s*:\\s*(\\d{1,18})");
     private static final Pattern DONE = Pattern.compile("\"done\"\\s*:\\s*true");
@@ -52,6 +53,9 @@ public final class SendServer {
 
     /** Called on the server's own threads. */
     public interface Listener {
+        /** The watch asked for something, with the right key. */
+        void onAsk();
+
         void onFetch(Item item);
 
         void onProgress(Item item, long saved, boolean done);
@@ -62,6 +66,10 @@ public final class SendServer {
     private final Set<String> seen = new HashSet<>();
     private final Set<String> arrived = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private final Set<Socket> open = new HashSet<>();
+    private Socket moving; // the sound that is going over; guarded by open
+    private volatile long movedAt;
+    private volatile long given;
+    private volatile int tries;
     private volatile List<Item> items = new ArrayList<>();
     private ServerSocket server;
     private ExecutorService pool;
@@ -79,12 +87,15 @@ public final class SendServer {
     public synchronized int start(InetAddress address, int port) throws IOException {
         if (server != null) throw new IllegalStateException("already running");
         ServerSocket s = new ServerSocket(port, 8, address);
-        ExecutorService p = Executors.newFixedThreadPool(4);
+        ExecutorService p = new java.util.concurrent.ThreadPoolExecutor(0, 16, 30, java.util.concurrent.TimeUnit.SECONDS, new java.util.concurrent.SynchronousQueue<>());
         server = s;
         pool = p;
         Thread t = new Thread(() -> accept(s, p), "send-server");
         t.setDaemon(true);
         t.start();
+        Thread w = new Thread(() -> watch(s), "send-watch");
+        w.setDaemon(true);
+        w.start();
         return s.getLocalPort();
     }
 
@@ -97,6 +108,32 @@ public final class SendServer {
         }
         server = null;
         pool = null;
+    }
+
+    /** Bytes of sound handed over since the start, and how often the watch asked for a sound. For the words on the screen. */
+    public long given() {
+        return given;
+    }
+
+    public int tries() {
+        return tries;
+    }
+
+    /** A write has no time limit of its own: when the Wi-Fi drops it can hang for a quarter of an hour. So a sound that doesn't move is cut off here. */
+    private void watch(ServerSocket s) {
+        while (!s.isClosed()) {
+            try {
+                Thread.sleep(1000);
+            } catch (InterruptedException e) {
+                return;
+            }
+            synchronized (open) {
+                if (moving != null && System.nanoTime() - movedAt > STUCK_NS) {
+                    close(moving);
+                    moving = null;
+                }
+            }
+        }
     }
 
     private void accept(ServerSocket s, ExecutorService p) {
@@ -129,7 +166,7 @@ public final class SendServer {
         try {
             c.setSoTimeout(15000);
             InputStream in = new BufferedInputStream(c.getInputStream());
-            answer(in, c.getOutputStream());
+            answer(c, in, c.getOutputStream());
         } catch (IOException e) {
             // The watch went away. It asks again and goes on where it stopped.
         } finally {
@@ -137,7 +174,7 @@ public final class SendServer {
         }
     }
 
-    private void answer(InputStream in, OutputStream out) throws IOException {
+    private void answer(Socket c, InputStream in, OutputStream out) throws IOException {
         String head = readHead(in);
         String[] lines = head.split("\r\n");
         String[] first = lines[0].split(" ");
@@ -176,6 +213,7 @@ public final class SendServer {
             reply(out, 401, "");
             return;
         }
+        listener.onAsk();
         if (method.equals("GET") && path.equals("/v1/list")) {
             reply(out, 200, list());
             return;
@@ -184,8 +222,20 @@ public final class SendServer {
             Item it = find(path.substring(10));
             if (it == null) reply(out, 404, "");
             else {
+                synchronized (open) {
+                    if (moving != null) close(moving); // the watch gave up on that one, or it wouldn't ask again
+                    moving = c;
+                    movedAt = System.nanoTime();
+                }
+                tries++;
                 listener.onFetch(it);
-                sound(out, it, range);
+                try {
+                    sound(out, it, range);
+                } finally {
+                    synchronized (open) {
+                        if (moving == c) moving = null;
+                    }
+                }
             }
             return;
         }
@@ -237,7 +287,7 @@ public final class SendServer {
         return s.append("]}").toString();
     }
 
-    private static void sound(OutputStream out, Item it, String range) throws IOException {
+    private void sound(OutputStream out, Item it, String range) throws IOException {
         long from = 0, to = it.bytes - 1;
         Matcher m = RANGE.matcher(range);
         boolean part = m.matches();
@@ -255,12 +305,14 @@ public final class SendServer {
             write(out, "HTTP/1.1 " + (part ? "206 Partial Content" : "200 OK") + "\r\nContent-Type: audio/mp4\r\nAccept-Ranges: bytes\r\n"
                     + (part ? "Content-Range: bytes " + from + "-" + to + "/" + it.bytes + "\r\n" : "")
                     + "Content-Length: " + (to - from + 1) + "\r\nConnection: close\r\n\r\n");
-            byte[] buf = new byte[65536];
+            byte[] buf = new byte[PIECE];
             for (long left = to - from + 1; left > 0; ) {
                 int n = f.read(buf, 0, (int) Math.min(buf.length, left));
                 if (n < 0) throw new IOException("file got shorter");
                 out.write(buf, 0, n);
                 left -= n;
+                given += n; // only one sound moves at a time
+                movedAt = System.nanoTime();
             }
         }
         out.flush();

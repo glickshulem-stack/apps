@@ -3,13 +3,14 @@ plugins { id 'com.android.application' }
 // To release a new version: change versionName and versionCode below; the label in Settings reads versionName.
 android {
     namespace 'com.glickshulem.soundsender'
-    compileSdk 34
+    compileSdk 35
     defaultConfig {
         applicationId 'com.glickshulem.soundsender'
         minSdk 30
         targetSdk 34
-        versionCode 600
-        versionName '0.6.0'
+        versionCode 700
+        versionName '0.7.0'
+        ndk { abiFilters 'arm64-v8a' }
     }
     signingConfigs {
         release {
@@ -21,4 +22,9 @@ android {
     }
     buildTypes { release { minifyEnabled false; signingConfig signingConfigs.release } }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+dependencies {
+    // Reads the kinds of movie sound that Android itself can't (DTS, TrueHD, some Dolby). FFmpeg inside, GPL-3.0: https://github.com/jellyfin/jellyfin-androidx-media
+    implementation 'androidx.media3:media3-exoplayer:1.6.1'
+    implementation 'org.jellyfin.media3:media3-ffmpeg-decoder:1.6.1+2'
 }
