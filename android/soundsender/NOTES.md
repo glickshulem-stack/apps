@@ -4,7 +4,7 @@
 A private tablet app that takes the sound out of a video and sends it to Sound Lock on the watch. App Vault Studio only (`onlyMe` in studio.json), never published.
 
 ## Decisions (Su, 2026-12-23)
-- Look: brass panel "Pick videos", gears, the watch, a pipe that enters the watch at the top; mercury runs through it into the ring while sending and all gears turn. One unbroken stream, no seams.
+- Look: the watch in the middle, gears, a plate "Pick videos", a pipe that enters the watch at the top; mercury runs through it into the ring while sending and all gears turn. One unbroken stream, no seams.
 - Every word is engraved in brass, nothing just printed. Settings is the middle gear.
 - Sound only. No green.
 
@@ -14,6 +14,7 @@ A private tablet app that takes the sound out of a video and sends it to Sound L
 - A ticked video gets its sound taken out right away, so Send starts at once. Files are deleted after sending.
 
 ## Status
+- 0.4.0 (2026-12-23): no list on the main screen (Su picked "No list at all"); a picking screen where many videos are ticked at once; Send sound only works when every sound is finished, with a percentage until then. While the server is open the tablet advertises the hint below, so the watch keeps its Wi-Fi off until then (`Ready.java`). Not tested on a device.
 - 0.3.0 (2026-12-23), after the first real test, where pairing never finished: numbers 1 to 23 (a 0 left nothing to turn on the watch), 10 minutes instead of 2, the screen stays on, and the tablet says how far pairing is.
 - 0.2.0 (2026-12-23): the tablet's normal Mobile Hotspot stays on and the watch joins it (Su: "connect the watch to the tablet's hotspot"). 0.1.x opened its own Wi-Fi Direct group, which made Android ask to turn the hotspot off: don't go back to that.
 - Server, sound mixing and the pairing codes are tested on a computer. Not yet on real devices: Bluetooth pairing, the watch joining the hotspot, a real transfer, speed.
@@ -42,6 +43,9 @@ The watch cannot join before it knows the password, so the first hello goes over
 - The watch asks for MTU 247 first. Someone only listening learns nothing.
 - `key` is used for X-Auth exactly as now. `/v1/pair` goes away.
 - Hotspot name or password changed later: Su corrects it in the tablet's Settings and pairs again.
+
+### The hint
+While the server is open, and so every file is finished, the tablet advertises Bluetooth service `5e0c1a10-7a1b-4c53-9d2e-534c50414952`: main packet, low latency, not connectable, no data. The watch turns its Wi-Fi on when it hears it, and off after the last file. Only a hint: without it the watch tries the Wi-Fi once after 30 seconds, and X-Auth decides everything.
 
 ### 3. Fetching
 HTTP on the tablet's address, port 47821, only while something is waiting to be sent.
