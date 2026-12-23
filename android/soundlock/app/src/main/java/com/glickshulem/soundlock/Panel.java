@@ -7,9 +7,9 @@ import java.util.function.Supplier;
 /** Every screen that is a brass plate with words: settings, codes, messages, a sound arriving. All words are engraved. */
 final class Panel implements Scene {
     /** The ready-made plates: letter of its pictures, number windows (first x, step, y, how many), their half width. */
-    static final int SETTINGS = 0, THREE_LINES = 1, CODE = 2, TABLET_CODE = 3, MESSAGE = 4;
-    private static final String[] PIC = {"e", "h", "y", "t", "r"};
-    private static final float[][] WINDOWS = {{0, 1, 0, 0, 1}, {0, 1, 0, 0, 1}, {-78, 78, -24, 3, 32}, {-99, 66, -14, 4, 27}, {0, 1, 0, 0, 1}};
+    static final int SETTINGS = 0, THREE_LINES = 1, CODE = 2, TABLET_CODE = 3, MESSAGE = 4, TWO_BUTTONS = 5;
+    private static final String[] PIC = {"e", "h", "y", "t", "r", "q"};
+    private static final float[][] WINDOWS = {{0, 1, 0, 0, 1}, {0, 1, 0, 0, 1}, {-78, 78, -24, 3, 32}, {-99, 66, -14, 4, 27}, {0, 1, 0, 0, 1}, {0, 1, 0, 0, 1}};
     private static final Object[][] BESIDE = {
         {"Ga", 44, -44, -108, 2, 1, 0f}, {"Gc", 36, 40, -112, 2, -1, .2f}, {"Gb", 18, -150, -30, 3, 1, 0f}, {"Gf", 18, 152, 28, 3, -1, 0f},
         {"Gg", 50, -88, 122, 2, -1, .3f}, {"Gd", 50, 90, 122, 2, 1, .1f}, {"Ge", 20, -150, 70, 3, 1, 0f}, {"Gh", 22, 150, -60, 1, 1, 0f}, {"Gb", 18, -24, 172, 3, 1, 0f}};

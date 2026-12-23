@@ -153,7 +153,7 @@ final class Gfx {
         if (t != null) return t;
         try {
             switch (name) {
-                case "dn": case "kn": case "ln": case "en": case "hn": case "yn": case "tn": case "rn": half(name, 640, 640); break;
+                case "dn": case "kn": case "ln": case "en": case "hn": case "yn": case "tn": case "rn": case "qn": half(name, 640, 640); break;
                 case "mn": half(name, 416, 104); break;
                 case "cn": half(name, 128, 128); break;
                 case "pn": half(name, 364, 364); break;

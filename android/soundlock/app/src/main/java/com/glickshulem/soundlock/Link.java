@@ -23,8 +23,6 @@ import java.net.HttpURLConnection;
 import java.net.Inet4Address;
 import java.net.URL;
 import java.security.MessageDigest;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import org.json.JSONArray;
@@ -35,9 +33,12 @@ import org.json.JSONObject;
  * Connecting (once, over Bluetooth, Hello.java) uses 4 numbers from the tablet's screen and brings the hotspot's name, password and a long random key.
  */
 final class Link {
-    static final int IDLE = 0, JOINING = 1, ASKING = 2, GETTING = 3, PAIRED = 4, DONE = 5, FAILED = 6;
-    static final int NO_WIFI = 1, NOT_FOUND = 2, FULL = 3, BROKEN = 4, NO_BLUETOOTH = 5, NO_ANSWER = 6, WRONG = 7;
-    private static final int PORT = 47821, JOIN_MS = 35_000;
+    static final int IDLE = 0, JOINING = 1, ASKING = 2, GETTING = 3, PAIRED = 4, DONE = 5, FAILED = 6, WAITING = 7;
+    static final int NO_WIFI = 1, NOT_FOUND = 2, FULL = 3, BROKEN = 4, NO_BLUETOOTH = 5, NO_ANSWER = 6, WRONG = 7, OLD_KEY = 8;
+    private static final int PORT = 47821, SAVED_MS = 25_000, ASK_MS = 30_000, WAIT_MS = 180_000, KEEP_MS = 180_000;
+
+    /** The tablet no longer knows this watch's key. */
+    private static final class Refused extends IOException { Refused() { super("key"); } }
 
     /** Where it is now; never changed after it is made. */
     static final class State {
@@ -60,6 +61,9 @@ final class Link {
     private volatile Thread worker;
     private volatile HttpURLConnection open;
     private long lastStamp;
+    private volatile boolean other;                      // the Wi-Fi the watch knows had no tablet on it: ask for the hotspot itself
+    private Join held;                                   // the Wi-Fi stays connected a while after a sound arrived
+    private final Runnable letGo = this::letGo;
 
     private Link(Context c) {
         ctx = c;
@@ -68,16 +72,21 @@ final class Link {
     }
 
     boolean paired() { return prefs.contains("key") && !prefs.getString("ssid", "").startsWith("DIRECT-"); }   // 0.3.0 used the tablet's other Wi-Fi
+    /** Talking over Bluetooth, before there is a hotspot to join. */
+    boolean pairing() { return busy() && pairing; }
+    private volatile boolean pairing;
     boolean busy() { return worker != null; }
 
     /** The 4 numbers on the tablet's screen. */
     void pair(int[] n) {
         StringBuilder p = new StringBuilder();
         for (int i = 0; i < 4; i++) p.append(i == 0 ? "" : "-").append(n[i] < 10 ? "0" : "").append(n[i]);
+        if (busy()) return;
+        pairing = true;
         start(() -> pairing(p.toString()));
     }
 
-    void fetch() { start(this::fetching); }
+    void fetch() { if (busy()) return; pairing = false; start(this::fetching); }
 
     void cancel() {
         Thread t = worker;
@@ -87,7 +96,13 @@ final class Link {
         if (h != null) new Thread(h::disconnect).start();        // wakes up a read that is waiting
         set(new State(IDLE, 0, 0, "", 0, 0), t);
         GetService.finished();
+        keepAWhile();
     }
+
+    /** Give the Wi-Fi back to the watch, 3 minutes after it was last needed. */
+    private void keepAWhile() { main.removeCallbacks(letGo); main.postDelayed(letGo, KEEP_MS); }
+    private void letGo() { if (!busy()) release(); }
+    private synchronized void release() { if (held != null) held.close(); held = null; }
 
     // ---------- the work, on its own thread ----------
     private interface Work { void run() throws Exception; }
@@ -107,10 +122,11 @@ final class Link {
             finally {
                 fast.release();
                 if (awake.isHeld()) awake.release();
-                main.post(() -> { if (worker == me) { worker = null; GetService.finished(); changed.run(); } });
+                main.post(() -> { if (worker == me) { worker = null; GetService.finished(); keepAWhile(); changed.run(); } });
             }
         }, "tablet");
         worker = t;
+        main.removeCallbacks(letGo);
         state = new State(JOINING, 0, 0, "", 0, 0);
         try { ctx.startForegroundService(new Intent(ctx, GetService.class)); } catch (IllegalStateException e) { /* not in front: works until Android stops it */ }
         t.start();
@@ -142,10 +158,11 @@ final class Link {
         dir.mkdirs();
         int[] count = {0};
         long[] moved = {0};
-        for (int tries = 0; ; ) {
-            long before = moved[0];
-            try (Join j = join()) {
-                set(new State(ASKING, 0, count[0], "", 0, 0), me);
+        long before = 0, since = System.nanoTime();
+        int refused = 0;
+        while (true) {
+            Join j = join();
+            try {
                 // Until the tablet has nothing new: something may be added while a sound is coming.
                 while (true) {
                     JSONArray items = new JSONObject(text(call(j, "GET", "/v1/list", null, key, 0))).getJSONArray("items");
@@ -159,29 +176,45 @@ final class Link {
                 set(new State(DONE, 0, count[0], "", 0, 0), me);
                 return;
             } catch (IOException e) {
-                // The Wi-Fi dropped or the tablet stopped answering: join again and go on where it stopped.
+                // The tablet isn't sending yet, or the Wi-Fi dropped: keep the Wi-Fi, keep asking, go on where it stopped.
                 if (Thread.interrupted() || worker != me) throw new InterruptedException();
-                tries = moved[0] > before ? 0 : tries + 1;
-                if (tries >= 4) throw e;
-                set(new State(JOINING, 0, count[0], "", 0, 0), me);
-                Thread.sleep(1500);
+                refused = e instanceof Refused ? refused + 1 : 0;
+                if (refused >= 3) throw new Stop(OLD_KEY);
+                if (moved[0] > before) { before = moved[0]; since = System.nanoTime(); }
+                if (System.nanoTime() - since > WAIT_MS * 1_000_000L) { other = true; release(); throw new Stop(NOT_FOUND); }
+                set(new State(WAITING, 0, count[0], "", 0, 0), me);
+                Thread.sleep(2000);
             }
         }
     }
 
-    /** The newer Wi-Fi password kind (WPA3) only if the usual one doesn't work; what worked is remembered. */
-    private Join join() throws Exception {
-        String ssid = prefs.getString("ssid", ""), pass = prefs.getString("pass", "");
-        int wpa = prefs.getInt("wpa", 0);
-        Join j;
-        try { j = new Join(ssid, pass, wpa == 3); }
-        catch (Stop e) {
-            if (e.why != NOT_FOUND || wpa != 0 || worker != Thread.currentThread()) throw e;
-            j = new Join(ssid, pass, true);
-            wpa = 3;
+    /**
+     * The tablet's hotspot, held until it is let go. A watch turns its Wi-Fi off while it is on the phone's Bluetooth; asking for Wi-Fi turns it on again.
+     * First the way Google describes for watches: any Wi-Fi the watch already knows. If none comes, Android's own question to join the hotspot
+     * (on some round watches its OK button is cut off, so it is not the first choice).
+     */
+    private synchronized Join join() throws Exception {
+        if (held != null) {
+            if (held.await(held.saved ? 15_000 : 3_000)) return held;
+            release();
         }
-        prefs.edit().putInt("wpa", wpa == 3 ? 3 : 2).apply();
-        return j;
+        set(new State(JOINING, 0, 0, "", 0, 0), Thread.currentThread());
+        Join any = new Join(null, null, false);
+        try {
+            if (!other && any.await(SAVED_MS)) return held = any;
+            other = false;
+            String ssid = prefs.getString("ssid", ""), pass = prefs.getString("pass", "");
+            int wpa = prefs.getInt("wpa", 0);                    // the newer password kind (WPA3) only if the usual one doesn't work
+            for (int kind = 2; kind <= 3; kind++) {
+                if (wpa != 0 && wpa != kind) continue;
+                Join own = new Join(ssid, pass, kind == 3);
+                try {
+                    if (own.await(ASK_MS)) { prefs.edit().putInt("wpa", kind).apply(); Join got = own; own = null; return held = got; }
+                } finally { if (own != null) own.close(); }
+            }
+            if (any.await(1)) return held = any;
+            throw new Stop(NO_WIFI);
+        } finally { if (held != any) any.close(); }
     }
 
     /** One sound; true = it is new on the watch now. */
@@ -238,7 +271,7 @@ final class Link {
 
     private HttpURLConnection call(Join j, String method, String path, String body, byte[] key, long from) throws IOException {
         HttpURLConnection h = (HttpURLConnection) j.network.openConnection(new URL("http://" + j.host + ":" + PORT + path));
-        h.setConnectTimeout(8000);
+        h.setConnectTimeout(5000);
         h.setReadTimeout(15000);
         h.setUseCaches(false);
         h.setRequestMethod(method);
@@ -253,6 +286,7 @@ final class Link {
             h.getOutputStream().write(b);
         }
         int code = h.getResponseCode();
+        if (code == 401 || code == 403) { h.disconnect(); throw new Refused(); }
         if (code != 200 && code != 206 && code != 204) { h.disconnect(); throw new IOException("answer " + code); }
         return h;
     }
@@ -300,24 +334,33 @@ final class Link {
         return b;
     }
 
-    /** The tablet's Wi-Fi, only for this app and only until close(). */
-    private final class Join extends ConnectivityManager.NetworkCallback implements AutoCloseable {
-        private final CountDownLatch ready = new CountDownLatch(1);
+    /** One held Wi-Fi: ssid null = whichever one the watch knows, otherwise this one. */
+    private final class Join extends ConnectivityManager.NetworkCallback {
+        final boolean saved;
         volatile Network network;
         volatile String host;
+        private volatile boolean over;
 
-        Join(String ssid, String pass, boolean wpa3) throws Exception {
-            if (!ctx.getSystemService(WifiManager.class).isWifiEnabled()) throw new Stop(NO_WIFI);
-            WifiNetworkSpecifier.Builder w = new WifiNetworkSpecifier.Builder().setSsid(ssid);
-            if (!pass.isEmpty()) { if (wpa3) w.setWpa3Passphrase(pass); else w.setWpa2Passphrase(pass); }
-            NetworkRequest r = new NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
-                .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                .setNetworkSpecifier(w.build()).build();
-            net.requestNetwork(r, this, JOIN_MS);
-            try {
-                ready.await(JOIN_MS + 5000, TimeUnit.MILLISECONDS);
-                if (host == null) throw new Stop(NOT_FOUND);
-            } catch (Exception e) { close(); throw e; }
+        Join(String ssid, String pass, boolean wpa3) {
+            saved = ssid == null;
+            NetworkRequest.Builder r = new NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI);
+            if (!saved) {
+                WifiNetworkSpecifier.Builder w = new WifiNetworkSpecifier.Builder().setSsid(ssid);
+                if (!pass.isEmpty()) { if (wpa3) w.setWpa3Passphrase(pass); else w.setWpa2Passphrase(pass); }
+                r.removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).setNetworkSpecifier(w.build());
+            }
+            if (saved) net.requestNetwork(r.build(), this); else net.requestNetwork(r.build(), this, ASK_MS);
+        }
+
+        /** True = connected, now or within this time. */
+        synchronized boolean await(long ms) throws InterruptedException {
+            long end = System.nanoTime() + ms * 1_000_000L;
+            while (host == null && !over) {
+                long left = (end - System.nanoTime()) / 1_000_000L;
+                if (left <= 0) break;
+                wait(left);
+            }
+            return host != null;
         }
 
         @Override public void onLinkPropertiesChanged(Network n, LinkProperties p) {
@@ -326,10 +369,10 @@ final class Link {
             for (android.net.RouteInfo r : p.getRoutes())
                 if (h == null && r.isDefaultRoute() && r.getGateway() instanceof Inet4Address && !r.getGateway().isAnyLocalAddress()) h = r.getGateway().getHostAddress();
             if (h == null) return;
-            network = n; host = h;
-            ready.countDown();
+            synchronized (this) { network = n; host = h; notifyAll(); }
         }
-        @Override public void onUnavailable() { ready.countDown(); }
-        @Override public void close() { try { net.unregisterNetworkCallback(this); } catch (IllegalArgumentException e) { /* already gone */ } }
+        @Override public void onLost(Network n) { synchronized (this) { if (n.equals(network)) { host = null; if (!saved) over = true; notifyAll(); } } }
+        @Override public void onUnavailable() { synchronized (this) { over = true; notifyAll(); } }
+        void close() { try { net.unregisterNetworkCallback(this); } catch (IllegalArgumentException e) { /* already gone */ } }
     }
 }
