@@ -60,6 +60,17 @@
       "note": "Audio as loud as the video, sideways phone player"
     },
     {
+      "id": "soundsender",
+      "name": "Sound Sender",
+      "icon": "♪",
+      "package": "com.glickshulem.soundsender",
+      "version": "0.1.0",
+      "iconUrl": "apps/soundsender/icon.png",
+      "tagline": "Sends the sound of a video to your watch",
+      "onlyMe": true,
+      "note": "First version: pick videos, pair the watch, send the sound"
+    },
+    {
       "id": "hubstudio",
       "name": "App Vault Studio",
       "icon": "✦",
@@ -71,5 +82,5 @@
       "note": "Notifications for Quillsong book readers and book requests"
     }
   ],
-  "studioPage": "0.21.0"
+  "studioPage": "0.22.0"
 }
