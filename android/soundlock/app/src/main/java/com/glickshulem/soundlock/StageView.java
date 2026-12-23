@@ -14,7 +14,7 @@ final class StageView extends GLSurfaceView implements GLSurfaceView.Renderer {
     private final Gfx g;
     private float tiltX = -.2f, tiltY = .5f;
     private Scene next;
-    private boolean cut;
+    private boolean cut, arrived;
     // Drawing thread only.
     private Scene now;
     private float dark = 1;
@@ -36,14 +36,17 @@ final class StageView extends GLSurfaceView implements GLSurfaceView.Renderer {
     /** At once, without a glimpse of what was there before (locking). */
     void cut(Scene s) { synchronized (this) { next = s; cut = true; } requestRender(); }
 
+    /** The next scene is already what you see (the end of the flight), so it takes over without a fade. */
+    void arrive() { synchronized (this) { arrived = true; } }
+
     /** Which way is down, in screen directions; length 0 (lying flat) to 1 (upright). */
     void tilt(float dx, float dy) {
-        dx *= .8f; dy *= .8f;
+        dx = dx * .4f - .08f; dy = dy * .4f + .2f;               // calm: a tilt moves the light only a little (Su)
         float len = (float) Math.hypot(dx, dy);
         // Lying flat there would be no shadow at all, so keep a little light from the top left.
-        if (len < .3f) { float k = 1 - len / .3f; dx += .2f * k; dy += .24f * k; }
+        if (len < .2f) { float k = 1 - len / .2f; dx -= .12f * k; dy += .16f * k; }
         synchronized (this) {
-            if (Math.abs(dx - tiltX) + Math.abs(dy - tiltY) < .006f) return;
+            if (Math.abs(dx - tiltX) + Math.abs(dy - tiltY) < .012f) return;
             tiltX = dx; tiltY = dy;
         }
         requestRender();
@@ -65,7 +68,7 @@ final class StageView extends GLSurfaceView implements GLSurfaceView.Renderer {
         post(() -> failed.failed(m));
     }
 
-    @Override public void onSurfaceChanged(GL10 gl, int w, int h) { GLES30.glViewport(0, 0, w, h); }
+    @Override public void onSurfaceChanged(GL10 gl, int w, int h) { g.size(w, h); }
 
     @Override public void onDrawFrame(GL10 gl) {
         GLES30.glClearColor(0, 0, 0, 1);
@@ -74,14 +77,15 @@ final class StageView extends GLSurfaceView implements GLSurfaceView.Renderer {
         long t = System.nanoTime();
         float dt = last == 0 ? 0 : Math.min(.05f, (t - last) / 1e9f), tx, ty;
         Scene to;
-        boolean atOnce;
-        synchronized (this) { tx = tiltX; ty = tiltY; to = next; atOnce = cut; cut = false; }
-        if (to != now) {
+        boolean atOnce, there;
+        synchronized (this) { tx = tiltX; ty = tiltY; to = next; atOnce = cut; cut = false; there = arrived && to != now; if (there) arrived = false; }
+        if (there) { now = to; dark = 0; now.enter(g); }
+        else if (to != now) {
             dark = Math.min(1, dark + dt / .16f);
             if (dark >= 1 || now == null || atOnce) { now = to; dark = 1; now.enter(g); }
         } else dark = Math.max(0, dark - dt / .28f);
         if (now == null) return;
-        float k = 1 - (float) Math.exp(-dt * 12);
+        float k = 1 - (float) Math.exp(-dt * 5);
         g.gx += (tx - g.gx) * k; g.gy += (ty - g.gy) * k;
         boolean more = Math.abs(tx - g.gx) + Math.abs(ty - g.gy) > .003f;
         try {

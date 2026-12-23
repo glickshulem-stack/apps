@@ -6,14 +6,14 @@ Su's own sound player for the Galaxy Watch 8 Classic, behind a brass combination
 ## The lock (design final, Su 2026-12-22)
 - Dial with 24 numbers (0-23), one bezel click each (24 is a guess until Su counts the real clicks). The code is always 3 numbers: right to the 1st, left to the 2nd, right to the 3rd.
 - Three number wheels: all roll to the 1st; turning back stops wheel 1; turning again stops wheel 2. In the last part turning back only corrects the 3rd number.
-- Resting 1.1 s on the 3rd number tries the code. Wrong = buzz, shake, back to 0. Right = fly in through the gears. A tap on the lock starts over.
-- Light and shadows follow only the tilt of the watch (gravity sensor, only while the lock shows). No shadow inside the engraved numbers.
+- Resting 1.1 s on the 3rd number tries the code. Wrong = buzz, shake, back to 0. Right = the flight (`Flight.java`, 2.5 s): between the spokes of the big gear, through a round hole in the steel plate, past layers of spinning gears, onto the face of the next screen. Su: never blank, a few near misses, calm speed, and the eye never goes through metal. A tap skips it. A tap on the lock starts over.
+- Light and shadows follow only the tilt of the watch, calmly: 0.4 of the tilt, smoothed (Su: 0.8 was too sensitive) (gravity sensor, only while the lock shows). No shadow inside the engraved numbers.
 - After leaving the app, or the screen going dark, it stays open for 10 minutes, then it locks (Su, 2026-12-23: not a code every time the screen turns off). This holds even if Android closed the app meanwhile, but not after the watch restarts. The screen stays on for 3 minutes after the last touch or click. Only a salted hash of the code is saved. Forgotten code: uninstall and install again.
 
 ## Sounds and playing (looks picked by Su, 2026-12-22)
 - RULE (Su, 2026-12-23): every word on every screen is engraved in the brass, never plain text on top.
 - List: the chosen name is engraved in a brass bar, its neighbours on small plates that slide out from under it; bezel click or swipe = next name, tap the bar = play. Settings = the thick cog between two gears at the bottom (not a name in the list). Two samples show until real sounds are in `files/sounds`.
-- Settings: Change lock code, Connect tablet (after connecting: Get sounds; hold it to connect a new tablet), Count bezel clicks, Back. The Back button also shows the version and the measured pictures per second.
+- Settings: Change lock code, Connect tablet (after connecting: Get sounds; hold it to connect a new tablet), Tablet and Wi-Fi, Lock (locks at once), Back. The Back button also shows the version and the measured pictures per second.
 - Playing: time left on number wheels that spring from one number to the next (seconds, then minutes, then hours), everything engraved with real shadows, gears turn while it plays, progress ring = silver mercury in one unbroken stream (no seams). Steel disc behind the gears stays still. Bezel = volume, 15 s skips, swipe right = back to the list.
 - Sound goes on with the screen off and behind the lock; the notification never shows the name. The place in each sound is kept.
 
@@ -32,7 +32,7 @@ Su's own sound player for the Galaxy Watch 8 Classic, behind a brass combination
 
 ## How it works
 - Native Java, `android/soundlock/`, minSdk 30, OpenGL ES 3, no libraries.
-- `Combo.java` = the lock's rules (no Android in it). `StageView` + `Gfx` = drawing (only while something moves); scenes: `LockScene` (critically damped spring, W = 15), `ListScene`, `PlayScene` (W = 24, small bounce), `Panel` (every other screen: a ready-made plate + words + number windows + buttons). `Words` = names drawn on the watch, then engraved by the shader. `Player` + `PlayService` = sound. `MainActivity` = steps, bezel, touch, saving.
+- `Combo.java` = the lock's rules (no Android in it). `StageView` + `Gfx` = drawing (only while something moves); scenes: `LockScene` (critically damped spring, W = 15; hands over to the next scene without a fade), `ListScene`, `PlayScene` (W = 24, small bounce), `Panel` (every other screen: a ready-made plate + words + number windows + buttons). `Words` = names drawn on the watch, then engraved by the shader. `Player` + `PlayService` = sound. `MainActivity` = steps, bezel, touch, saving.
 - `assets/`: `*.frag` + `quad.vert` shaders; `dn/pn/wn.bin` = shape of dial, bridge and wheels (half floats: slope x, slope y, height, alpha); `kn/vn/ln` the same for playing plates, minute wheels, list bar; `ks/ls` soft shadows; `db/pb/wb.png` = their colour, alpha = shine; `G*.png` gears.
 - One letter + n/b/s = shape/colour/shadow of one piece: l bar, m small plate, c cog, e settings, h three lines, y your code, t tablet code, r message. `plate.frag` draws all of them.
 
@@ -40,6 +40,7 @@ Su's own sound player for the Galaxy Watch 8 Classic, behind a brass combination
 Merge to main: build-apks.yml releases `soundlock-v<ver>`. Watch Vault finds it through `watch/apps.json`.
 
 ## Status
+- 0.10.0 (2026-12-23): the flight through the gears, a Lock button in Settings, calmer light. If the watch can't keep up, the flight draws fewer dots by itself (`LockScene.fine`). Checked by replaying the app's own drawing calls in a browser; speed on the real watch unknown.
 - 0.5.0 (2026-12-23): turns on and holds the Wi-Fi, stays open 3 minutes.
 - 0.6.0 (2026-12-23): stays open 10 minutes, screen stays on while in use.
 - 0.7.0 (2026-12-23): Wi-Fi only while a sound comes, where to play, remove a sound.

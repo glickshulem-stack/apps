@@ -202,7 +202,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         if (right) {
             if (was == Mode.REPEAT) save(n);
             buzz.vibrate(VibrationEffect.createWaveform(new long[] {0, 35, 70, 60}, new int[] {0, 160, 0, 255}, -1));
-            stage.postDelayed(() -> { if (mode == Mode.BUSY) { lock.open(); stage.requestRender(); } }, 180);
+            stage.postDelayed(() -> { if (mode == Mode.BUSY) { lock.open(behind()); stage.requestRender(); } }, 180);
         } else {
             buzz.vibrate(VibrationEffect.createWaveform(new long[] {0, 70, 60, 70, 60, 120}, new int[] {0, 220, 0, 220, 0, 255}, -1));
             lock.shake();
@@ -213,13 +213,28 @@ public class MainActivity extends Activity implements SensorEventListener {
 
     private void opened() {
         if (mode != Mode.BUSY) return;
+        stage.arrive();
         if (player.sound != null && player.playing()) openPlaying(); else openList();
+    }
+
+    /** The screen at the end of the flight, made ready before it starts. */
+    private Scene behind() {
+        if (player.sound == null || !player.playing()) { fillList(); return list; }
+        play.show(player.sound.name, player.pos(), player.dur(), true);
+        return play;
     }
 
     // ---------- the sounds ----------
     private void openList() {
         panel = null;
         mode = Mode.LIST;
+        fillList();
+        awake();
+        stage.go(list);
+        listen(true);
+    }
+
+    private void fillList() {
         int at = 0;
         sounds = Sound.all(this);
         if (chosen != null) for (int i = 0; i < sounds.size(); i++) if (sounds.get(i).id.equals(chosen.id)) at = i;
@@ -232,9 +247,6 @@ public class MainActivity extends Activity implements SensorEventListener {
             if (on) at = i;
         }
         list.rows(rows, at);
-        awake();
-        stage.go(list);
-        listen(true);
     }
 
     private void step(int d) {
@@ -465,6 +477,7 @@ public class MainActivity extends Activity implements SensorEventListener {
     }
 
     private void tap(float x, float y) {
+        if (mode == Mode.BUSY) { lock.skip(); return; }
         if (panel != null) {
             Spot s = spot;
             spot = null;
@@ -511,11 +524,12 @@ public class MainActivity extends Activity implements SensorEventListener {
         float f = lock.fps();
         String small = version() + (f > 0 ? String.format(Locale.US, " · %.0f", f) : ""), two = link.paired() ? "Get sounds" : "Connect tablet";
         show(new Panel(Panel.SETTINGS, () -> Words.panel("Settings", new Words.Line("Change lock code", 0, -54, 24, 200), new Words.Line(two, 0, 8, 26, 240),
-            new Words.Line("Tablet and Wi-Fi", 0, 70, 24, 200), new Words.Line("Back", 0, 139, 21, 54), new Words.Line(small, 0, 154, 11, 48))),
+            new Words.Line("Tablet and Wi-Fi", 0, 70, 24, 200), new Words.Line("Lock", -44, 140, 21, 54),
+            new Words.Line("Back", 44, 137, 21, 54), new Words.Line(small, 44, 152, 11, 48))),
             new Spot(0, -62, 128, 26, () -> { prefs.edit().clear().apply(); lockUp(); }),
             new Spot(0, 0, 148, 26, () -> { if (link.paired()) { link.fetch(); get(); } else tabletCode(); }, this::tabletCode),   // hold = connect a new tablet
             new Spot(0, 62, 128, 26, this::links),
-            new Spot(0, 136, 34, 34, this::openList));
+            new Spot(-44, 133, 32, 32, this::lockUp), new Spot(44, 133, 32, 32, this::openList));
     }
 
     // ---------- tablet and Wi-Fi ----------
