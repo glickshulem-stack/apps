@@ -1,17 +1,4 @@
 const PUZZLES = {
-  // `top` is how far down the upright picture (9:16) the 4:5 jigsaw starts, as a share of its height.
-  // `light` brightens a dark picture so its loose pieces can be told apart.
-  jig: {
-    title: "Jigsaws",
-    about: "Put a picture back together",
-    level: ["12 pieces", "20 pieces", "30 pieces", "42 pieces", "63 pieces"],
-    grid: [[3, 4], [4, 5], [5, 6], [6, 7], [7, 9]],
-    sets: [
-      { id: "library", title: "The candlelit library", file: "images/library.jpg", top: 0.29, light: 1.55 },
-      { id: "desk", title: "The antique desk", file: "images/desk.jpg", top: 0.13 },
-      { id: "forest", title: "The misty forest", file: "images/forest.jpg", top: 0.1 }
-    ]
-  },
   // Each level is a list of "name = what it matches".
   pairs: {
     title: "Matching pairs",

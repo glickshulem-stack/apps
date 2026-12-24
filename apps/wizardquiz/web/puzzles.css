@@ -1,36 +1,7 @@
 .blue {
   --hide:#1d2f4a;
 }
-.pictures {
-  display: grid;
-  gap: 14px;
-}
-.pictures a {
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  padding: 10px;
-  border-radius: 6px;
-  text-decoration: none;
-  background: linear-gradient(#3a2418ee, #291810ee);
-  box-shadow:
-    inset 0 1px #ffffff1c,
-    inset 0 0 0 1px #0007,
-    0 4px 10px #0007;
-}
-.pictures i {
-  flex: none;
-  width: 112px;
-  aspect-ratio: 4/5;
-  border-radius: 3px;
-  background: center 42%/cover;
-  box-shadow: 0 0 0 1px #0009, 0 3px 8px #000a;
-}
-.pictures span {
-  font-size: 22px;
-  line-height: 1.2;
-}
-[data-view=puzzle] main:has(.jig, .pairs) {
+[data-view=puzzle] main:has(.pairs) {
   height: 100vh;
   height: 100dvh;
   padding-bottom: 16px;
@@ -69,117 +40,6 @@
   line-height: 1.25;
   font-size: 17px;
 }
-.bar button {
-  flex: none;
-  min-height: 44px;
-  padding: 4px 14px;
-  font-size: 17px;
-}
-.board {
-  position: relative;
-  flex: none;
-  margin: 0 auto;
-  border-radius: 3px;
-  background: #1b110bf2;
-  box-shadow:
-    0 0 0 7px #4a2d1a,
-    0 0 0 8px #150b06,
-    0 14px 26px 6px #000b,
-    inset 0 3px 14px #000;
-  margin-top: 8px;
-  touch-action: manipulation;
-}
-.board canvas,
-.board .cell {
-  position: absolute;
-}
-.board > canvas:first-child,
-.board .photo {
-  top: 0;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-}
-.board .photo {
-  z-index: 2;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity .25s;
-}
-.board.peek .photo {
-  opacity: 1;
-}
-.board.whole .photo {
-  opacity: .75;
-  transition: opacity 1.2s .3s;
-}
-.board.ready {
-  cursor: pointer;
-  outline: 2px solid var(--gold);
-  outline-offset: 9px;
-}
-.board .set {
-  animation: settle .22s ease-out;
-}
-.cell {
-  z-index: 3;
-  border: 3px solid var(--gold);
-  border-radius: 3px;
-}
-@keyframes settle {
-  from {
-    transform: scale(1.1);
-    filter: brightness(1.35);
-  }
-}
-.tray {
-  flex: none;
-  display: flex;
-  gap: 2px;
-  margin: 18px -18px 0;
-  padding: 6px 14px;
-  overflow-x: auto;
-  overscroll-behavior: contain;
-  touch-action: pan-x;
-  background: #140c08d9;
-  box-shadow: inset 0 2px 8px #000c;
-  scrollbar-width: none;
-}
-.tray::-webkit-scrollbar {
-  display: none;
-}
-.piece {
-  flex: none;
-  width: calc(var(--piece,72px)*1.3);
-  height: calc(var(--piece,72px)*1.3);
-  padding: 0;
-  border: 0;
-  background: none;
-  display: grid;
-  place-items: center;
-  touch-action: inherit;
-  user-select: none;
-  -webkit-user-select: none;
-  -webkit-touch-callout: none;
-}
-.piece canvas {
-  display: block;
-  max-width: 100%;
-  max-height: 100%;
-  pointer-events: none;
-}
-.piece[aria-pressed=true] {
-  background: #e2bd7440;
-  box-shadow: inset 0 0 0 2px var(--gold);
-}
-.piece.away {
-  opacity: .25;
-}
-.piece.wrong {
-  animation: shake .35s;
-}
 @keyframes shake {
   25% {
     transform: translateX(-7px);
@@ -190,29 +50,6 @@
   75% {
     transform: translateX(-4px);
   }
-}
-.ghost {
-  position: fixed;
-  left: 0;
-  top: 0;
-  z-index: 9;
-  pointer-events: none;
-  filter: drop-shadow(0 10px 10px #000a);
-}
-.jig #on {
-  margin-top: 22px;
-  flex: none;
-}
-.finished {
-  width: min(100%, 360px);
-  aspect-ratio: 4/5;
-  margin: 0 auto;
-  border-radius: 3px;
-  background: center 42%/cover;
-  box-shadow:
-    0 0 0 7px #4a2d1a,
-    0 0 0 8px #150b06,
-    0 14px 26px 6px #000b;
 }
 .cards {
   flex: 1;
@@ -408,43 +245,13 @@
   }
 }
 @media (max-height: 560px) and (orientation: landscape) {
-  [data-view=puzzle] main:has(.jig, .pairs) {
+  [data-view=puzzle] main:has(.pairs) {
     max-width: none;
     padding: 10px 18px;
   }
-  [data-view=puzzle] main:has(.jig, .pairs) header {
+  [data-view=puzzle] main:has(.pairs) header {
     margin-bottom: 6px;
     min-height: 0;
-  }
-  .jig {
-    flex-direction: row;
-    gap: 18px;
-    align-items: center;
-    position: relative;
-  }
-  .jig .bar {
-    position: absolute;
-    right: 0;
-    top: -60px;
-    margin: 0;
-  }
-  .jig .board {
-    margin-top: 0;
-    margin-left: 9px;
-  }
-  .tray {
-    flex: 1;
-    align-self: stretch;
-    flex-wrap: wrap;
-    align-content: flex-start;
-    justify-content: center;
-    margin: 0;
-    overflow: hidden auto;
-    touch-action: pan-y;
-  }
-  .jig #on {
-    flex: 1;
-    margin: 0;
   }
   .cards {
     grid-template-columns: repeat(6, 1fr);
@@ -465,8 +272,6 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .board .set,
-  .piece.wrong,
   .slots.wrong {
     animation: none;
   }
