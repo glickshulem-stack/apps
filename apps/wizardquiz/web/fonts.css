@@ -1,0 +1,20 @@
+@font-face {
+  font-family: Alegreya;
+  font-weight: 400;
+  src: url(fonts/alegreya-400.woff2);
+}
+@font-face {
+  font-family: Alegreya;
+  font-weight: 500;
+  src: url(fonts/alegreya-500.woff2);
+}
+@font-face {
+  font-family: Alegreya;
+  font-weight: 700;
+  src: url(fonts/alegreya-700.woff2);
+}
+@font-face {
+  font-family: "IM Fell English";
+  font-weight: 400;
+  src: url(fonts/im-fell-english-400.woff2);
+}

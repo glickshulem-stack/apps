@@ -1,0 +1,33 @@
+plugins { id 'com.android.application' }
+// Whole package: the quiz pages (apps/wizardquiz/web/) are copied into the APK.
+// To release a new version: change versionName and versionCode below and VERSION in apps/wizardquiz/web/catalog.js (they must match).
+def webDir = layout.buildDirectory.dir('webassets')
+tasks.register('copyWeb', Sync) {
+    from('../../../apps/wizardquiz/web') { into 'web' }
+    into webDir
+}
+preBuild.dependsOn 'copyWeb'
+android {
+    namespace 'app.potterquiz'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'com.glickshulem.wizardquiz'
+        minSdk 24
+        targetSdk 34
+        versionCode 1001000
+        versionName '1.1.0'
+    }
+    signingConfigs {
+        release {
+            storeFile file(System.getenv('KEYSTORE_FILE') ?: 'none')
+            storePassword System.getenv('KEYSTORE_PASSWORD')
+            keyAlias System.getenv('KEY_ALIAS')
+            keyPassword System.getenv('KEYSTORE_PASSWORD')
+        }
+    }
+    buildTypes { release { minifyEnabled false; signingConfig signingConfigs.release } }
+    sourceSets { main { assets.srcDirs += webDir.get().asFile } }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+def shown = (file('../../../apps/wizardquiz/web/catalog.js').text =~ /const VERSION = "([^"]+)"/)[0][1]
+if (shown != android.defaultConfig.versionName) throw new GradleException("The version in catalog.js is ${shown}, but build.gradle says ${android.defaultConfig.versionName}")
