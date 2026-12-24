@@ -60,6 +60,24 @@
       "note": "Audio as loud as the video, sideways phone player"
     },
     {
+      "id": "wizardquiz",
+      "name": "Wizard Quiz",
+      "icon": "🕯",
+      "package": "com.glickshulem.wizardquiz",
+      "version": "1.1.0",
+      "iconUrl": "apps/wizardquiz/icon.png",
+      "tagline": "Every book and movie, from Easy to Master",
+      "category": "Quizzes",
+      "description": "A fan-made quiz on all seven Harry Potter books and all eight movies. Pick a book chapter or a movie part, choose one of five levels, and answer five questions to earn up to three stars. There are matching pairs and word scrambles too. Your best results are saved, and it works without internet.",
+      "hero": "linear-gradient(120deg,#12100f 0%,#33201a 50%,#6b2a2a 100%)",
+      "screenshots": [
+        "shots/wizardquiz/1.jpg",
+        "shots/wizardquiz/2.jpg",
+        "shots/wizardquiz/3.jpg"
+      ],
+      "note": "First version: all 7 books, all 8 movies and puzzles"
+    },
+    {
       "id": "soundsender",
       "name": "Sound Sender",
       "icon": "♪",
